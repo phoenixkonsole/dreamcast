@@ -28,7 +28,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
 | [Quake II](quake2/README.md) | die drei Level der freien Demo |
 | [Kingpin: Life of Crime](quake2/README.md) | die Level der PC-Demo in einem eigenen Programm, nur für Erwachsene |
-| [Aliens versus Predator](avp/README.md) | die Demos als Marine und als Alien auf einer Disc; nur nicht kommerziell, nur für Erwachsene |
+| [Aliens versus Predator](avp/README.md) | die Demos als Marine, als Alien und als Predator auf einer Disc; nur nicht kommerziell, nur für Erwachsene |
 | [Crazy Taxi 3](crazytaxi3/README.md) | der Ablauf der PC-Demo mit ihren eigenen Daten, in einem eigenen Programm |
 | [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für zwei Spieler |
@@ -45,6 +45,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [TORCS](torcs/README.md) | die freie Rennsimulation mit 36 Strecken und geteiltem Bildschirm für bis zu vier Spieler |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
+| [Neo Geo](neogeo/README.md) | Emulator ohne BIOS für Discs des Neo Geo CD und für Module (AES/MVS), mit Recompiler; mehrere Spiele auf einer Disc, Disc-Wechsel |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |

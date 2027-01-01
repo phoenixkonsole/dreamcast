@@ -7,12 +7,18 @@
 #include "game.h"
 #define CARS 14
 #define FAR_ 2600.f
+#define PARKED 26                                       /* at most at once, those of the demo are no more either */
 typedef struct { uint32_t first; uint16_t points, follow, to[4]; } Lane;
 typedef struct { uint8_t bank; uint16_t mesh; float front, wide; uint8_t tinted; } Kind;
 typedef struct { int on, lane, next, kind; uint32_t tint; float at, v, want, p[3], a, off[2], push[2], spin, hit, horn, close; } Car;
 static const Kind kinds[] = { { 0, 167, 20, 8, 1 }, { 0, 245, 24, 9, 1 }, { 0, 275, 23, 9, 1 }, { 0, 305, 25, 9, 1 }, { 0, 335, 27, 10, 1 }, { 0, 365, 25, 10, 1 }, { 0, 112, 26, 10, 0 }, { 0, 141, 39, 12, 0 },
                               { 0, 193, 30, 11, 0 }, { 0, 219, 42, 10, 0 }, { 1, 58, 48, 18, 0 }, { 1, 39, 64, 18, 0 } };
-static const uint32_t paint[] = { 0xffffff, 0xf0e0c0, 0x30303a, 0x30303a, 0x48a060, 0xd8b050, 0xc03028, 0x4060c0, 0xc8ccd4, 0x90b8c8 };
+static const uint32_t paint[] = { 0xffffff, 0xf0e0c0, 0x287838, 0x2c3488, 0x48a060, 0xd8b050, 0xc03028, 0x4060c0, 0xc8ccd4, 0x90b8c8 };
+/* which car stands where is thrown anew whenever one comes near, as in the demo; how often of a hundred, as counted there */
+typedef struct { float p[3], a; } Place;
+typedef struct { int on, place, kind; uint32_t tint; float p[3], a, push[2], spin, hit, up[2]; } Parked;
+static const Place *place; static int places; static uint8_t *thrown; static Parked parked[PARKED];
+static const uint8_t often[] = { 10, 11, 10, 13, 22, 12, 4, 6, 4, 3, 3, 2 };
 static Bank cars, large; static const Lane *lane; static const int16_t (*point)[3]; static int lanes; static Car car[CARS];
 
 float near_shown; int near_count; static float near_last;
@@ -21,8 +27,8 @@ static float rnd(void) { return (rand() & 0x7fff) / 32768.f; }
 
 void lanes_load(void) {
     uint32_t size, *h = load("LANES.CTL", &size);
-    lanes = h[1]; lane = (const Lane *)(h + 3); point = (const int16_t (*)[3])(lane + lanes);
-    if (memcmp(h, "CTL1", 4) || 12 + lanes * sizeof(Lane) + h[2] * 6 != size || !lanes) stop("not lanes:", "LANES.CTL");
+    lanes = h[1]; places = h[3]; place = (const Place *)(h + 4); lane = (const Lane *)(place + places); thrown = calloc(places + 1, 1); point = (const int16_t (*)[3])(lane + lanes);
+    if (memcmp(h, "CTL2", 4) || 16 + places * sizeof(Place) + lanes * sizeof(Lane) + h[2] * 6 != size || !lanes || !thrown) stop("not lanes:", "LANES.CTL");
 }
 
 void traffic_load(void) {
@@ -67,7 +73,76 @@ static void enter(Car *c, int begin) {
     }
 }
 
-void traffic_start(void) { memset(car, 0, sizeof car); for (int i = 0; i < CARS; i++) for (int k = 0; k < 40 && !car[i].on; k++) enter(&car[i], 1); }
+/* 0: not looked at, 1: empty, 2: a car stands there or did */
+static void park(int all) {
+    static int at;
+    for (int n = all ? places : places / 16 + 1; n > 0; n--) {
+        if (++at >= places) at = 0;
+        const Place *l = &place[at]; const float d = hypotf(l->p[0] - pos[0], l->p[2] - pos[2]);
+        if (d > 800) { thrown[at] = 0; continue; }
+        if (thrown[at] || d > 700) continue;
+        thrown[at] = 1;
+        if (rnd() > .55f) continue;
+        Parked *c = parked; while (c < parked + PARKED && c->on) c++;
+        if (c == parked + PARKED) continue;
+        int k = 0; for (int w = rand() % 100; k < 11 && (w -= often[k]) >= 0;) k++;
+        *c = (Parked){ .on = 1, .place = at, .kind = k, .tint = kinds[k].tinted ? paint[rand() % 10] : 0xffffff, .p = { l->p[0], l->p[1], l->p[2] }, .a = l->a + rnd() * .097f + (rand() & 1 ? (float)M_PI : 0) };
+        const float s = sinf(c->a), o = cosf(c->a), y = ground(c->p[0], c->p[2], c->p[1] + 15, NULL);          /* it lies as the ground does */
+        if (y > -1e5f) c->p[1] = y;
+        float q[4] = { ground(c->p[0] + s * 15, c->p[2] + o * 15, c->p[1] + 15, NULL), ground(c->p[0] - s * 15, c->p[2] - o * 15, c->p[1] + 15, NULL),
+                       ground(c->p[0] + o * 8, c->p[2] - s * 8, c->p[1] + 15, NULL), ground(c->p[0] - o * 8, c->p[2] + s * 8, c->p[1] + 15, NULL) };
+        for (int i = 0; i < 2; i++) { c->up[i] = (q[i * 2] - q[i * 2 + 1]) / (i ? 16 : 30); if (fabsf(c->up[i]) > .4f) c->up[i] = 0; }
+        thrown[at] = 2;
+    }
+}
+
+void traffic_start(void) { memset(parked, 0, sizeof parked); memset(thrown, 0, places); park(1); memset(car, 0, sizeof car); for (int i = 0; i < CARS; i++) for (int k = 0; k < 40 && !car[i].on; k++) enter(&car[i], 1); }
+
+static void meet(Car *c);
+static void crash(const float *p, float fast) { sound_at(fast > 230 ? S_CRASH : fast > 110 ? S_CRASH2 : fast > 60 ? S_CRASH3 : S_TOUCH, p, EFFECT); }
+
+/* one that slides pushes the others that are parked there: rows of three balls */
+static void bump(Parked *c) {
+    const float s = sinf(c->a), o = cosf(c->a), wide = kinds[c->kind].wide, g = kinds[c->kind].front - wide;
+    for (Parked *q = parked; q < parked + PARKED; q++) {
+        const float dx = q->p[0] - c->p[0], dz = q->p[2] - c->p[2], w2 = kinds[q->kind].wide, g2 = kinds[q->kind].front - w2, most = wide + w2;
+        if (!q->on || q == c || dx * dx + dz * dz > (g + g2 + most) * (g + g2 + most) || fabsf(q->p[1] - c->p[1]) > 20) continue;
+        const float s2 = sinf(q->a), o2 = cosf(q->a); float best = most, u = 0, w = 0;
+        for (int e = -1; e < 2; e++) for (int f = -1; f < 2; f++) {
+            const float x = dx + s2 * g2 * f - s * g * e, z = dz + o2 * g2 * f - o * g * e, l = sqrtf(x * x + z * z);
+            if (l < best && l > .01f) { best = l; u = x / l; w = z / l; }
+        }
+        if (best == most) continue;
+        c->p[0] -= u * (most - best); c->p[2] -= w * (most - best);
+        const float fast = (c->push[0] - q->push[0]) * u + (c->push[1] - q->push[1]) * w;
+        if (fast < 5) continue;
+        c->push[0] -= u * fast * .8f; c->push[1] -= w * fast * .8f; q->push[0] += u * fast * .6f; q->push[1] += w * fast * .6f;
+        if (fast > 40) crash(q->p, fast * .7f);
+    }
+}
+/* what is parked: pushed it slides, turns and comes to rest after a way that grows with the square of its speed */
+static void parked_step(float dt) {
+    park(0);
+    for (Parked *c = parked; c < parked + PARKED; c++) {
+        if (!c->on) continue;
+        const float x = pos[0] - c->p[0], z = pos[2] - c->p[2], d = sqrtf(x * x + z * z);
+        if (d > 800) { c->on = 0; continue; }
+        c->hit -= dt;
+        float v = hypotf(c->push[0], c->push[1]);
+        if (v > .1f || c->spin != 0) {
+            const float k = v > 60 * dt ? 1 - 60 * dt / v : 0; float a[3] = { c->p[0], c->p[1] + 5, c->p[2] }, w[3] = { c->push[0], 0, c->push[1] };
+            a[0] += w[0] * dt; a[2] += w[2] * dt; rebound(a, kinds[c->kind].wide, w);
+            c->p[0] = a[0]; c->p[2] = a[2]; c->push[0] = w[0] * k; c->push[1] = w[2] * k;
+            c->a += c->spin * dt; c->spin = k > 0 ? c->spin * (1 - fminf(1, .5f * dt)) : 0;
+            float y = ground(c->p[0], c->p[2], c->p[1] + 12, NULL); if (y > -1e5f) c->p[1] = y;
+            bump(c);
+        }
+        if (d > kinds[c->kind].front + 34 || fabsf(pos[1] - c->p[1]) > 18) continue;
+        Car q = { .on = 1, .lane = -1, .kind = c->kind, .p = { c->p[0], c->p[1], c->p[2] }, .a = c->a, .push = { c->push[0], c->push[1] }, .hit = c->hit, .spin = c->spin };
+        meet(&q);
+        memcpy(c->push, q.push, sizeof c->push); c->hit = q.hit; c->spin = q.spin;
+    }
+}
 
 /* against the taxi: both are rows of balls */
 static void __attribute__((noinline)) meet(Car *c) {
@@ -76,18 +151,24 @@ static void __attribute__((noinline)) meet(Car *c) {
         float g = front - wide, u = pos[0] + s * 17 * f - c->p[0] - cs * g * e, w = pos[2] + co * 17 * f - c->p[2] - cc * g * e, l = sqrtf(u * u + w * w), most = 9 + wide;
         if (l >= most || l < .01f) continue;
         u /= l; w /= l;
-        float fast = -(s * speed - cs * c->v) * u - (co * speed - cc * c->v) * w;       /* how fast they meet */
-        float heavy = front > 35 ? .25f : 1;
-        shove(u * (most - l), w * (most - l), fast > 0 ? fmaxf(.45f, 1 - fast * (heavy < 1 ? .003f : .0012f)) : 1);
-        if (fast > 25 && c->hit <= .7f) {
-            c->push[0] -= u * fast * .8f * heavy; c->push[1] -= w * fast * .8f * heavy; c->spin = (rnd() - .5f) * fast * .03f * heavy; c->hit = 1.2f;
-            sound_at(fast > 180 ? S_CRASH : S_CRASH2, c->p, fminf(255, 90 + fast * .7f));
+        const int parks = c->lane < 0; const float px = parks ? c->push[0] : 0, pz = parks ? c->push[1] : 0;
+        float fast = -(s * speed - cs * c->v - px) * u - (co * speed - cc * c->v - pz) * w;       /* how fast they meet */
+        float heavy = front > 35 ? .25f : 1, ahead_ = fabsf(s * u + co * w);
+        shove(u * (most - l), w * (most - l), fast > 0 ? fast * (heavy < 1 ? .65f : .42f) * ahead_ : 0);        /* the taxi keeps its direction */
+        if (parks && fast > 25) {                       /* what is parked goes off with three quarters of that, hardly turns */
+            if (c->hit <= 0) { const float k = heavy < 1 ? .4f : .75f; c->push[0] -= u * fast * k; c->push[1] -= w * fast * k; c->spin += (u * cc - w * cs) * -fast * e * .0015f; }
+            c->hit = .3f; crash(c->p, fast);
+        } else if (fast > 25 && (c->hit <= .7f || fast > 90)) {
+            const float on = -(u * cs + w * cc) * fast, off = -(u * cc - w * cs) * fast;          /* along its own way it is pushed on and stays in its lane, across it slides and turns */
+            c->v = fmaxf(0, c->v + on * (heavy < 1 ? .3f : .55f)); c->push[0] += cc * off * .8f * heavy; c->push[1] -= cs * off * .8f * heavy;
+            c->spin = off * e * .012f * heavy; c->hit = fabsf(off) > 60 ? 1.2f : .6f;
+            crash(c->p, fast);
         }
     }
 }
 
 void traffic_step(float dt) {
-    near_last -= dt;
+    near_last -= dt; parked_step(dt);
     for (int i = 0; i < CARS; i++) {
         Car *c = &car[i];
         if (!c->on) { enter(c, 0); continue; }
@@ -96,7 +177,7 @@ void traffic_step(float dt) {
         /* who is in the way? */
         float free_ = 400, along = x * cs + z * cc, side = x * cc - z * cs;
         if (along > 0 && fabsf(side) < wide + 14 && fabsf(pos[1] - c->p[1]) < 25) free_ = along - front - 32;
-        if (free_ < 40 && c->horn <= 0) { sound_at(rand() & 1 ? S_HORN : S_HORN2, c->p, 150); c->horn = 4 + rnd() * 5; }
+        if (free_ < 40 && c->horn <= 0) { sound_at(S_HORN + rand() % 3, c->p, NEWS); c->horn = 4 + rnd() * 5; }
         c->horn -= dt; c->close = fmaxf(0, c->close - dt);
         if (c->hit > .5f) { c->close = 3; near_count = 0; }
         if (fabsf(speed) > 190 && c->close <= 0 && fabsf(along) < 20 && fabsf(side) < wide + 22 && fabsf(pos[1] - c->p[1]) < 20) {
@@ -133,7 +214,25 @@ void traffic_step(float dt) {
     }
 }
 
+static void shadow(const float *p, float s, float co, float up, float side, const Kind *k) {
+    float q[4][3];
+    for (int n = 0; n < 4; n++) {
+        float x = (n & 1 ? -k->wide : k->wide) * 1.1f, z = n & 2 ? -k->front : k->front;
+        q[n][0] = p[0] + co * x + s * z; q[n][1] = p[1] + .5f + up * z + side * x; q[n][2] = p[2] - s * x + co * z;
+    }
+    add_patch(q, 0xb0000000);
+}
+
 void traffic_show(void) {
+    for (const Parked *c = parked; c < parked + PARKED; c++) {
+        if (!c->on || eye_to(c->p) > 900) continue;
+        const Kind *k = &kinds[c->kind];
+        matrix_t m __attribute__((aligned(32)));
+        placed(m, c->p, c->a);
+        m[2][1] = c->up[0]; m[0][1] = c->up[1]; m[1][0] = -c->up[0] * m[2][0] - c->up[1] * m[0][0]; m[1][2] = -c->up[0] * m[2][2] - c->up[1] * m[0][2];
+        add_tinted(k->bank ? &large : &cars, k->mesh, m, 1, c->tint);
+        shadow(c->p, m[2][0], m[2][2], c->up[0], c->up[1], k);
+    }
     for (int i = 0; i < CARS; i++) {
         const Car *c = &car[i];
         if (!c->on) continue;
@@ -145,13 +244,8 @@ void traffic_show(void) {
         const int16_t *a = point[l->first + j];
         float up = (a[4] - a[1]) / step_of(c);                                           /* uphill */
         m[2][1] = up; m[1][0] = -up * m[2][0]; m[1][2] = -up * m[2][2];
-        add_tinted(k->bank ? &large : &cars, k->mesh, m, 1.35f, c->tint);
-        float q[4][3], s = m[2][0], co = m[2][2];
-        for (int n = 0; n < 4; n++) {
-            float x = (n & 1 ? -k->wide : k->wide) * 1.1f, z = n & 2 ? -k->front : k->front;
-            q[n][0] = c->p[0] + co * x + s * z; q[n][1] = c->p[1] + .5f + up * z; q[n][2] = c->p[2] - s * x + co * z;
-        }
-        add_patch(q, 0xb0000000);
+        add_tinted(k->bank ? &large : &cars, k->mesh, m, 1, c->tint);
+        shadow(c->p, m[2][0], m[2][2], up, 0, k);
     }
 }
 

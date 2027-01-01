@@ -2661,6 +2661,20 @@ static void MakeStaticBoundingBoxForNRBB(STRATEGYBLOCK *sbPtr)
 	SBBMaxZ = dynPtr->ObjectVertices[0].vz + COLLISION_GRANULARITY*16;
 }																  
 
+/* is the polygon beside the box? The same question as below, without copying it first */
+static inline int BesideDynamicBoundingBox(void)
+{
+	const int *n = &PolyheaderPtr->Poly1stPt;
+	const VECTORCH *a = ShapePointsPtr + n[0], *b = ShapePointsPtr + n[1], *c = ShapePointsPtr + n[2];
+	const VECTORCH *d = n[3] != Term ? ShapePointsPtr + n[3] : c;
+
+	return (a->vy < DBBMinY && b->vy < DBBMinY && c->vy < DBBMinY && d->vy < DBBMinY)
+		|| (a->vx < DBBMinX && b->vx < DBBMinX && c->vx < DBBMinX && d->vx < DBBMinX)
+		|| (a->vx > DBBMaxX && b->vx > DBBMaxX && c->vx > DBBMaxX && d->vx > DBBMaxX)
+		|| (a->vz < DBBMinZ && b->vz < DBBMinZ && c->vz < DBBMinZ && d->vz < DBBMinZ)
+		|| (a->vz > DBBMaxZ && b->vz > DBBMaxZ && c->vz > DBBMaxZ && d->vz > DBBMaxZ)
+		|| (a->vy > DBBMaxY && b->vy > DBBMaxY && c->vy > DBBMaxY && d->vy > DBBMaxY);
+}
 static void TestShapeWithDynamicBoundingBox(DISPLAYBLOCK *objectPtr, DYNAMICSBLOCK *mainDynPtr)
 {
 	int numberOfItems;
@@ -2691,6 +2705,7 @@ static void TestShapeWithDynamicBoundingBox(DISPLAYBLOCK *objectPtr, DYNAMICSBLO
 		AccessNextPolygon();
 
 		if (mainDynPtr->IgnoresNotVisPolys && (PolygonFlag & iflag_notvis) && !(PolygonFlag & iflag_mirror)) continue;
+		if (!needToRotate && BesideDynamicBoundingBox()) continue;
 
 		GetPolygonVertices(CollisionPolysPtr);
 
@@ -2874,6 +2889,7 @@ static void TestShapeWithParticlesDynamicBoundingBox(DISPLAYBLOCK *objectPtr)
 		AccessNextPolygon();
 
         if (PolygonFlag & iflag_notvis) continue;
+		if (!needToRotate && BesideDynamicBoundingBox()) continue;
 
 		GetPolygonVertices(CollisionPolysPtr);
        	if (needToRotate)
@@ -6082,132 +6098,75 @@ int ParticleDynamics(PARTICLE *particlePtr, VECTORCH *obstacleNormalPtr, int *mo
 	else return 0;
 }
 
+/* The objects a particle can meet, chosen once per picture: hundreds of particles ask for them.
+   Only places in ActiveBlockList are kept, and what is found there is looked at again. */
+static int CanStopParticles(DISPLAYBLOCK *objectPtr)
+{
+	DYNAMICSBLOCK *dynPtr = objectPtr->ObStrategyBlock ? objectPtr->ObStrategyBlock->DynPtr : 0;
+
+	return objectPtr->ObMyModule
+		|| (dynPtr && (dynPtr->IsStatic || dynPtr->OnlyCollideWithObjects) && !dynPtr->OnlyCollideWithEnvironment);
+}
 static void FindLandscapePolygonsInParticlesPath(PARTICLE *particlePtr, VECTORCH *displacementPtr)
 {
-	extern int NumActiveBlocks;
-    extern DISPLAYBLOCK *ActiveBlockList[];
+	extern int NumActiveBlocks, GlobalFrameCounter;
+	extern DISPLAYBLOCK *ActiveBlockList[];
+	static unsigned short places[maxobjects];
+	static int numberOfPlaces, chosenFrame = -1, chosenFrom = -1;
+	int i, minX, maxX, minY, maxY, minZ, maxZ;
 
-	/* initialise near polygons array */	
-	CollisionPolysPtr = &CollisionPolysArray[0];
-    NumberOfCollisionPolys=0;
-
-   	/* scan through ActiveBlockList for modules */
+	if (chosenFrame != GlobalFrameCounter || chosenFrom != NumActiveBlocks)
 	{
-	   	int numberOfObjects = NumActiveBlocks;
-	   	while(numberOfObjects)
-	   	{
-	   		DISPLAYBLOCK* objectPtr = ActiveBlockList[--numberOfObjects];
-	   		char isStaticObject=0;
+		chosenFrame = GlobalFrameCounter;
+		chosenFrom = NumActiveBlocks;
+		numberOfPlaces = 0;
+		for (i = NumActiveBlocks; i--; )
+			if (CanStopParticles(ActiveBlockList[i]))
+				places[numberOfPlaces++] = i;
+	}
 
-	   		GLOBALASSERT(objectPtr);
-			if(objectPtr->ObStrategyBlock)
-				if(objectPtr->ObStrategyBlock->DynPtr)
-				{
-					if(((objectPtr->ObStrategyBlock->DynPtr->IsStatic)
-					||(objectPtr->ObStrategyBlock->DynPtr->OnlyCollideWithObjects))
-			  		&&(!objectPtr->ObStrategyBlock->DynPtr->OnlyCollideWithEnvironment))
-						isStaticObject=1;
-				}
+	/* initialise near polygons array */
+	CollisionPolysPtr = &CollisionPolysArray[0];
+	NumberOfCollisionPolys = 0;
 
-	   		if (objectPtr->ObMyModule) /* is object a module or static? */
-	    	{
-				{
-					DBBMaxX = particlePtr->Position.vx - objectPtr->ObWorld.vx + COLLISION_GRANULARITY; 
-					DBBMinX = particlePtr->Position.vx - objectPtr->ObWorld.vx - COLLISION_GRANULARITY;
+	/* the box around the way */
+	minX = maxX = particlePtr->Position.vx;
+	minY = maxY = particlePtr->Position.vy;
+	minZ = maxZ = particlePtr->Position.vz;
+	if (displacementPtr->vx > 0) maxX += displacementPtr->vx; else minX += displacementPtr->vx;
+	if (displacementPtr->vy > 0) maxY += displacementPtr->vy; else minY += displacementPtr->vy;
+	if (displacementPtr->vz > 0) maxZ += displacementPtr->vz; else minZ += displacementPtr->vz;
+	maxX += COLLISION_GRANULARITY; minX -= COLLISION_GRANULARITY;
+	maxY += COLLISION_GRANULARITY; minY -= COLLISION_GRANULARITY;
+	maxZ += COLLISION_GRANULARITY; minZ -= COLLISION_GRANULARITY;
 
-					DBBMaxY = particlePtr->Position.vy - objectPtr->ObWorld.vy + COLLISION_GRANULARITY; 
-					DBBMinY = particlePtr->Position.vy - objectPtr->ObWorld.vy - COLLISION_GRANULARITY;
-					
-					DBBMaxZ = particlePtr->Position.vz - objectPtr->ObWorld.vz + COLLISION_GRANULARITY;
-					DBBMinZ = particlePtr->Position.vz - objectPtr->ObWorld.vz - COLLISION_GRANULARITY; 
+	for (i = 0; i < numberOfPlaces; i++)
+	{
+		DISPLAYBLOCK *objectPtr = ActiveBlockList[places[i]];
+		const VECTORCH *w = &objectPtr->ObWorld;
 
-					if (displacementPtr->vx > 0)
-					{
-						DBBMaxX += displacementPtr->vx;
-					}    
-					else
-					{
-					    DBBMinX += displacementPtr->vx;
-					}
-
-					if (displacementPtr->vy > 0)
-					{
-						DBBMaxY += displacementPtr->vy;
-					}    
-					else
-					{
-					    DBBMinY += displacementPtr->vy;
-					}
-
-					if (displacementPtr->vz > 0)
-					{
-						DBBMaxZ += displacementPtr->vz;
-					}    
-					else
-					{
-					    DBBMinZ += displacementPtr->vz;
-					}
-
-				}
-				LOCALASSERT(NumberOfCollisionPolys < MAXIMUM_NUMBER_OF_COLLISIONPOLYS);
-				
-				/* if the bounding box intersects with the object, investigate */
-			   	if (( (DBBMaxX >= objectPtr->ObMinX) && (DBBMinX <= objectPtr->ObMaxX) )
-			      &&( (DBBMaxY >= objectPtr->ObMinY) && (DBBMinY <= objectPtr->ObMaxY) )
- 			      &&( (DBBMaxZ >= objectPtr->ObMinZ) && (DBBMinZ <= objectPtr->ObMaxZ) ))
-			       	TestShapeWithParticlesDynamicBoundingBox(objectPtr);
-	        }
-			else if (isStaticObject)
-			{
-				{
-					DBBMaxX = particlePtr->Position.vx - objectPtr->ObWorld.vx + COLLISION_GRANULARITY; 
-					DBBMinX = particlePtr->Position.vx - objectPtr->ObWorld.vx - COLLISION_GRANULARITY;
-
-					DBBMaxY = particlePtr->Position.vy - objectPtr->ObWorld.vy + COLLISION_GRANULARITY; 
-					DBBMinY = particlePtr->Position.vy - objectPtr->ObWorld.vy - COLLISION_GRANULARITY;
-					
-					DBBMaxZ = particlePtr->Position.vz - objectPtr->ObWorld.vz + COLLISION_GRANULARITY;
-					DBBMinZ = particlePtr->Position.vz - objectPtr->ObWorld.vz - COLLISION_GRANULARITY; 
-
-					if (displacementPtr->vx > 0)
-					{
-						DBBMaxX += displacementPtr->vx;
-					}    
-					else
-					{
-					    DBBMinX += displacementPtr->vx;
-					}
-
-					if (displacementPtr->vy > 0)
-					{
-						DBBMaxY += displacementPtr->vy;
-					}    
-					else
-					{
-					    DBBMinY += displacementPtr->vy;
-					}
-
-					if (displacementPtr->vz > 0)
-					{
-						DBBMaxZ += displacementPtr->vz;
-					}    
-					else
-					{
-					    DBBMinZ += displacementPtr->vz;
-					}
-
-				}
-				LOCALASSERT(NumberOfCollisionPolys < MAXIMUM_NUMBER_OF_COLLISIONPOLYS);
-				
-				/* if the bounding box intersects with the object, investigate */
-			   	if (( (DBBMaxX >= -objectPtr->ObRadius) && (DBBMinX <= objectPtr->ObRadius) )
-			      &&( (DBBMaxY >= -objectPtr->ObRadius) && (DBBMinY <= objectPtr->ObRadius) )
- 			      &&( (DBBMaxZ >= -objectPtr->ObRadius) && (DBBMinZ <= objectPtr->ObRadius) ))
-			       	TestShapeWithParticlesDynamicBoundingBox(objectPtr);
-				
-			}
-	    }
-  	}
+		if (objectPtr->ObMyModule)
+		{
+			if (maxX - w->vx < objectPtr->ObMinX || minX - w->vx > objectPtr->ObMaxX
+			 || maxZ - w->vz < objectPtr->ObMinZ || minZ - w->vz > objectPtr->ObMaxZ
+			 || maxY - w->vy < objectPtr->ObMinY || minY - w->vy > objectPtr->ObMaxY)
+				continue;
+		}
+		else
+		{
+			const int r = objectPtr->ObRadius;
+			if (maxX - w->vx < -r || minX - w->vx > r
+			 || maxZ - w->vz < -r || minZ - w->vz > r
+			 || maxY - w->vy < -r || minY - w->vy > r
+			 || !CanStopParticles(objectPtr))
+				continue;
+		}
+		DBBMaxX = maxX - w->vx; DBBMinX = minX - w->vx;
+		DBBMaxY = maxY - w->vy; DBBMinY = minY - w->vy;
+		DBBMaxZ = maxZ - w->vz; DBBMinZ = minZ - w->vz;
+		LOCALASSERT(NumberOfCollisionPolys < MAXIMUM_NUMBER_OF_COLLISIONPOLYS);
+		TestShapeWithParticlesDynamicBoundingBox(objectPtr);
+	}
 }   
 
 static signed int DistanceMovedBeforeParticleHitsPolygon(PARTICLE *particlePtr, struct ColPolyTag *polyPtr, int distanceToMove)

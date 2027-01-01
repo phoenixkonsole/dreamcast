@@ -103,4 +103,4 @@ void AC_Play( int ch, int at, int n, int loop, int rate, int v, int p )
 }
 void AC_Set( int ch, int r, int v, int p ) { }
 void AC_Stop( int ch ) { }
-int A_OtherGame( int start ) { if ( start ) A_Fatal( "the other game" ); return 1; }
+int A_OtherGame( int species, int start ) { if ( start ) A_Fatal( "another game" ); return 1; }

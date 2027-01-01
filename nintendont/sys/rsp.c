@@ -96,6 +96,11 @@ OP(vnor, d->u[i] = rsp.al[i] = ~(a | b);)
 OP(vxor, d->u[i] = rsp.al[i] = a ^ b;)
 OP(vnxor, d->u[i] = rsp.al[i] = ~(a ^ b);)
 static void accl(u32 op) { const Vec *t = VT; const u8 *ln = lane[E]; EACH rsp.al[i] = t->u[ln[i]]; }
+s32 rsp_reciprocal(s32 in) {
+	const s32 mask = in >> 31; s32 data = in ^ mask; if (in > -32768) data -= mask;
+	if (!data) return 0x7FFFFFFF; if (in == -32768) return (s32)0xFFFF0000;
+	const int shift = __builtin_clz(data); return (s32)((0x10000u | rcp_table[((u32)data << shift & 0x7FC00000) >> 22]) << 14 >> (31 - shift)) ^ mask;
+}
 static void divide(u32 op, int root, int both) {
 	s32 in = both && rsp.divdp ? (s32)((u32)(u16)rsp.divin << 16 | VT->u[E & 7]) : VT->s[E & 7], mask = in >> 31, data = in ^ mask, r;
 	if (in > -32768) data -= mask;
@@ -213,7 +218,9 @@ int rsp_interpret(int many) {
 		u32 pc = rsp.pc, op = spmem[1024 + (pc >> 2)];
 		int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at = r[rs] + imm;
 		rsp.pc = rsp.npc; rsp.npc = (rsp.npc + 4) & 0xFFC; stats.rsp_ops++;
-		if (op == 0x4b271094 || op == 0x4a05296c) { void (*f)(void) = rsp_known(pc); if (f) { f(); at = r[rs] + imm; } }
+		if (op == 0x4b271094 || op == 0x4a05296c || op == 0x90c90000 || op == 0x48074000 || op == 0xc8190807 || op == 0x001b0c02 || op == 0x22e20c20 || op == 0xc8612001) {
+			int (*f)(void) = rsp_known(pc); int to = f ? f() : 0; if (to) { rsp.pc = to & 0xFFC; rsp.npc = (to + 4) & 0xFFC; continue; } at = r[rs] + imm;
+		}
 #define GO(c) do { if (c) rsp.npc = (pc + 4 + imm * 4) & 0xFFC; } while (0)
 		switch (op >> 26) {
 		case 0:

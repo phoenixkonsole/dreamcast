@@ -122,6 +122,16 @@ void AR_Triangles( const arState_t *s, const arVertex_t *v, int corners, const a
 		return;
 	for ( i = 0; i < n; i++, t++ )
 	{
+		if ( t->a == AR_POLYGON )
+		{
+			arTriangle_t one = { t->b };
+			for ( one.b = t->b + 1; one.b + 1 < t->b + t->c; one.b++ )
+			{
+				one.c = one.b + 1;
+				AR_Triangles( s, v, corners, &one, 1 );
+			}
+			continue;
+		}
 		if ( s->list == AR_OPAQUE )
 			draw( s, &v[t->a], &v[t->b], &v[t->c] );
 		else

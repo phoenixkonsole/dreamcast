@@ -26,6 +26,7 @@
 
 #include <stdlib.h>
 #include "vdp1.h"
+#include "yabause.h"
 #include "debug.h"
 #include "scu.h"
 #include "vdp2.h"
@@ -88,11 +89,21 @@ int VideoCommand(u32 addr, u32 source, u32 size)
    if (size & 2) *(u16 *)to = __builtin_bswap16(*(const u16 *)from);      /* most have 30 bytes, the last two mean nothing */
    return 1;
 }
+/* What was copied to the memory of the VDP2 while the picture is on: the first and last place, how much, and in which lines */
+struct Vdp2Pour vdp2_pour;
+static void pour(u32 a, u32 size) {
+   struct Vdp2Pour *p = &vdp2_pour; const int line = yabsys.LineCount;
+   if (line >= yabsys.VBlankLineCount) return;
+   if (!p->bytes) { p->from = a; p->to = a + size; p->first = line; }
+   if (a < p->from) p->from = a;
+   if (a + size > p->to) p->to = a + size;
+   p->bytes += size; p->last = line;
+}
 int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
 {
    u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
    if (a >= 0x05C00000 && a < 0x05C80000) { a &= 0x7FFFF; shift = 7; time = vdp1_time; last = &vdp1_last; }
-   else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; }
+   else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; if (size >= 256) pour(a, size); }
    else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
    else return 0;
    if (swap) size = (size + 1) & ~1;
@@ -466,6 +477,7 @@ void FASTCALL Vdp1WriteByte(u32 addr, UNUSED u8 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+extern u32 vdp1_spin;
 void FASTCALL Vdp1WriteWord(u32 addr, u16 val) {
    addr &= 0xFF;
    switch(addr) {
@@ -496,7 +508,7 @@ void FASTCALL Vdp1WriteWord(u32 addr, u16 val) {
          Vdp1Regs->EWRR = val;
          break;
       case 0xC:
-         Vdp1Regs->ENDR = val;
+         Vdp1Regs->ENDR = val; vdp1_spin = 0;
          break;
       default:
          LOG("trying to write a Vdp1 read-only register - %08X\n", addr);
@@ -548,6 +560,7 @@ void FASTCALL Sh2Vdp1WriteLong(SH2_struct *sh, u32 addr, UNUSED u32 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+static int vdp1_spins;      /* this program has lists that jump to themselves: from then on they are looked through before they are drawn */
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
 {
    u16 command = T1ReadWord(ram, regs->addr);
@@ -605,7 +618,11 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
          regs->addr += 0x20;
          break;
       case 1: // ASSIGN, jump to CMDLINK
-         regs->addr = T1ReadWord(ram, regs->addr + 2) * 8;
+         {
+            const u32 to = T1ReadWord(ram, regs->addr + 2) * 8;
+            if (to == regs->addr) { vdp1_spins = 1; return; }
+            regs->addr = to;
+         }
          break;
       case 2: // CALL, call a subroutine
          if (returnAddr == 0xFFFFFFFF)
@@ -703,8 +720,40 @@ void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs)
 #define VDP1_END_LINES 6
 int vdp1_end_in;
 
+/* A list can hold a command that jumps to itself. There the VDP1 goes round and round and is never done, until the program has the rest
+ * of the list ready and changes the jump (Stellar Assault SS). The place of that command and 1, 0: there is none */
+u32 vdp1_spin;
+static u32 spin_at(void) {
+   u32 at = 0, back = 0;
+   for (int n = 0; n < 2000; n++) {
+      const u32 word = T1ReadWord(Vdp1Ram, at), to = T1ReadWord(Vdp1Ram, at + 2) * 8;
+      if (word & 0x8000) return 0;
+      switch (word >> 12 & 3) {
+      case 0: at += 32; break;
+      case 1: if (to == at) return at + 1; at = to; break;
+      case 2: if (!back) back = at + 32; at = to; break;
+      case 3: if (back) { at = back; back = 0; } else at += 32; break;
+      }
+      at &= 0x7FFE0;
+   }
+   return 0;
+}
+static void draw(void);
+/* all the time while it goes round: has the jump been changed? */
+void Vdp1Spin(void) {
+   const u32 at = vdp1_spin - 1, word = T1ReadWord(Vdp1Ram, at);
+   if (!(word & 0x8000) && (word >> 12 & 3) == 1 && T1ReadWord(Vdp1Ram, at + 2) * 8 == at) return;
+   if ((vdp1_spin = spin_at())) return;              /* on to the next such place */
+   draw();
+   Vdp1Regs->EDSR |= 2;
+   vdp1_end_in = VDP1_END_LINES;
+}
+/* the frame buffers change places: what it came to so far is what there is to see */
+void Vdp1SpinShow(void) { vdp1_spin = 0; draw(); }
+
 void Vdp1Draw(void) 
 {
+   vdp1_spin = 0;
    if (!Vdp1External.disptoggle)
    {
       Vdp1NoDraw();
@@ -720,12 +769,20 @@ void Vdp1Draw(void)
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
 
-   VIDCore->Vdp1DrawStart();
+   /* The first of these lists is drawn as far as it goes, and once more when it is whole. All others need not be read twice for that */
+   const int known = vdp1_spins;
+   if (!known) draw();
+   if (vdp1_spins && (vdp1_spin = spin_at())) { Vdp1Regs->COPR = (vdp1_spin - 1) >> 3; vdp1_end_in = 0; return; }
+   if (known) draw();
 
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
-   Vdp1Regs->COPR = Vdp1Regs->addr >> 3;
    vdp1_end_in = VDP1_END_LINES;
+}
+static void draw(void) {
+   Vdp1Regs->addr = 0;
+   VIDCore->Vdp1DrawStart();
+   Vdp1Regs->COPR = Vdp1Regs->addr >> 3;
    VIDCore->Vdp1DrawEnd();
 }
 
@@ -817,6 +874,7 @@ int Vdp1LoadState(STATE *fp, int version, int size)
    if (version >= 2) yread(&check, (void *)&Vdp1External, sizeof(Vdp1External), 1, fp);
    else Vdp1External.manualchange = (Vdp1Regs->FBCR & 2) != 0;       // it was not kept: once too often does no harm
    vdp1_end_in = Vdp1Regs->PTMR == 2 ? VDP1_END_LINES : 0;       // a state is taken between two pictures, right after the start of drawing
+   vdp1_spin = Vdp1Regs->EDSR & 2 ? 0 : spin_at(); if (vdp1_spin) vdp1_end_in = 0;
 
 #ifdef IMPROVED_SAVESTATES
    yread(&check, (void *)back_framebuffer, 0x40000, 1, fp);

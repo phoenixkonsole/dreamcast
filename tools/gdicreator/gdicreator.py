@@ -39,6 +39,9 @@
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
                                                     a day in a level of your own game with the Unreal Engine 4
+    gdicreator.py [GAMES] --neogeo FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    Neo Geo emulator with this game (.neo, .zip, .cue, .ccd, .iso) or a folder full of them;
+                                                    without GAMES for the CDs of the Neo Geo CD
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -50,7 +53,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("nintendont", "purereality")
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("neogeo", "nintendont", "purereality")
 
 
 def main():

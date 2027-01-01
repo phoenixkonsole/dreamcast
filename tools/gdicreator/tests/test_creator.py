@@ -148,7 +148,7 @@ def test_every_text_is_translated():
     from creator import catalog, lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "purereality.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "purereality.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "neogeo.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -304,6 +304,50 @@ def test_demo_needs_the_licence_and_can_be_cancelled(tmp_path, demo_server):
     assert os.listdir(tmp_path / "demo") == []
 
 
+@pytest.mark.parametrize("marker", ["binary.conf", "Addon.conf"])
+def test_marker_in_an_archive_does_not_hide_the_game(tmp_path, marker):
+    """game00.pk4 of the full version holds binary.conf: the engine ignores an archive with it, and all archives become one"""
+    from d3dc import lean, wasmtool
+    from d3dc.vfs import GameVFS
+    game, work = tmp_path / "base", tmp_path / "work"
+    (work / "base").mkdir(parents=True)
+    game.mkdir()
+    with zipfile.ZipFile(game / "pak000.pk4", "w") as z:
+        z.writestr("default.cfg", "// nothing\n")
+    with zipfile.ZipFile(game / "game00.pk4", "w") as z:
+        z.writestr(marker, "0\n")
+        z.writestr("gamex86.dll", b"MZ")
+    pack = work / "base" / "pak000.pk4"
+
+    def log():
+        return wasmtool.run(os.path.join(build.RESOURCES, "doomscript.wasm"), ["doom3", "+set", "fs_basepath", "/game", "+quit"], {"/game": str(work)})[1]
+    build._slim_pack(GameVFS(str(game)), str(tmp_path / "overlay"), str(pack))
+    assert zipfile.ZipFile(pack).namelist() == ["default.cfg"]
+    assert "Loaded pk4" in log() and "Couldn't load default.cfg" not in log()
+    with zipfile.ZipFile(pack, "a") as z:           # and that is what happened with it
+        z.writestr(marker, "0\n")
+    assert "Couldn't load default.cfg" in log()
+    assert not lean.wanted(marker) and not lean.wanted(marker, True)
+
+
+def test_full_version_without_the_patch_is_refused(tmp_path):
+    from creator import lang
+    lang.use("en")
+    game = tmp_path / "base"
+    game.mkdir()
+    with zipfile.ZipFile(game / "pak000.pk4", "w") as z:
+        z.writestr("script/weapon_base.script", "boolean WEAPON_ATTACK;")
+        for ext in ("proc", "map", "cm"):
+            z.writestr("maps/game/admin." + ext, "x")
+    with pytest.raises(build.DataError, match="patch 1.3.1"):
+        build.build(str(game), str(tmp_path / "out"))
+    with zipfile.ZipFile(game / "pak005.pk4", "w") as z:       # the patch
+        z.writestr("script/weapon_base.script", "boolean WEAPON_NETFIRING;")
+    with pytest.raises(Exception) as e:                        # goes on, and finds the map to be none
+        build.build(str(game), str(tmp_path / "out"))
+    assert "1.3.1" not in str(e.value)
+
+
 def test_script_functions_that_do_not_compile_are_left_out(tmp_path, monkeypatch):
     from creator import lang
     from d3dc import wasmtool
@@ -412,3 +456,12 @@ def test_dark_mod_list_is_complete():
     files = tdm._files()
     assert len(files) == 62 and len({n for _, _, n in files}) == 62 and all(len(h) == 64 for h, _, _ in files)
     assert all(n.endswith(".pk4") and ".." not in n for _, _, n in files)
+
+
+def test_spec_names_resources():
+    """what lies directly in resources is named one by one in the spec, else the packages lack it"""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(here, "gdicreator.spec"), encoding="utf-8") as f:
+        spec = f.read()
+    top = os.path.join(here, "resources")
+    assert [f for f in os.listdir(top) if os.path.isfile(os.path.join(top, f)) and f'"{f}"' not in spec] == []

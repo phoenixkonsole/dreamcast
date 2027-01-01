@@ -64,10 +64,10 @@ ENTRIES = (
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
           149, "Folder of the demo (pak1.pk3)", space="2 GB"),
-    Entry("avp", "Aliens versus Predator", DEMO, "Marine or Alien, both demos of 1999",
-          "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+    Entry("avp", "Aliens versus Predator", DEMO, "Marine, Alien or Predator: all three demos",
+          "The three free demos on one disc: as a Marine with motion tracker and pulse rifle, as an Alien on walls and ceilings, and as a cloaked Predator. "
           "Game by Rebellion. For non-commercial use only. For adults only.",
-          121, "Folder of a demo or of both, unpacked or as .zip"),
+          146, "Folder of one or more of the demos, unpacked or as .zip"),
     Entry("crazytaxi3", "Crazy Taxi 3", DEMO, "Three crazy minutes in Glitter Oasis",
           "The way through the PC demo of 2004 with its own data: Angel, the city at night, customers and groups, traffic, dash and drift. "
           "A hobby project, not by Sega. The licence of the demo is strict, the creator shows it before.",
@@ -134,6 +134,12 @@ ENTRIES = (
           "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
           0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
+    Entry("neogeo", "Neo Geo", SYSTEM, "Neo Geo CD and cartridges on the Dreamcast",
+          "An emulator with a recompiler, for discs of the Neo Geo CD and for cartridges, with pictures by the PowerVR and the music of the discs. It needs no BIOS. "
+          "Put one game or a folder full of them on the disc: with several there is a menu. Or make a disc without a game and swap it for a CD of the Neo Geo. "
+          "Cartridges with a chip for protection do not run. Games themselves do not come along.",
+          0, "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs", "Games", bare=True,
+          alone="No game: open the lid and put in a CD of the Neo Geo"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "

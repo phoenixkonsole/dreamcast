@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the port of Aliens versus Predator in Flycast.
 #   scripts/test-avp.sh DATA NAME "steps" [SECONDS]
-# DATA: folder with marine and/or alien from avp/tools/convert.py. Steps: see avp/sys/a_host.c, and =N takes a
+# DATA: folder with marine, alien and/or predator from avp/tools/convert.py. Steps: see avp/sys/a_host.c, and =N takes a
 # picture of the screen in picture N, !N ends the test. Pictures and the log go to build/avp-test/NAME.
 # Needs FLYCAST (see scripts/flycast-flatpak.sh), Xvfb and ImageMagick. GAMES="alien": only this one.
 set -euo pipefail

@@ -39,7 +39,7 @@ void jit_table_set(void) {
 	empty(pool[k]); jit_table = table[m] = pool[k];
 }
 #ifndef CODE_SIZE
-#define CODE_SIZE (2560 << 10)                      /* with 2048 four of five translations in a race were made before and had been thrown away */
+#define CODE_SIZE (2552 << 10)                      /* with 2048 four of five translations in a race were made before and had been thrown away */
 #endif
 #define BLOCKS 10000
 #define LINKS 24000
@@ -108,7 +108,7 @@ static State q;
 #define kval q.val
 static s8 host[32], fhost[32];
 static u32 wide_mode, loop_pc, written, fwritten, start_pc;
-static int has_loop; static u16 *loop_at;
+static int has_loop; static u16 *loop_at, *join_at;     /* somebody jumps to these: what stands before them says nothing */
 static int t_reg;                                   /* T has the value of this register; -1 */
 static int base_reg; static s32 base_k;             /* r1 is the host address of register + base_k; -1 */
 /* the same in host registers that this block has no other use for */
@@ -117,7 +117,7 @@ static int kind_of(u32 op);
 static Base bases[8]; static int nbases, base_turn;
 static void bases_gone(int below) { for (int i = 0; i < nbases; i++) if (bases[i].h < below) bases[i].reg = -1; }
 /* The instructions of the block, and what known_op() says about each. k: see kind_of() */
-static struct { u32 op, pc; u8 slot, last, k, is; u32 r, w, fr, fw, spare; } ins[MOST + 4]; static int nins;
+static struct { u32 op, pc; u8 slot, last, k, is; u32 r, w, fr, fw; u8 skip, join, ends, spare; } ins[MOST + 4]; static int nins;
 enum { I_SIZE = 3, I_FPU = 4, I_DOUBLE = 8, I_ACCESS = 16 };      /* I_SIZE: an access near() can do: 1, 2 or 3 for 1, 2 or 4 bytes */
 
 #define E(x) (*o++ = (u16)(x))
@@ -674,6 +674,7 @@ static u32 even_at[MOST + 4];                       /* only asked for accesses t
 static void find_even(void) {
 	u32 e = BIT(0) | BIT(29);
 	for (int i = 0; i < nins; i++) {
+		if (ins[i].join) for (int k = 0; k < i; k++) if (ins[k].skip == i) e &= even_at[k] & ~ins[k + 1].w;
 		even_at[i] = e; u32 op = ins[i].op, w = ins[i].w; int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31, f = op & 63, sa = op >> 6 & 31, imm = (s16)op, good = 0;
 		if ((ins[i].is & I_SIZE) == 3 && !(imm & 3)) e |= BIT(rs);
 		if (c == 9 || c == 8) good = e & BIT(rs) && !(imm & 3); else if (c == 13) good = e & BIT(rs) && !(op & 3); else if (c == 12) good = !(op & 3); else if (c == 15) good = 1;
@@ -868,7 +869,7 @@ static int hi_dead(int i) {
 		int c = op >> 26, s = known_op(ins[k + 1].op)->kind, last = k + 2 >= nins; u32 to = c == 2 || c == 3 ? ((ins[k].pc + 4) & 0xF0000000) | op << 6 >> 4 : ins[k].pc + 4 + ((s32)(s16)op << 2);
 		if (s == N_END || (s == N_READS_MAC && (ins[k + 1].op & 63) != 18)) return 0;
 		if (j == 1) { if (!mac_dead(to)) return 0; }
-		else if (last && fall_pc == 1) return j == 3 ? (op >> 21 & 31) == 31 || f == 9 : c == 3 || mac_dead(to);
+		else if (ins[k].ends || (last && fall_pc == 1)) return j == 3 ? (op >> 21 & 31) == 31 || f == 9 : c == 3 || mac_dead(to);
 	}
 	return fall_pc != 1 && ins[nins].last != 4 && mac_dead(fall_pc);
 }
@@ -910,7 +911,7 @@ static int d_get(int f, int ft, int may_swap) {
 static int fpu(int i) {                             /* instruction 17 without branches; 0: not here */
 	u32 op = ins[i].op; int ft = op >> 16 & 31, f = op >> 11 & 31, d = op >> 6 & 31, n = op & 63;
 	switch (op >> 21 & 31) {
-	case 0: { if (!ft) return 1; int s = fuse(f, 0); if (o[-1] != (0xF00D | s << 8) || loop_at == o) E(0xF01D | s << 8); /* it may still be there */ int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
+	case 0: { if (!ft) return 1; int s = fuse(f, 0); if (o[-1] != (0xF00D | s << 8) || loop_at == o || join_at == o) E(0xF01D | s << 8); /* it may still be there */ int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
 	case 4: { int h = use(ft, 2); E(0x405A | h << 8); int s = fdef(f, 0); E(0xF00D | s << 8); fdone(f, s); return 1; }
 	case 16: {
 		int a, b, t;
@@ -1327,6 +1328,7 @@ static int used_loop;
 static int bad_slot(u32 slot) { return kind_of(slot) || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4 && !only_kept(slot)) || (slot >> 26 == 47 && !no_cache(slot)); }
 /* Short functions that call nothing become a part of the block: how many instructions until this one returns? 0: too many, or something else */
 #define SHORT 12
+#define SKIPS 50                                     /* so far ahead a jump inside of a block may go, see find_skips() */
 #define RETURNS 0x03E00008u                         /* jr r31 */
 static int short_call(u32 pc, u32 from) {           /* translated addresses only within the caller's page: another one may be somewhere else later, or not there */
 	if ((from & 0xC0000000) != 0x80000000 && (from ^ (from + 8)) >> 12) return 0;
@@ -1348,10 +1350,10 @@ static const u32 *fetch_new(u32 pc) {
 }
 static inline const u32 *fetch(u32 pc) { return pc >> 12 == fetch_page && !(pc & 3) ? (const u32 *)(fetch_at + (pc & 4095)) : fetch_new(pc); }
 static inline void add_ins(const Known *k, u32 op, u32 pc, int slot) {
-	typeof(&ins[0]) x = &ins[nins++]; x->op = op; x->pc = pc; x->slot = slot; x->last = 0; x->k = k->k; x->is = k->is; x->r = k->r; x->w = k->w; x->fr = k->fr; x->fw = k->fw;
+	typeof(&ins[0]) x = &ins[nins++]; x->op = op; x->pc = pc; x->slot = slot; x->last = 0; x->k = k->k; x->is = k->is; x->r = k->r; x->w = k->w; x->fr = k->fr; x->fw = k->fw; x->skip = x->join = x->ends = 0;
 }
 static void collect(u32 pc) {
-	u32 back = 0, seen[PARTS]; int parts = 0; nins = 0; loop_pc = 0; fall_pc = pc; seen[parts++] = pc; fetch_page = ~0u;
+	u32 back = 0, seen[PARTS], ahead_[16]; int na = 0; int parts = 0; nins = 0; loop_pc = 0; fall_pc = pc; seen[parts++] = pc; fetch_page = ~0u;
 	while (ins[nins].last = 0, nins < most) {
 		const u32 *at = fetch(pc); if (!at || ((pc & 4095) == 4092 && !is_code(pc + 4)) || (u32)((const u8 *)at - rdram) + 12 >= rdram_size) { fall_pc = pc; return; }
 		u32 op = *at; const Known *kn = known_op(op); int k = kn->k; const int far = (pc & 0xC0000000) != 0x80000000;      /* the next page may be anywhere */
@@ -1367,19 +1369,25 @@ static void collect(u32 pc) {
 		if (k == 1) {
 			u32 to = pc + 4 + ((s32)(s16)op << 2); if (to == seen[0] && parts == 1) { loop_pc = to; }
 			pc += 8; fall_pc = pc;
+			if ((s16)op > 1 && (s16)op <= SKIPS && na < 16) ahead_[na++] = to;
 			if (to == seen[0]) { ins[nins].last = 0; return; }      /* what is left there from an earlier block is not meant */
 			continue;
 		}
+		/* the block ends here, but something before jumps to what is behind it: that belongs to it, too */
+		int more = 0; if (!back && nins < most) for (int i = 0; i < na; i++) more |= ahead_[i] == pc + 8 || (ahead_[i] == pc + 12 && (pc & 4095) < 4080 && !kind_of(at[2]));      /* +12: compilers leave one behind that nobody runs */
+#define GO_ON() { ins[nins - 2].ends = 1; pc += 8; fall_pc = pc; continue; }
 		if (k == 2) {
 			u32 to = op >> 26 == 4 ? pc + 4 + ((s32)(s16)op << 2) : ((pc + 4) & 0xF0000000) | op << 6 >> 4;
 			if (op >> 26 == 3 && !back && parts + 2 <= PARTS && !(writes(slot) & BIT(31))) {
 				int n = short_call(to, pc); if (n && nins + n < most - 2) { back = pc + 8; seen[parts++] = to; pc = to; fall_pc = pc; continue; }
 			}
+			if (more) { if (op >> 26 != 3 && to == seen[0] && parts == 1) loop_pc = to; else if (op >> 26 != 3 && to > pc + 8 && to <= pc + 4 + SKIPS * 4 && na < 16) ahead_[na++] = to; GO_ON(); }
 			if (op >> 26 == 3 || parts == PARTS || nins > most - 12) { fall_pc = 1; return; }
 			for (int i = 0; i < nins; i++) if (ins[i].pc == to) { if (to == seen[0] && parts == 1) loop_pc = to; fall_pc = 1; return; }
 			seen[parts++] = to; pc = to; fall_pc = pc; continue;
 		}
 		if (op == RETURNS && back) { seen[parts++] = pc = back; back = 0; fall_pc = pc; continue; }
+		if (more) GO_ON();
 		fall_pc = 1; return;
 	}
 }
@@ -1500,12 +1508,86 @@ int jit_wait(u32 top) {
 	}
 	no: if (n->pc != top) { n->pc = top; n->rest = 60; } n->rest++; return 0;
 }
+/* ---- jumps ahead inside of a block: a few instructions are left out, and the registers stay where they are.
+ * What is known at the first of these jumps holds where it arrives, too: who comes there on another way brings everything into that order.
+ * Where this is not possible (numbers of 64 bits on one of the ways) the block is made without them */
+#define JOINS 8
+static struct { State s; int at, n, cu1, reached; struct { u16 *at; int far; } from[6]; } joins[JOINS]; static int njoins, join_mode;      /* 1: with far jumps, 2: none at all */
+#define NO_JOIN() longjmp(too_long, 4)
+#define JOIN_FAR() longjmp(too_long, 3)
+static void find_skips(void) {
+	njoins = 0; if (wide_mode || join_mode == 2) return;
+	for (int i = 0; i + 3 < nins; i++) {
+		u32 op = ins[i].op; int c = op >> 26, d = c == 2 ? (int)(((ins[i].pc + 4) & 0xF0000000) | op << 6 >> 4) - (int)(ins[i].pc + 4) : (s16)op * 4; if (d & 3) continue; d >>= 2;
+		if (!(ins[i].k == 1 || (ins[i].k == 2 && ins[i].ends && c != 3)) || d < 2 || d > SKIPS || (c == 1 && op >> 20 & 1)) continue;
+		int to = i + 1 + d, k = i + 1; if (to >= nins || ins[to].slot) continue;
+		while (k < to && (ins[k].k < 2 || ins[k].ends) && ins[k].pc == ins[i].pc + (k - i) * 4) k++;
+		if (!(cpu.cop0[C0_STATUS] & ST_CU1)) for (int m = i + 1; m < to; m++) if (ins[m].is & I_FPU) k = 0;        /* what is left out needs no FPU */
+		if (k < to || ins[to].pc != ins[i].pc + (to - i) * 4) continue;
+		int n = 0; while (n < njoins && joins[n].at != to) n++; if (n == JOINS || (n < njoins && ins[to].join == 6)) continue;
+		if (n == njoins) { joins[n].at = to; joins[n].n = joins[n].reached = 0; njoins++; }
+		ins[i].skip = to; ins[to].join++;
+	}
+}
+static int join_of(int at) { int n = 0; while (joins[n].at != at) n++; return n; }
+#define SMALL __attribute__((noinline, cold))           /* rare enough that its size counts more */
+static SMALL void join_order(int n) {                     /* from here the way goes on at this place */
+	State *j = &joins[n].s; u32 none = q.none | j->none, m;
+	q.in &= ~none; q.dirty &= ~none; q.konst &= ~none; q.wide &= ~none; j->in &= ~none; j->dirty &= ~none; j->konst &= ~none; j->wide &= ~none; j->none = none; q.none = 0;
+	if (q.wide != j->wide) NO_JOIN();
+	if (q.mac != j->mac) {                          /* 1 and 3 are 0, too, if nobody relies on more; the others have to be stored */
+		if (q.mac == 2 || q.mac == 4) { if (mac_dead(ins[joins[n].at].pc)) q.mac = 1; else mac_store(); }
+		if (j->mac == 2 || j->mac == 4) NO_JOIN();
+		if (q.mac != j->mac) j->mac = q.mac && j->mac ? 3 : 0;
+	}
+	EACH(i, j->konst) if (!(q.konst & BIT(i)) || kval[i] != j->val[i]) NO_JOIN();
+	m = q.konst & ~j->konst;
+	EACH(i, m) { if (j->in & BIT(i)) use(i, 0); else write_back(BIT(i)); q.konst &= ~BIT(i); }
+	write_back(q.in & ~j->in & ~j->konst); q.in &= j->in;
+	m = j->in & ~q.in; EACH(i, m) use(i, 0);
+	fp_store(q.fin & ~j->fin); q.fin &= j->fin; m = j->fin & ~q.fin; EACH(i, m) fuse(i, 0);
+	j->dirty |= q.dirty; j->fdirty |= q.fdirty; j->direct &= q.direct;
+	int d = q.cycles - j->cycles; if (d > 0) cycles_off(d); for (; d < 0; d += 120) ADDI(d < -120 ? 120 : -d, 12);
+	q.none = none;
+}
+static SMALL void skip_ahead(int i, int want, int likely_) {      /* the jump at i is done when T is want; the slot was done before, except for a likely one */
+	int n = join_of(ins[i].skip); State *j = &joins[n].s; int first = !joins[n].n;
+	if (first) {
+		/* what is written on any way that meets this one: also before a jump that arrives behind this one, and up to where one goes that starts before the end */
+		u32 w = 0; int from = i + (likely_ ? 1 : 2), to = ins[i].skip, mac = 0;
+		for (int k = i - 1; k >= 0; k--) if (ins[k].skip > i && ins[k].skip < ins[i].skip) from = k + 1;
+		for (int k = i + 1; k < to; k++) if (ins[k].skip > to) to = ins[k].skip;
+		for (int k = from; k < to; k++) { w |= ins[k].w; if (!ins[k].k && (ins[k].op >> 26) == 0 && (ins[k].op & 56) == 24) mac = 1; if (ins[k].op >> 26 == 0 && ((ins[k].op & 63) == 17 || (ins[k].op & 63) == 19)) mac = 1; }
+		w &= q.konst; EACH(k, w) { if (host[k] >= 0) use(k, 0); else write_back(BIT(k)); q.konst &= ~BIT(k); }
+		*j = q; joins[n].cu1 = cu1_known; if (mac && (q.mac == 2 || q.mac == 4)) j->mac = q.mac == 2 ? 1 : 0;
+	}
+	cu1_known &= joins[n].cu1; joins[n].cu1 = cu1_known;
+	if (want == 3) { if (likely_) translate(i + 1); join_order(n); int m = joins[n].n++; joins[n].from[m].far = 1; joins[n].from[m].at = o; E(0xA000); NOP(); return; }
+	u16 *b = o; E(want ? 0x8B00 : 0x8900); State keep = q; int far = join_mode || ins[i].skip - i > 10, kb = base_reg; s32 kk = base_k; Base kept[8]; memcpy(kept, bases, sizeof kept);
+	if (likely_) translate(i + 1);
+	join_order(n); int m = joins[n].n++; joins[n].from[m].far = 1;
+	if (o == b + 1 && !far) { *b = want ? 0x8900 : 0x8B00; joins[n].from[m].at = b; joins[n].from[m].far = 0; }
+	else { joins[n].from[m].at = o; E(0xA000); NOP(); int d = (int)(o - b) - 2; if (d > 127) NO_JOIN(); *b |= d; }
+	q = keep; if (o != b + 1) { base_reg = kb; base_k = kk; memcpy(bases, kept, sizeof kept); t_reg = -1; just = just_d = NULL; }
+}
+static int joined(int i) { return i < nins && ins[i].join && joins[join_of(i)].n; }      /* does somebody come there? */
+/* the way ends before i. Does it go on for those that jumped? Then the number of the instruction before that */
+static int go_on_from(int i) { return joined(i) ? i - 1 : i + 1 < nins && !ins[i].k && !ins[i].slot && joined(i + 1) ? i : -1; }
+static SMALL void join_here(int i, int lost) {            /* lost: only those that jumped */
+	int n = join_of(i); joins[n].reached = 1; if (!joins[n].n) return;
+	if (!lost) { room(100); join_order(n); }
+	 q = joins[n].s; t_reg = base_reg = -1; bases_gone(16); just = just_d = NULL; join_at = o; cu1_known = joins[n].cu1;
+	for (int k = 0; k < joins[n].n; k++) {
+		u16 *at = joins[n].from[k].at; int d = (int)(o - at) - 2; if (d > (joins[n].from[k].far ? 2047 : 127)) JOIN_FAR(); *at |= d;
+	}
+}
 static Part part[MOST + 4];                         /* of the block that is made now, see part_of() */
 static u16 *build(u32 pc, Block *b) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
 	if (!nins && ins[0].last == 4) { nins = 0; }
 	else if (!nins) return NULL;
+	find_skips();
 	/* the places for the registers */
 	int weight[32] = { 0 }, fweight[32] = { 0 }; u32 fbad = 0, used = 0, fused = 0;
 	written = fwritten = 0; int parts_of = 0;       /* parts_of: there are accesses to bytes or halves */
@@ -1527,7 +1609,7 @@ static u16 *build(u32 pc, Block *b) {
 #ifdef CHECK
 	int spins = 0;
 #else
-	int spins = loop_pc && spin();
+	int spins = loop_pc && !njoins && spin();
 #endif
 	align4(); while ((uintptr_t)o & 31) NOP();
 	u16 *begin = o;
@@ -1545,9 +1627,10 @@ static u16 *build(u32 pc, Block *b) {
 		if (cleans(loop_pc)) skip_cleaning(loop_pc);
 		loop_at = o;
 	}
-	State first = q; int ended = 0; if (parts_of) find_even();
+	State first = q; int ended = 0, lost = 0; if (parts_of) find_even();
 	for (int i = 0; i < nins; i++) {
 		u32 op = ins[i].op; int k = ins[i].k;
+		if (ins[i].join) { join_here(i, lost); lost = 0; }
 		room(k ? 70 : 34);
 		if (o + 1200 > code_limit) return NULL;
 		if (fp && (ins[i].is & I_FPU || (k && ins[i + 1].is & I_FPU))) { may_fpu(ins[i].pc); fp = 0; }
@@ -1556,7 +1639,7 @@ static u16 *build(u32 pc, Block *b) {
 		int c = op >> 26, likely_ = (c >= 20 && c < 24) || (c == 1 && op >> 17 & 1) || (c == 17 && op >> 17 & 1), link = c == 3 || (c == 1 && op >> 20 & 1);
 		u32 here = ins[i].pc, to = c == 2 || c == 3 ? ((here + 4) & 0xF0000000) | op << 6 >> 4 : here + 4 + ((s32)(s16)op << 2);
 		q.cycles += cpi; int want = 3;
-		if (k == 3 && (i + 2 < nins || fall_pc != 1)) { translate(i + 1); i++; crossed(K_RETURN); continue; }      /* back from a short function */
+		if (k == 3 && !ins[i].ends && (i + 2 < nins || fall_pc != 1)) { translate(i + 1); i++; crossed(K_RETURN); continue; }      /* back from a short function */
 		if (k == 3) {
 			int rs = op >> 21 & 31, rd = op >> 11 & 31, own = rs && !(writes(ins[i + 1].op) & BIT(rs)) && rd != rs;     /* own: the register still has it at the end */
 			if (!own || q.none & BIT(rs)) { int h = use(rs, 2); if (!own) { if (h != 2) MOV(h, 2); ctx_store(2, C_HOLD); } }
@@ -1565,16 +1648,21 @@ static u16 *build(u32 pc, Block *b) {
 			room(70); owed = q.cycles;
 			leave_code(own ? rs : 0, X_REG, rs == 31 ? K_RETURN : (op & 63) == 9 ? K_CALL : K_PLAIN);
 			{ int c = owed; owed = 0; if (own && host[rs] >= 0 && q.in & BIT(rs)) MOV(host[rs], 0); else ctx_load(own ? rs * 4 : C_HOLD, 0); jump_back_code(c); }
+			{ int n = go_on_from(i + 2); if (n >= 0) { lost = 1; i = n; continue; } }
 			ended = 1; break;
 		}
 		if (k == 2) {
 			if (link) set_const(31, here + 8), written |= BIT(31);
 			translate(i + 1); i++;
-			if (i + 1 < nins) { if (link) crossed(K_CALL); continue; }      /* the program goes on in this block */
+			const int ends = ins[i - 1].ends;
+			if (i + 1 < nins && !ends) { if (link) crossed(K_CALL); continue; }      /* the program goes on in this block */
 			if (loop_pc == to && loop_pc) goto loop;
 			/* waits for an interrupt, and perhaps counts: nobody can ask for the number, nothing comes after it */
 			if (to == here && (!ins[i].op || (ins[i].op >> 26 == 9 && (ins[i].op >> 21 & 31) == (ins[i].op >> 16 & 31)))) { MOVI(0, 12); q.cycles = 0; }
-			room(70); owed = q.cycles; leave_code(to, X_JUMP, link ? K_CALL : K_PLAIN); ended = 1; break;
+			room(70);
+			if (ins[i - 1].skip) skip_ahead(i - 1, 3, 0); else { owed = q.cycles; leave_code(to, X_JUMP, link ? K_CALL : K_PLAIN); }
+			{ int n = go_on_from(i + 1); if (n >= 0) { lost = 1; i = n; continue; } }
+			ended = 1; break;
 		}
 		/* a condition */
 		int harmless = slot_harmless(i) && !likely_, loops = loop_pc && to == loop_pc;
@@ -1586,7 +1674,10 @@ static u16 *build(u32 pc, Block *b) {
 		}
 		i++;
 		if (want == 2) continue;
-		if (want == 3) { if (likely_) translate(i); if (loops) goto loop; room(70); owed = q.cycles; leave_code(to, X_JUMP, K_PLAIN); ended = 1; break; }
+		if (want == 3) {
+			if (ins[i - 1].skip) { room(100); skip_ahead(i - 1, 3, likely_); { int n = go_on_from(i + 1); if (n >= 0) { lost = 1; i = n; continue; } } ended = 1; break; }
+			if (likely_) translate(i); if (loops) goto loop; room(70); owed = q.cycles; leave_code(to, X_JUMP, K_PLAIN); { int n = go_on_from(i + 1); if (n >= 0) { lost = 1; i = n; continue; } } ended = 1; break;
+		}
 		if (loops) {
 			u16 *past = o; E(want ? 0x8B00 : 0x8900); State keep = q; int ko = nouts;
 			if (likely_) translate(i);
@@ -1602,11 +1693,12 @@ static u16 *build(u32 pc, Block *b) {
 			cycles_off(cyc); CMPPL(12); out(0, loop_pc, X_TIME, -1); t_reg = base_reg = -1; bases_gone(16);
 			{ int d = (int)(loop_at - o) - 2; if (d < -2048) FAR(); E(0xA000 | (d & 0xFFF)); NOP(); }
 			looped: base_reg = -1; bases_gone(16);
-			if (want == 3 || k == 2) { ended = 1; break; }
+			if (want == 3 || k == 2) { { int n = go_on_from(i + 1); if (n >= 0) { lost = 1; i = n; continue; } } ended = 1; break; }
 			{ int d = (int)(o - past) - 2; if (d > 127) FAR(); *past |= d; } (void)ko;
 			q = keep; continue;
 		}
 		if (to == here && !ins[i].op) { E(want ? 0x8B00 : 0x8900); MOVI(0, 12); }
+		if (ins[i - 1].skip) { skip_ahead(i - 1, want, likely_); continue; }
 		out(want, to, X_JUMP, likely_ ? i : -1);
 	}
 	if (!ended) {
@@ -1615,6 +1707,7 @@ static u16 *build(u32 pc, Block *b) {
 			room(70); leave_code(0, X_REG, K_PLAIN); ctx_load(C_HOLD, 0); go_to(jit_jump);
 		} else if (ins[nins].last == 4 && fall_pc != 1) { owed = q.cycles; leave_code(fall_pc, X_INTERP, K_PLAIN); } else { owed = q.cycles; leave_code(fall_pc, X_JUMP, K_PLAIN); }
 	}
+	for (int n = 0; n < njoins; n++) if (joins[n].n && !joins[n].reached) NO_JOIN();       /* the block has ended before */
 	island();
 	/* which memory it comes from */
 	b->parts = 0; u32 line = ~0u;
@@ -1669,8 +1762,8 @@ static Block *get(u32 pc) {
 	make_room();
 	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
-	memset(keep, 0, sizeof keep); build_pc = pc; build_pages = 0;
-	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
+	memset(keep, 0, sizeof keep); build_pc = pc; build_pages = 0; join_mode = 0;
+	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } if (r == 3) join_mode++; if (r == 4) join_mode = 2; }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
 	b->pc = pc; b->code = c; b->mode = w; b->size = (int)(o - c);
 	int first = 0, n = looked ? LOOK : 0; while (n && !look_seen[n - 1]) n--; while (first < n && !look_seen[first]) first++;

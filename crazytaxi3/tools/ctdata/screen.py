@@ -88,9 +88,14 @@ def soft(rgba, limit):
     return book_bytes(book) + b"".join(reversed(maps)), side, side, SOFT
 
 
-def encode(rgba, limit, use):
-    """use: 0 solid, 1 holes, 2 see-through"""
+def encode(rgba, limit, use, part=0):
+    """use: 0 solid, 1 holes, 2 see-through; part: how much of its light is a soft copy"""
     rgba = np.asarray(rgba)
+    if use and (rgba.shape[2] == 3 or (rgba[..., 3] >= 250).all()):
+        use = 0
+    if part > .02 and use == 0:
+        from . import halo
+        return halo.encode(rgba[..., :3], limit, part)
     if use == 2 and rgba.shape[2] == 4 and (rgba[..., 3] < 250).any():
         return soft(rgba, limit)
     return tex.encode(rgba, limit, holes=False if use != 1 else None)

@@ -31,7 +31,7 @@ binaries = [(os.path.join(r, f), os.path.join("wasmtime", os.path.relpath(r, roo
 assert binaries, "no wasmtime library"
 datas = []
 datas += [(os.path.join(here, "resources", f), "resources")
-          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm", "neotiles.wasm")]
 datas += [(os.path.join(here, "resources", "tdm", f), os.path.join("resources", "tdm"))
           for f in ("1ST_READ.BIN", "IP.BIN", "doomscript.wasm")]
 datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resources", "browser"))
@@ -50,7 +50,7 @@ datas += [(os.path.join(here, "resources", game, f), os.path.join("resources", g
 datas += [(os.path.join(here, "resources", "quake2", "online.txt"), os.path.join("resources", "quake2"))]
 hidden += ["creator.quake2", "creator.kingpin", "q2data"]
 hidden += ["q2data." + f[:-3] for f in os.listdir(os.path.join(quake2, "q2data")) if f.endswith(".py") and f != "__init__.py"]
-datas += [(os.path.join(here, "resources", "avp", f), os.path.join("resources", "avp")) for f in ("MARINE.BIN", "ALIEN.BIN", "IP.BIN", "LICENCE.TXT")]
+datas += [(os.path.join(here, "resources", "avp", f), os.path.join("resources", "avp")) for f in ("MARINE.BIN", "ALIEN.BIN", "PREDATOR.BIN", "IP.BIN", "LICENCE.TXT")]
 hidden += ["creator.avp", "avpdata", "avpdata.convert"]
 datas += [(os.path.join(here, "resources", "crazytaxi3", f), os.path.join("resources", "crazytaxi3")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT")]
 hidden += ["creator.crazytaxi3", "ctdata", "rk", "rk.tex", "rk.mesh"]
@@ -73,7 +73,7 @@ for key in ("jk2", "ja"):
     datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.jedi", "creator.jk2", "creator.ja", "jkdata"]
 hidden += ["jkdata." + f[:-3] for f in os.listdir(os.path.join(jediknight, "jkdata")) if f.endswith(".py") and f != "__init__.py"]
-for key in ("cromag", "dullsville", "nintendont", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
+for key in ("cromag", "dullsville", "neogeo", "nintendont", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
         datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]

@@ -20,6 +20,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
+| [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
@@ -190,10 +191,11 @@ After changes to one of the two: `make -C quake2 creator creator-pc SDL=FOLDER`.
 
 ### Aliens versus Predator
 
-The creator downloads the Marine Demo and the Alien Demo of 1998 and 1999 (121 MB together) from
-[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), checks their SHA-256 and puts both on one disc. Before that
-it shows the terms, which you have to accept. Nothing in the archives is run. You can also give a folder with one demo or both,
-unpacked or as `.zip`. Converting takes seconds.
+The creator downloads the Marine Demo, the Alien Demo and the Predator Demo of 1998 and 1999 (146 MB together) from
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), checks their SHA-256 and puts all three on one disc. The
+Predator Demo is read out of the disc of a magazine there, only its own files and not the whole disc. Before that the creator shows the
+terms, which you have to accept. Nothing in the archives is run. You can also give a folder with one or more of the demos, unpacked or
+as `.zip`. Converting takes seconds.
 
 The game is by Rebellion. Its source code, and so the disc, is for **non-commercial use only**. For adults only. Tested in Flycast
 only, not on a real console, and the full version does not work. The images contain data of the demos and are only for yourself.
@@ -352,7 +354,8 @@ After changes: `make -C redline creator`.
 ### Sega Saturn
 
 An emulator that starts a game of the Sega Saturn on the Dreamcast, without a BIOS. Give it an image of your own disc: CUE with BIN or WAV,
-CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks. Keep such discs to yourself.
+CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks; choose the CUE or CCD for that, a BIN alone knows of no
+music (when the sheet lies beside it, the creator uses it). Keep such discs to yourself.
 
 **Without a game** the creator makes a disc that asks for an original Saturn CD: open the lid, change the disc, close the lid.
 Whether the drive of a real Dreamcast goes along with it is **not tested**; an emulator can only show the course of it.
@@ -366,6 +369,21 @@ python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
 ```
 
 After changes: `make -C saturn creator`.
+
+### Neo Geo
+
+An emulator for discs of the Neo Geo CD and for cartridges (AES and MVS), without a BIOS. Give it one game or a folder: `.neo` files, ZIP files or
+folders with the ROMs of a cartridge (`p1`, `s1`, `m1`, `v1`, `c1`, `c2` …), and CUE, CCD or ISO images of discs. With several games there is a menu.
+The music of discs comes along as CD tracks. **Without a game** the creator makes a disc that asks for an original CD of the Neo Geo CD.
+Cartridges with a chip for protection do not run. Only pass on discs with games that you may pass on.
+Tested in Flycast only; what was tried and how fast it was: [neogeo/README.md](../../neogeo/README.md) (German).
+
+```
+python tools/gdicreator/gdicreator.py FOLDER_OR_GAME --neogeo OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py --neogeo OUTPUT --cdi
+```
+
+After changes: `make -C neogeo creator`.
 
 ### Nintendon't
 
@@ -558,6 +576,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
+| [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
@@ -731,10 +750,11 @@ Nach Änderungen an einem der beiden: `make -C quake2 creator creator-pc SDL=ORD
 
 ### Aliens versus Predator
 
-Der Creator lädt die Marine Demo und die Alien Demo von 1998 und 1999 (zusammen 121 MB) von
-[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), prüft ihre SHA-256 und bringt beide auf eine Disc. Vorher
-zeigt er die Bedingungen, denen du zustimmen musst. Aus den Archiven wird nichts ausgeführt. Es geht auch mit einem Ordner, in dem
-eine Demo oder beide liegen, ausgepackt oder als `.zip`. Das Umwandeln dauert Sekunden.
+Der Creator lädt die Marine Demo, die Alien Demo und die Predator Demo von 1998 und 1999 (zusammen 146 MB) von
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), prüft ihre SHA-256 und bringt alle drei auf eine Disc. Die
+Predator Demo liest er dort aus der CD einer Zeitschrift, nur ihre eigenen Dateien und nicht die ganze CD. Vorher zeigt er die
+Bedingungen, denen du zustimmen musst. Aus den Archiven wird nichts ausgeführt. Es geht auch mit einem Ordner, in dem eine oder mehrere
+der Demos liegen, ausgepackt oder als `.zip`. Das Umwandeln dauert Sekunden.
 
 Das Spiel ist von Rebellion. Sein Quelltext und damit die Disc sind **nur für nicht kommerzielle Nutzung**. Nur für Erwachsene. Nur in
 Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten der Demos und sind nur für
@@ -898,7 +918,8 @@ Nach Änderungen: `make -C redline creator`.
 ### Sega Saturn
 
 Ein Emulator, der ein Spiel des Sega Saturn auf der Dreamcast startet, ohne BIOS. Gib ihm das Image deiner eigenen Disc: CUE mit BIN oder WAV,
-CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren. Behalte solche Discs für dich.
+CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren; wähle dafür die CUE oder CCD, eine BIN allein
+weiß nichts von Musik (liegt die CUE daneben, nimmt der Creator sie). Behalte solche Discs für dich.
 
 **Ohne Spiel** entsteht eine Disc, die nach einer originalen Saturn-CD fragt: Deckel auf, Disc wechseln, Deckel zu.
 Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**. Ein Emulator zeigt nur den Ablauf.
@@ -912,6 +933,21 @@ python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C saturn creator`.
+
+### Neo Geo
+
+Ein Emulator für Discs des Neo Geo CD und für Module (AES und MVS), ohne BIOS. Gib ihm ein Spiel oder einen Ordner: `.neo`-Dateien, ZIP-Dateien
+oder Ordner mit den ROMs eines Moduls (`p1`, `s1`, `m1`, `v1`, `c1`, `c2` …) und CUE-, CCD- oder ISO-Images von Discs. Bei mehreren Spielen gibt es
+ein Menü. Die Musik der Discs kommt als CD-Spuren mit. **Ohne Spiel** entsteht eine Disc, die nach einer originalen CD des Neo Geo CD fragt.
+Module mit Schutzchip laufen nicht. Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+Nur in Flycast getestet; was probiert wurde und wie schnell es war, steht in [neogeo/README.md](../../neogeo/README.md).
+
+```
+python tools/gdicreator/gdicreator.py ORDNER_ODER_SPIEL --neogeo ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py --neogeo ZIEL --cdi
+```
+
+Nach Änderungen: `make -C neogeo creator`.
 
 ### Nintendon't
 

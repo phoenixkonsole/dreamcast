@@ -15,6 +15,27 @@ NAMES = {"en": "English", "de": "Deutsch"}
 current = "en"
 
 GERMAN = {
+    # Neo Geo
+    "Neo Geo CD and cartridges on the Dreamcast": "Neo Geo CD und Module auf der Dreamcast",
+    "An emulator with a recompiler, for discs of the Neo Geo CD and for cartridges, with pictures by the PowerVR and the music of the discs. It needs no BIOS. "
+    "Put one game or a folder full of them on the disc: with several there is a menu. Or make a disc without a game and swap it for a CD of the Neo Geo. "
+    "Cartridges with a chip for protection do not run. Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für Discs des Neo Geo CD und für Module, mit Bild vom PowerVR und der Musik der Discs. Er braucht kein BIOS. "
+        "Bring ein Spiel oder einen ganzen Ordner auf die Disc: Bei mehreren gibt es ein Menü. Oder erstelle eine Disc ohne Spiel und tausche "
+        "sie gegen eine CD des Neo Geo. Module mit Schutzchip laufen nicht. Spiele sind nicht dabei.",
+    "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs":
+        "Ordner mit deinen Spielen: .neo, .zip oder ROM-Sätze und CUE, CCD oder ISO von Discs",
+    "No game: open the lid and put in a CD of the Neo Geo": "Ohne Spiel: Deckel öffnen und eine CD des Neo Geo einlegen",
+    "Neo Geo CD: {}, {} music tracks": "Neo Geo CD: {}, {} Musikspuren",
+    "Neo Geo cartridge: {}, graphics {} instead of {} MB": "Neo-Geo-Modul: {}, Grafik {} statt {} MB",
+    "No game of the Neo Geo was found here. It can be a .neo file, a ZIP file or folder with the ROMs of a cartridge, or a CUE, CCD or ISO file of a disc.":
+        "Hier wurde kein Spiel für das Neo Geo gefunden. Möglich sind eine .neo-Datei, eine ZIP-Datei oder ein Ordner mit den ROMs eines Moduls "
+        "oder eine CUE-, CCD- oder ISO-Datei einer Disc.",
+    "its cartridge has a chip for protection that this emulator does not know": "sein Modul hat einen Schutzchip, den dieser Emulator nicht kennt",
+    "its program is encrypted or not for the Neo Geo": "sein Programm ist verschlüsselt oder nicht für das Neo Geo",
+    "parts are missing": "Teile fehlen",
+    "{} is left out: {}.": "{} bleibt weg: {}.",
+    "{}: there is no room for its music on this disc.": "{}: Für seine Musik ist auf dieser Disc kein Platz.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
@@ -58,6 +79,9 @@ GERMAN = {
         "Hier wurde kein Image einer Saturn-Disc gefunden. Möglich sind CUE mit BIN, CCD mit IMG oder eine ISO-Datei.",
     "Reading the Saturn disc": "Lese die Saturn-Disc",
     "Saturn disc: {}": "Saturn-Disc: {}",
+    "Music tracks: {}": "Musikspuren: {}",
+    "This image has no music tracks. If the game should have music, choose the CUE or CCD file with all files beside it.":
+        "Dieses Image hat keine Musikspuren. Soll das Spiel Musik haben, wähle die CUE- oder CCD-Datei, mit allen Dateien daneben.",
     "This game is too large for a CD-R. A GDI image has room for it.": "Dieses Spiel ist zu groß für eine CD-R. In ein GDI-Image passt es.",
     "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one":
         "Disc mit dem {}-Emulator in diesem Ordner erstellen; GAMEDATA ist das Image einer Disc, ohne es fragt die Konsole danach",
@@ -299,12 +323,12 @@ GERMAN = {
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Aliens versus Predator
-    "Marine or Alien, both demos of 1999": "Marine oder Alien, beide Demos von 1999",
-    "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+    "Marine, Alien or Predator: all three demos": "Marine, Alien oder Predator: alle drei Demos",
+    "The three free demos on one disc: as a Marine with motion tracker and pulse rifle, as an Alien on walls and ceilings, and as a cloaked Predator. "
     "Game by Rebellion. For non-commercial use only. For adults only.":
-        "Die zwei kostenlosen Demos auf einer Disc: als Marine mit Bewegungsmelder und Pulsgewehr und als Alien an Wänden und Decken. "
+        "Die drei kostenlosen Demos auf einer Disc: als Marine mit Bewegungsmelder und Pulsgewehr, als Alien an Wänden und Decken und als getarnter Predator. "
         "Spiel von Rebellion. Nur für nicht kommerzielle Nutzung. Nur für Erwachsene.",
-    "Folder of a demo or of both, unpacked or as .zip": "Ordner einer Demo oder beider, ausgepackt oder als .zip",
+    "Folder of one or more of the demos, unpacked or as .zip": "Ordner mit einer oder mehreren der Demos, ausgepackt oder als .zip",
     "This is the full version of Aliens versus Predator. Only the free demos work.":
         "Das ist die Vollversion von Aliens versus Predator. Es gehen nur die kostenlosen Demos.",
     "There is no demo of Aliens versus Predator in this folder.": "In diesem Ordner ist keine Demo von Aliens versus Predator.",
@@ -414,6 +438,8 @@ GERMAN = {
     "Compiling game scripts": "Spielskripte übersetzen",
     "Writing {}": "{} schreiben",
     # messages
+    "This Doom 3 is without the patch 1.3.1. Please install the patch first.":
+        "Diesem Doom 3 fehlt der Patch 1.3.1. Bitte installiere ihn zuerst.",
     "This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) is needed.":
         "Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) oder die Demo (demo00.pk4).",
     "There is no game data in this folder (pak000.pk4, demo00.pk4, tdm_base01.pk4 or .gro files).":

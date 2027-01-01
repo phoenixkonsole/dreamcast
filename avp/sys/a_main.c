@@ -166,7 +166,18 @@ void CheckForWindowsMessages( void )
 		key( KEY_RIGHTCTRL, ( plain & PAD_Y ) != 0 );
 		key( KEY_SLASH, ( held & PAD_B ) != 0 );        /* image intensifier; Predator: next sight */
 		key( KEY_BACKSPACE, ( held & PAD_X ) != 0 );    /* the weapon before */
-		key( KEY_LBRACKET, ( held & PAD_A ) != 0 );
+		if ( AvP.PlayerType == I_Predator )
+		{
+			/* nearer in three steps, then as before */
+			extern int CameraZoomLevel;
+			static int was;
+			int zoom = ( held & PAD_A ) != 0;
+			if ( zoom && !was )
+				CameraZoomLevel = ( CameraZoomLevel + 1 ) & 3;
+			was = zoom;
+		}
+		else
+			key( KEY_LBRACKET, ( held & PAD_A ) != 0 );
 		key( KEY_F1, ( held & PAD_Y ) != 0 );           /* last message */
 	}
 	{
@@ -304,6 +315,8 @@ void A_Main( void )
 	SetFastRandom();
 #if MARINE_DEMO
 	ffInit( "fastfile/mffinfo.txt", "fastfile/" );
+#elif PREDATOR_DEMO
+	ffInit( "fastfile/ffinfo.txt", "fastfile/" );
 #else
 	ffInit( "alienfastfile/ffinfo.txt", "alienfastfile/" );
 #endif
@@ -327,6 +340,9 @@ void A_Main( void )
 #if ALIEN_DEMO
 		AvP.PlayerType = I_Alien;
 		SetLevelToLoad( AVP_ENVIRONMENT_INVASION_A );
+#elif PREDATOR_DEMO
+		AvP.PlayerType = I_Predator;
+		SetLevelToLoad( AVP_ENVIRONMENT_INVASION_P );
 #else
 		AvP.PlayerType = I_Marine;
 		SetLevelToLoad( AVP_ENVIRONMENT_INVASION );

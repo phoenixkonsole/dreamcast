@@ -1910,7 +1910,18 @@ static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for 
 	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
+/* A loop that waits may count down between two looks (Fighting Vipers: dt r0; bf to it, 64 times), and the time is nearly always over in
+ * there, where no two rounds are alike. The rest of the count is let pass at once, with all its cycles; behind it they are alike */
+static inline int count_down(SH2_struct *c) {
+	const u32 pc = c->regs.PC; const u16 op = peek(pc);
+	if ((op & 0xF0FF) != 0x4010 || peek(pc + 2) != 0x8BFD) return 0;
+	u32 *const n = &c->regs.R[op >> 8 & 15];
+	if (*n - 1 >= 256) return 0;
+	c->cycles += *n * 4 - 2; *n = 0; c->regs.SR.part.T = 1; c->regs.PC = pc + 4;
+	return 1;
+}
 static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
+	if (count_down(c)) { static u32 turn; f = failure(c, c->regs.PC); if (*f >= 3 && ++turn & 63) return; }      /* behind it is another place, with its own failures */
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
@@ -1936,7 +1947,7 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 				}
 				if (spoiled) break;
 			}
-			dream->instruction = op; opcodes[op](dream);
+			if ((op & 0xF0FF) != 0x4010 || trial.counts || !count_down(dream)) { dream->instruction = op; opcodes[op](dream); }
 			if (dream->regs.PC != trial.pc) continue;
 			if (spoiled) break;
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
@@ -2011,7 +2022,7 @@ static int asleep(SH2_struct *c, u32 cycles) {
 			k->slept++; return 1;
 		}
 	}
-	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199 && (k->slept < 3 || k->cost > 80)) ++*f; }      /* a short round is quickly looked at: that pays for a short sleep, too */
+	{ u8 *f = failure(c, k->pc); const int quick = k->cost <= 24; if (k->slept > (quick ? 1 : 6)) *f = 0; else if (*f < 199 && (k->slept < (quick ? 1 : 3) || k->cost > 80)) ++*f; }      /* a short round is quickly looked at: that pays for a short sleep, too */
 	k->pc = 0;
 	return 0;
 }

@@ -9,6 +9,8 @@
  * The colours of the Saturn have 15 bits, so have the textures. A screen with 16 or 256 colours whose squares all take
  * them from the same 256 has a texture of numbers instead, and the PowerVR looks the colours up: when they change,
  * and in many games they do so all the time, no texture is made again. */
+#include <malloc.h>
+#include <stddef.h>
 #include <kos.h>
 #include <math.h>
 #include <stdlib.h>
@@ -300,7 +302,7 @@ typedef struct {
 	struct Names { u32 at, sum, uses; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
-	u32 picture, full; u16 first, before;     /* when it was looked through first in this and in the last picture; full: in this one everything */
+	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
@@ -621,7 +623,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	 * and then mostly say the same. When neither dots nor colours changed that is all there is to do, eight at a time.
 	 * A picture can be in bands, each of which asks for another part. */
 	const int since = i->isbitmap ? 0 : g->time;
-	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
+	if (g->picture != frame_no) { g->before = g->first; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; } }
 	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
 	const u16 before = g->before; u32 moved[8] = { 0 };
@@ -629,6 +631,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
 	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors];
+	const u16 calm = g->calm; if (moves || fresh) g->calm = now + 1;      /* what was out of sight for a while and is older than that has to be looked at */
 	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
@@ -647,7 +650,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					for (int k = 0; k < chunk; k += 4) { sum = (sum ^ *w++) * 0x01000193; sum ^= sum >> 15; }
 					same = same && sum == c->sum; c->sum = sum;
 				}
-				int skip = same && quiet && c->time >= before;
+				int skip = same && quiet && (c->time >= before || (c->time >= calm && c->time > g->cleared));
 				seen = skip && (i->colornumber < 2 || !fresh); known = same && c->time > g->cleared;
 				if (skip && moves) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
 				if (skip && fresh) {
@@ -726,10 +729,12 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
 	return 1;
 }
-/* all of that: with numbers if it can be, else with colours */
+/* All of that: with numbers if it can be, else with colours. 0: it does not work, 2: there is nothing but clear dots. Then no quarter of the colours
+ * is known, and it must not be drawn: with those of another, number 0 may well be seen (Daytona USA: one colour over all of the race) */
 static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	if (update(l, g, x0, y0, x1, y1)) {
-		if (!g->numbers || g->group < 0) return 1;
+		if (!g->numbers) return 1;
+		if (g->group < 0) return 2;
 		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
 	}
 	g->plain = 1; g->plain_for = format_for(l); g->plain_at = frame_no;
@@ -858,7 +863,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
 	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	if (plain) {
-		if (!fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3)) return;
+		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
 		for (int k = 0; k < see.n; k++) {
 			Rect a = see.r[k];
 			if (!(ccw & 10)) { squares(l, g, 1, a, (int)x + a.x0, (int)y + a.y0); continue; }
@@ -902,7 +907,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		}
 		miny += lo; maxy += hi;
 	}
-	if (!fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
+	if (fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3) != 1) return;
 	int kind = common_kind(l);
 	/* squares that differ in how they mix or how near they are */
 	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
@@ -1179,9 +1184,9 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
-	if (near0 < near1 && !fill(l, g, cx0, cy0, cx1, cy1)) return;
+	const int near = near0 < near1 ? fill(l, g, cx0, cy0, cx1, cy1) : 1; if (!near) return;
 	if (l->split && split_holes) { no_split = frame_no + 3600; no_split_for = split_format(l); draw_turning(l, r, y0, y1, which); return; }
-#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
+#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else if (near == 1) strip(l, g, 0, __VA_ARGS__, q); } while (0)
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (flat && over < 2) {
@@ -1558,6 +1563,8 @@ static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_str
 	if (mode == 4 && !(c->CMDPMOD & 0x40) && (group = group_of(colr)) >= 0 && changing[sprite_colors][group] > frame_no) table = bank_with(sprite_colors, group, 1);
 	if (table >= 0) k2 |= 1 << 22;
 	if (sixteen) k1 = c->CMDPMOD & 0x80, k2 = 1 << 23;
+	else if (mode > 4) k1 = (u32)(c->CMDPMOD & 0xF8) << 16, k2 = !sprite_colors ? 0 : (offset_now[sprite_colors][0] & 511) | (offset_now[sprite_colors][1] & 511) << 9 | (offset_now[sprite_colors][2] & 511) << 18;
+	/* that was one with its colours in it: the number of a colour means nothing there, but may be another each time. What is added to them counts */
 	u16 *p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 	Tex *t = NULL;
 	for (int i = *p; i != 0xFFFF; i = tex[i].next) if (tex[i].key[0] == k0 && tex[i].key[1] == k1 && tex[i].key[2] == k2) { t = tex + i; break; }
@@ -1711,7 +1718,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		return k < 0 || frame_no - crowded <= 60 ? texture_colors(c, w, h) : t;
 	}
 	static struct { u32 k0, k1; int front; u32 in; Tex *t; } last[256];      /* what this picture has asked for already */
-	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? c->CMDCOLR | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
+	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? (mode > 4 ? 0 : c->CMDCOLR) | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
 	__typeof__(*last) *m = last + ((k0 ^ k0 >> 8 ^ k0 >> 15 ^ k1 ^ k1 >> 6) & 255);
 	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) { m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
 	Tex *t = m->t; if (!t || k < 0) return t;
@@ -1723,9 +1730,11 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 /* ---- VDP1: what has been drawn into the frame buffers */
 typedef struct {
 	vdp1cmd_struct c;                         /* kept, for colours that change later. CMDLINK: when it was plotted, for what is written to the texture later */
-	s16 x[4] __attribute__((aligned(4))), y[4];        /* place_of() reads them as longs; corners A B C D, with the local coordinates */
-	s16 clip[4]; u16 gouraud[4]; u8 shape, clipping;
+	u8 shape, clipping;                       /* behind the 15 words of the command: two lines of the cache for all, new_item() counts on it */
+	s16 x[4], y[4];                           /* place_of() reads them as longs; corners A B C D, with the local coordinates */
+	s16 clip[4]; u16 gouraud[4];
 } Item;
+_Static_assert(sizeof(Item) == 64 && offsetof(Item, x) == 32, "two lines");
 #define ITEMS 3072
 static struct Frame { Item *item; int n; u16 erase; s16 ex0, ey0, ex1, ey1; int tvmr, fbcr, first, kept; } frame[2];
 static int back;
@@ -1734,8 +1743,10 @@ static Item *new_item(u8 *ram, Vdp1 *r) {
 	struct Frame *f = frame + back;
 	if (f->n >= ITEMS) return NULL;
 	Item *i = f->item + f->n;
-	Vdp1ReadCommand(&i->c, r->addr, ram);
-	i->shape = i->c.CMDCTRL & 7;
+	const u32 *w = (const u32 *)(ram + r->addr); u32 *to = (u32 *)i; __builtin_prefetch(w + 8);
+	dcache_alloc_block(to, 0); dcache_alloc_block(to + 8, 0);      /* all of both is written: nothing has to be read before */
+	for (int k = 0; k < 8; k++) { const u32 v = __builtin_bswap32(w[k]); to[k] = v << 16 | v >> 16; }
+	i->shape = i->c.CMDCTRL & 7; i->c.CMDLINK = video_now + 1;
 	i->clip[0] = 0; i->clip[1] = 0; i->clip[2] = r->systemclipX2 + 1; i->clip[3] = r->systemclipY2 + 1; i->clipping = 0;
 	if (i->c.CMDPMOD & 0x400) {
 		if (i->c.CMDPMOD & 0x200) i->clipping = 1;
@@ -1745,7 +1756,7 @@ static Item *new_item(u8 *ram, Vdp1 *r) {
 		}
 		if (i->clip[0] >= i->clip[2] || i->clip[1] >= i->clip[3]) return NULL;
 	}
-	if (i->c.CMDPMOD & 4) for (int k = 0; k < 4; k++) i->gouraud[k] = v1((i->c.CMDGRDA << 3) + k * 2);
+	to[14] = to[15] = 0; if (i->c.CMDPMOD & 4) for (int k = 0; k < 4; k++) i->gouraud[k] = v1((i->c.CMDGRDA << 3) + k * 2);
 	return i;
 }
 /* Something without holes over all of the picture: what was there before is gone. Games clear it like that, with the value 0 */
@@ -1791,9 +1802,24 @@ static int clears_sprite(const Item *i, const Vdp1 *r) {
 	frame[back].n = frame[back].first = 0; frame[back].erase = 0;
 	return zero;
 }
+/* only outside of the window of the program: the same up to four times, above, below, left and right of it (the frame around the
+ * films of Stellar Assault). Rare, so it stays out of the way of all others */
+static __attribute__((noinline)) void add_outside(Item *to) {
+	const Item whole = *to; const s16 *c = whole.clip; int lo = whole.x[0], hi = lo, up = whole.y[0], dn = up;
+	s16 w[4] = { Vdp1Regs->userclipX1, Vdp1Regs->userclipY1, Vdp1Regs->userclipX2 + 1, Vdp1Regs->userclipY2 + 1 };
+	for (int k = 0; k < 4; k++) { const int far = c[2 + (k & 1)]; w[k] = w[k] < 0 ? 0 : w[k] > far ? far : w[k]; }
+	if (w[0] >= w[2] || w[1] >= w[3]) w[0] = w[2] = 0, w[1] = w[3] = c[3];       /* no window: all of it, in one */
+	for (int k = 1; k < 4; k++) { if (whole.x[k] < lo) lo = whole.x[k]; if (whole.x[k] > hi) hi = whole.x[k]; if (whole.y[k] < up) up = whole.y[k]; if (whole.y[k] > dn) dn = whole.y[k]; }
+	const s16 part[4][4] = { { 0, 0, c[2], w[1] }, { 0, w[3], c[2], c[3] }, { 0, w[1], w[0], w[3] }, { w[2], w[1], c[2], w[3] } };
+	for (int k = 0; k < 4 && frame[back].n < ITEMS; k++) {
+		const s16 *q = part[k]; if (q[0] >= q[2] || q[1] >= q[3] || lo >= q[2] || hi < q[0] || up >= q[3] || dn < q[1]) continue;
+		to = frame[back].item + frame[back].n++; *to = whole; memcpy(to->clip, q, 8);
+	}
+}
 static void add_item(const Item *i) {          /* it lies behind the last one, or there where that was before the picture was cleared */
-	Item *to = frame[back].item + frame[back].n++;
+	Item *to = frame[back].item + frame[back].n;
 	if (to != i) *to = *i;
+	if (to->clipping) add_outside(to); else frame[back].n++;
 }
 static void corners(const Vdp1 *r, Item *i, int x0, int y0, int x1, int y1) {
 	i->x[0] = i->x[3] = x0; i->x[1] = i->x[2] = x1; i->y[0] = i->y[1] = y0; i->y[2] = i->y[3] = y1;
@@ -1820,12 +1846,12 @@ static void v_scaled(u8 *ram, Vdp1 *r, u8 *fb) {
 }
 static void v_quad(u8 *ram, Vdp1 *r, u8 *fb) {
 	Item *i = new_item(ram, r); if (!i) return;
-	i->x[0] = i->c.CMDXA + r->localX; i->y[0] = i->c.CMDYA + r->localY; i->x[1] = i->c.CMDXB + r->localX; i->y[1] = i->c.CMDYB + r->localY;
-	i->x[2] = i->c.CMDXC + r->localX; i->y[2] = i->c.CMDYC + r->localY; i->x[3] = i->c.CMDXD + r->localX; i->y[3] = i->c.CMDYD + r->localY;
-	if (clears(i, r)) return;
-	int lo = i->x[0], hi = lo, up = i->y[0], dn = up;
-	for (int k = 1; k < 4; k++) { if (i->x[k] < lo) lo = i->x[k]; if (i->x[k] > hi) hi = i->x[k]; if (i->y[k] < up) up = i->y[k]; if (i->y[k] > dn) dn = i->y[k]; }
-	if (lo >= i->clip[2] || hi < i->clip[0] || up >= i->clip[3] || dn < i->clip[1]) return;
+	const int lx = r->localX, ly = r->localY, x0 = (s16)(i->c.CMDXA + lx), y0 = (s16)(i->c.CMDYA + ly), x1 = (s16)(i->c.CMDXB + lx), y1 = (s16)(i->c.CMDYB + ly), x2 = (s16)(i->c.CMDXC + lx), y2 = (s16)(i->c.CMDYC + ly), x3 = (s16)(i->c.CMDXD + lx), y3 = (s16)(i->c.CMDYD + ly);
+	i->x[0] = x0; i->x[1] = x1; i->x[2] = x2; i->x[3] = x3; i->y[0] = y0; i->y[1] = y1; i->y[2] = y2; i->y[3] = y3;
+	if (i->shape == 4 && clears(i, r)) return;
+	/* all four on the outer side of one edge: the signs of the distances tell */
+	const int l = i->clip[0], t = i->clip[1], e = i->clip[2], b = i->clip[3];
+	if (((x0 - e) | (x1 - e) | (x2 - e) | (x3 - e)) >= 0 || ((x0 - l) & (x1 - l) & (x2 - l) & (x3 - l)) < 0 || ((y0 - b) | (y1 - b) | (y2 - b) | (y3 - b)) >= 0 || ((y0 - t) & (y1 - t) & (y2 - t) & (y3 - t)) < 0) return;
 	add_item(i);
 }
 static void v_user(u8 *ram, Vdp1 *r) { r->userclipX1 = v1(r->addr + 12); r->userclipY1 = v1(r->addr + 14); r->userclipX2 = v1(r->addr + 20); r->userclipY2 = v1(r->addr + 22); }
@@ -1851,7 +1877,7 @@ static u32 place_of(const Item *i) {
 	return (k ^ k >> 15) & 1023;
 }
 static int same_item(const Item *a, const Item *b) {
-	return !memcmp(a->x, b->x, (char *)&a->clipping + 1 - (char *)a->x) && a->c.CMDSRCA == b->c.CMDSRCA && a->c.CMDSIZE == b->c.CMDSIZE
+	return !memcmp(a->x, b->x, sizeof *a - offsetof(Item, x)) && a->shape == b->shape && a->clipping == b->clipping && a->c.CMDSRCA == b->c.CMDSRCA && a->c.CMDSIZE == b->c.CMDSIZE
 	       && a->c.CMDCOLR == b->c.CMDCOLR && a->c.CMDPMOD == b->c.CMDPMOD && a->c.CMDCTRL == b->c.CMDCTRL;
 }
 static void forget_same(struct Frame *f) {
@@ -1895,8 +1921,7 @@ static void read_new(struct Frame *f) {
 		if (began) textures_end();
 		tex_now = 0;
 	}
-	last = times[turn++ & 15] = ++video_now; jit_line[2] = 0;
-	for (int n = first > 0 ? first : 0; n < f->n; n++) f->item[n].c.CMDLINK = last;
+	times[turn++ & 15] = ++video_now; jit_line[2] = 0;       /* new_item() has written that to each already */
 }
 static void v_start(void) {
 	struct Frame *f = frame + back;
@@ -1914,10 +1939,11 @@ static void v_start(void) {
 	if (f->first) forget_same(f);
 	drawn_last = now; read_new(f);
 }
+static int moved = 1;                /* another frame buffer is shown than in the last picture that was drawn */
 static void swap_frames(void) {
 	int by_itself = !(Vdp1Regs->FBCR & 2);
 	if (!by_itself && !Vdp1External.manualchange) return;
-	back ^= 1; Vdp1External.manualchange = 0;
+	back ^= 1; Vdp1External.manualchange = 0; moved = 1;
 	if (by_itself || Vdp1External.manualerase) { erased(frame + back); Vdp1External.manualerase = 0; }
 }
 
@@ -2090,6 +2116,29 @@ static void sprite_depths(u8 *of) {
 	}
 	of[7] = 7; for (int p = 6; p >= 0; p--) of[p] = screens >> (p + 1) & 1 ? p : of[p + 1];
 }
+/* Most are small, have a texture and need no parts: their corners at once, the same as clipped() has at the end. 0: it is not one of these */
+static __attribute__((noinline)) int short_way(const Item *i, const s16 *clip, const s16 *beyond, const Tex *t, int w, int h) {
+	int x[4], y[4]; const int c0 = clip[0] <= 0 ? -beyond[0] : clip[0], c1 = clip[1] <= 0 ? -beyond[1] : clip[1], c2 = clip[2] >= beyond[0] ? beyond[0] * 2 : clip[2], c3 = clip[3] >= beyond[1] ? beyond[1] * 2 : clip[3];
+	for (int k = 0; k < 4; k++) x[k] = i->x[k], y[k] = i->y[k];
+	if (i->shape >= 2) {                             /* the corners are dots, the quad covers them */
+		if ((x[0] == x[3] && y[0] == y[3]) || (x[0] == x[1] && y[0] == y[1])) return 0;
+		const int mx = x[0] + x[1] + x[2] + x[3], my = y[0] + y[1] + y[2] + y[3];
+		for (int k = 0; k < 4; k++) x[k] += x[k] * 4 >= mx, y[k] += y[k] * 4 >= my;
+		const int ex = x[0] - x[1] + x[2] - x[3], ey = y[0] - y[1] + y[2] - y[3], e = ex < 0 ? -ex : ex, g = ey < 0 ? -ey : ey;
+		if ((e > g ? e : g) * D.coarse >= 2) return 0;
+	}
+	for (int k = 0; k < 4; k++) if (x[k] < c0 || x[k] > c2 || y[k] < c1 || y[k] > c3) return 0;
+	Vert *v = room(D.l, &D.h, 4); if (!v) return 1;
+	const float fx = D.fx, fy = D.fy, z = D.z, iu = w * (1.0f / (1 << t->lw)), iv = h * (1.0f / (1 << t->lh));
+	const int mode = i->c.CMDPMOD & 7, turn = i->c.CMDCTRL >> 4 & 3, half = mode == 2 || mode == 6; const u16 *const l = light_of[half];
+	static const u8 order[4] = { 1, 0, 2, 3 };
+	for (int n = 0; n < 4; n++, v++) {
+		const int k = order[n]; u32 a = half ? 0xFF7F7F7F : 0xFFFFFFFF, o = 0;
+		if (mode & 4) { const u32 g = i->gouraud[k], r = l[(g & 31) << 4], e = l[(g >> 5 & 31) << 4], b = l[(g >> 10 & 31) << 4]; a = 0xFF000000 | (r & 255) << 16 | (e & 255) << 8 | (b & 255); o = (r >> 8) << 16 | (e & 0xFF00) | b >> 8; }
+		vert(v, n == 3, x[k] * fx + ox, y[k] * fy + oy, z, ((k ^ k >> 1 ^ turn) & 1) ? iu : 0, ((k ^ turn) & 2) ? iv : 0, a, o);
+	}
+	return 1;
+}
 static void sprites(const Vdp2 *r) {
 	struct Frame *f = frame + !back;
 	const int narrow = f->tvmr & 1, prio_of[8] = { r->PRISA & 7, r->PRISA >> 8 & 7, r->PRISB & 7, r->PRISB >> 8 & 7, r->PRISC & 7, r->PRISC >> 8 & 7, r->PRISD & 7, r->PRISD >> 8 & 7 };
@@ -2102,7 +2151,7 @@ static void sprites(const Vdp2 *r) {
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
 	D.fx = sx * (width > 512 ? (narrow ? 1 : 2) : (narrow ? 0.5f : 1));
 	D.fy = sy * (height > 256 && !(f->fbcr & 8) ? 2 : height <= 256 && (f->fbcr & 8) ? 0.5f : 1);
-	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each */
+	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 || saturn_clock < 184 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each. Nor when time is short: a dot is off at most */
 	float seq = 0; const float step = 0.95f / (f->n > 2000 ? f->n : 2000);
 	Region see; region(&see, r, r->WCTLC >> 8 & 0xAF, 0, height);
 	s16 window[4] = { 0, 0, 0x7FFF, 0x7FFF };
@@ -2124,13 +2173,16 @@ static void sprites(const Vdp2 *r) {
 		int textured = i->shape < 4, mode = c->CMDPMOD & 7, w = 1, h = 1, kind = 2, prio, cc, shadow = 0, msb = 0, clamp = 1;
 		Tex *t = NULL; Pixel q = { 0 };
 		s16 clip[4]; memcpy(clip, i->clip, 8);
-		for (int k = 0; k < 2; k++) if (window[k] > clip[k]) clip[k] = window[k];
-		for (int k = 2; k < 4; k++) if (window[k] < clip[k]) clip[k] = window[k];
+		int less = i->shape < 2;                      /* the others have been looked at by v_quad(), without the window of the VDP2 */
+		if (window[0] > clip[0]) clip[0] = window[0], less = 1; if (window[1] > clip[1]) clip[1] = window[1], less = 1;
+		if (window[2] < clip[2]) clip[2] = window[2], less = 1; if (window[3] < clip[3]) clip[3] = window[3], less = 1;
 		if (clip[0] >= clip[2] || clip[1] >= clip[3]) continue;
-		if (i->x[0] > clip[2] && i->x[1] > clip[2] && i->x[2] > clip[2] && i->x[3] > clip[2]) continue;      /* beside it */
-		if (i->y[0] > clip[3] && i->y[1] > clip[3] && i->y[2] > clip[3] && i->y[3] > clip[3]) continue;
-		if (i->x[0] < clip[0] - 1 && i->x[1] < clip[0] - 1 && i->x[2] < clip[0] - 1 && i->x[3] < clip[0] - 1) continue;
-		if (i->y[0] < clip[1] - 1 && i->y[1] < clip[1] - 1 && i->y[2] < clip[1] - 1 && i->y[3] < clip[1] - 1) continue;
+		if (less) {
+			if (i->x[0] > clip[2] && i->x[1] > clip[2] && i->x[2] > clip[2] && i->x[3] > clip[2]) continue;      /* beside it */
+			if (i->y[0] > clip[3] && i->y[1] > clip[3] && i->y[2] > clip[3] && i->y[3] > clip[3]) continue;
+			if (i->x[0] < clip[0] - 1 && i->x[1] < clip[0] - 1 && i->x[2] < clip[0] - 1 && i->x[3] < clip[0] - 1) continue;
+			if (i->y[0] < clip[1] - 1 && i->y[1] < clip[1] - 1 && i->y[2] < clip[1] - 1 && i->y[3] < clip[1] - 1) continue;
+		}
 		if (textured) {
 			w = (c->CMDSIZE >> 8 & 0x3F) * 8; h = c->CMDSIZE & 0xFF;
 			if (!w || !h || !(t = texture(c, w, h)) || !t->kind) continue;
@@ -2155,6 +2207,7 @@ static void sprites(const Vdp2 *r) {
 		if (f->kept && n >= f->first && D.l == OP && (i->shape < 5)) hide(i, clip);
 		D.z = DEPTH(depth_of[prio], R_SPRITE) + seq; seq += step;
 		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
+		if (textured && D.l != TR && !tinted && !lines && short_way(i, clip, beyond, t, w, h)) continue;
 		D.alpha = alpha; D.gouraud = (mode & 4) && !black ? (textured ? 1 : 2) : 0; D.tint = own; D.tinted = (tinted || lines) && !black; D.half = mode == 2 || mode == 6; D.flat = black ? 0 : mul_of(&own) >> D.half & (D.half ? 0x7F7F7F : 0xFFFFFF); D.plus = D.tinted && textured ? plus_of(&own) : 0;
 		float iu = t ? 1.0f / (1 << t->lw) : 0, iv = t ? 1.0f / (1 << t->lh) : 0, u0 = 0, u1 = w * iu, v0 = 0, v1_ = h * iv, s;
 		if (c->CMDCTRL & 0x10) { s = u0; u0 = u1; u1 = s; }
@@ -2295,6 +2348,26 @@ static void bars(void) {                      /* black above and below the pictu
 	const Head h = head(OP, 0, 0, 0, 0, 0); Vert *v;
 	for (int k = 0; k < 2; k++) if ((v = room(OP, &h, 4))) for (int i = 0; i < 4; i++) vert(v + i, i == 3, i & 1 ? 640 : 0, (k ? 480 - oy : 0) + (i & 2 ? oy : 0), 66, 0, 0, 0xFF000000, 0);
 }
+/* Many games bring a new picture only every second or third time. What would be the same again is not drawn again. */
+static int nothing_new(void) {
+	static Vdp2Band was[8]; static int bands = -1, again, figures; static u16 since; static u32 wrote;
+	const int n = vdp2_bands ? vdp2_bands : 1; u32 text = overs; for (u32 *w = (u32 *)over, *e = (u32 *)(over + overs); w != e; w++) text = text * 33 ^ *w;
+	int same = !moved && bands == vdp2_bands && n <= 8 && since && since <= video_now;
+	for (int b = 0; b < n && same; b++) {     /* TVSTAT, HCNT and VCNT tell where the beam is */
+		const Vdp2Band *k = vdp2_band + b; const Vdp2 *r = vdp2_bands ? &k->regs : Vdp2Regs;
+		same = (!vdp2_bands || k->line == was[b].line) && r->TVMD == was[b].regs.TVMD && r->EXTEN == was[b].regs.EXTEN && !memcmp((const char *)r + 12, (const char *)&was[b].regs + 12, sizeof *r - 12);
+	}
+	/* The same figures, no screen has moved, only dots or colours are new: a clock, or the water of Sonic R. Its figures move in every second
+	 * picture. While time is short that can wait for the next picture, but never for two */
+	const int still = same; same = same && text == wrote && vdp2_last < since && cram_last < since && again < 30;
+	if (same) { again++; overs = 0; return 1; }
+	if (saturn_skip) return 0;
+	if (still && figures && saturn_clock < 256) { figures = 0; overs = 0; return 1; }
+	figures = moved && frame[!back].n > 64;
+	for (int b = 0; b < n && b < 8; b++) { was[b].line = vdp2_band[b].line; was[b].regs = vdp2_bands ? vdp2_band[b].regs : *Vdp2Regs; }
+	bands = vdp2_bands; wrote = text; moved = again = 0; since = video_now + 1;
+	return 0;
+}
 static void draw(void) {
 	u64 t = timer_us_gettime64();
 	frame_no++;
@@ -2325,9 +2398,9 @@ static void draw(void) {
 	video_stats.pictures++; jit_line[2] = 0;
 	if (++video_now >= 65000) video_flush();
 }
-void video_again(void) { draw(); }
+void video_again(void) { moved = 1; draw(); }
 void video_flush(void) {
-	video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
+	moved = 1; video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
 	 vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
@@ -2350,7 +2423,7 @@ int video_init(void) {
 	font_mem = at; lines_mem = at + 0x20000; layer_mem = at + 0x20800; ring_mem = layer_mem + LAYER_MEM; ring_size = all - 0x20800 - LAYER_MEM;
 	if (!(small = calloc(SMALL, sizeof *small))) return -1;
 	list[OP].start = memalign(32, OP_ROOM * 32); list[PT].start = memalign(32, PT_ROOM * 32); blended = memalign(32, BLENDED * sizeof(Quad)); blended_next = malloc(BLENDED * 2);
-	frame[0].item = malloc(ITEMS * sizeof(Item)); frame[1].item = malloc(ITEMS * sizeof(Item));
+	frame[0].item = memalign(32, ITEMS * sizeof(Item)); frame[1].item = memalign(32, ITEMS * sizeof(Item));
 	if (!list[OP].start || !list[PT].start || !blended || !blended_next || !frame[0].item || !frame[1].item) return -1;
 	list[OP].end = list[OP].start + OP_ROOM - 1; list[PT].end = list[PT].start + PT_ROOM - 1;
 	font_make();
@@ -2370,7 +2443,22 @@ u32 video_lend(u32 bytes) {
 
 /* ---- the interface of a video core */
 static int i_init(void) { return 0; } static void i_exit(void) { } static void i_size(unsigned a, unsigned b, int c) { } static int i_zero(void) { return 0; } static void i_none(void) { }
-static void i_end(void) { if (!saturn_skip) draw(); }
+/* A film can be written over the picture that is shown, behind the beam: Grandia waits until half of it is on the screen, copies the upper
+ * half and, when the picture is over, the lower one. The Saturn shows all of the old one until then. Here it is drawn in between and
+ * would be cut in two, so the last picture stays, but never twice in a row */
+static int half_written(void) {
+	static int held; const struct Vdp2Pour p = vdp2_pour; const Vdp2 *r = Vdp2Regs; vdp2_pour.bytes = 0;
+	if (p.bytes >= 0x4000 && !held && !(r->TVMD & 0xC0)) for (int n = 0; n < 2; n++) {
+		const int c = r->CHCTLA >> n * 8, color = n ? c >> 4 & 3 : c >> 4 & 7;
+		if (!(r->BGON >> n & 1) || !(c & 2)) continue;       /* only a screen that is one big picture */
+		const u32 base = (r->MPOFN >> n * 4 & 7) << 17, pitch = (c & 8 ? 1024 : 512) * (color == 0 ? 1 : color == 1 ? 2 : color < 4 ? 4 : 8) >> 1, h = c & 4 ? 512 : 256;
+		if (p.from < base || p.to > base + pitch * h) continue;
+		const int down = (n ? r->SCYIN1 : r->SCYIN0) & (h - 1), top = (int)((p.from - base) / pitch) - down, end = (int)((p.to - 1 - base) / pitch) + 1 - down;
+		if (top < p.first && end <= p.last + 1 && end > height / 20 && (top > height / 20 || end < height - height / 20)) return held = 1;
+	}
+	return held = 0;
+}
+static void i_end(void) { if (half_written()) return; if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,
@@ -2380,7 +2468,8 @@ VideoInterface_struct VIDPowerVR = {
 /* what has been drawn into the frame buffers is part of a save state */
 int video_save(STATE *f) {
 	st_write(&back, sizeof back, 1, f);
-	for (int i = 0; i < 2; i++) { struct Frame k = frame[i]; k.item = NULL; st_write(&k, sizeof k, 1, f); st_write(frame[i].item, sizeof(Item), k.n, f); }
+	for (int i = 0; i < 2; i++) { struct Frame k = frame[i]; k.item = NULL; st_write(&k, sizeof k, 1, f);
+		for (int n = 0; n < k.n; n++) { const Item *m = frame[i].item + n; const u8 end[4] = { m->shape, m->clipping }; st_write(m, sizeof *m, 1, f); st_write(end, 4, 1, f); } }      /* as it was in version 1.92: these two at the end */
 	return 0;
 }
 int video_load(STATE *f) {
@@ -2390,7 +2479,7 @@ int video_load(STATE *f) {
 		Item *keep = frame[i].item; st_read(&frame[i], sizeof frame[i], 1, f); frame[i].item = keep;
 		if ((unsigned)frame[i].n > ITEMS) { frame[i].n = 0; return -1; }
 		frame[i].first = frame[i].kept = 0;
-		st_read(keep, sizeof(Item), frame[i].n, f);
+		for (int n = 0; n < frame[i].n; n++) { u8 end[4]; st_read(keep + n, sizeof *keep, 1, f); st_read(end, 4, 1, f); keep[n].shape = end[0]; keep[n].clipping = end[1]; }
 	}
 	video_flush();
 	return 0;

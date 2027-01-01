@@ -333,6 +333,17 @@ void FindPolygonInLineOfSight_TwoIgnores(VECTORCH *viewpointDirectionPtr, VECTOR
 	}
 }
 
+/* does the ray pass this sphere, ahead and nearer than what it hit already? */
+static int RayPassesSphere(const VECTORCH *centre, int radius)
+{
+	const float ax = ViewpointPositionPtr->vx - centre->vx, ay = ViewpointPositionPtr->vy - centre->vy, az = ViewpointPositionPtr->vz - centre->vz;
+	const float bx = ViewpointDirectionPtr->vx*(1.0f/65536.0f), by = ViewpointDirectionPtr->vy*(1.0f/65536.0f), bz = ViewpointDirectionPtr->vz*(1.0f/65536.0f);
+	const float cx = ay*bz - az*by, cy = az*bx - ax*bz, cz = ax*by - ay*bx;
+	const float r = (float)radius + 2.0f, along = -(ax*bx + ay*by + az*bz);
+
+	return cx*cx + cy*cy + cz*cz <= r*r && along + r*1.01f >= 0 && along - r*1.01f <= (float)LOS_Lambda;
+}
+
 void CheckForRayIntersectionWithHierarchy(DISPLAYBLOCK *objectPtr, SECTION_DATA *sectionDataPtr)
 {
 	SECTION *sectionPtr;
@@ -343,7 +354,8 @@ void CheckForRayIntersectionWithHierarchy(DISPLAYBLOCK *objectPtr, SECTION_DATA 
 		
 	/* Unreal things can't be hit... */
 
-	if (!(sectionDataPtr->flags&section_data_notreal) && (sectionPtr->Shape!=NULL))
+	if (!(sectionDataPtr->flags&section_data_notreal) && (sectionPtr->Shape!=NULL)
+		&& RayPassesSphere(&sectionDataPtr->World_Offset,sectionPtr->Shape->shaperadius))
 	{
 		DISPLAYBLOCK dummy_displayblock;
 		
@@ -487,8 +499,37 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
 	#if 1
 	if (dPtr!=Player)
 	{
-		if (MagnitudeOfCrossProduct(&viewVectorAlpha,&viewVectorBeta)>dPtr->ObShapeData->shaperadius)
+		const float ax = viewVectorAlpha.vx, ay = viewVectorAlpha.vy, az = viewVectorAlpha.vz;
+		const float bx = viewVectorBeta.vx*(1.0f/65536.0f), by = viewVectorBeta.vy*(1.0f/65536.0f), bz = viewVectorBeta.vz*(1.0f/65536.0f);
+
+		if (!RayPassesSphere(&position,dPtr->ObShapeData->shaperadius))
 			return;
+		if (dPtr->ObMyModule)
+		{
+			/* rooms are not turned: does the ray pass their box? */
+			const float from[3] = {ax, ay, az}, to[3] = {bx, by, bz};
+			const int *low[3], *high[3];
+			float first = 0, last = (float)LOS_Lambda + 2.0f;
+			int i;
+			low[0] = &dPtr->ObMinX; high[0] = &dPtr->ObMaxX;
+			low[1] = &dPtr->ObMinY; high[1] = &dPtr->ObMaxY;
+			low[2] = &dPtr->ObMinZ; high[2] = &dPtr->ObMaxZ;
+			for (i = 0; i < 3; i++)
+			{
+				const float a = (float)*low[i] - 10.0f - from[i], b = (float)*high[i] + 10.0f - from[i];
+				if (to[i] > 1e-4f || to[i] < -1e-4f)
+				{
+					const float per = 1.0f/to[i];
+					const float t0 = (to[i] > 0 ? a : b)*per, t1 = (to[i] > 0 ? b : a)*per;
+					if (t0 > first) first = t0;
+					if (t1 < last) last = t1;
+				}
+				else if (a > 10.0f || b < -10.0f)
+					return;
+			}
+			if (first > last + 2.0f)
+				return;
+		}
 	}
 	#endif
 
@@ -516,6 +557,9 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
 //		PrintDebuggingText("polys %d\n",numberOfItems);
 	}
 
+	{
+	const float ax = viewVectorAlpha.vx, ay = viewVectorAlpha.vy, az = viewVectorAlpha.vz;
+	const float bx = viewVectorBeta.vx*(1.0f/65536.0f), by = viewVectorBeta.vy*(1.0f/65536.0f), bz = viewVectorBeta.vz*(1.0f/65536.0f);
   	while(numberOfItems--)
 	{
 		extern POLYHEADER *PolyheaderPtr;
@@ -533,12 +577,22 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
 
 
 		{
-			int normDotBeta;
+			float normDotBeta;
 
+			if (!ShapeIsMorphed)
+			{
+				/* most polygons end here: no copies */
+				const VECTORCH *n = (const VECTORCH*)(ShapeNormalsPtr + PolyheaderPtr->PolyNormalIndex);
+				const VECTORCH *q = ShapePointsPtr + PolyheaderPtr->Poly1stPt;
+				const float nx = n->vx, ny = n->vy, nz = n->vz;
+				float along = nx*bx + ny*by + nz*bz, d = nx*(q->vx - ax) + ny*(q->vy - ay) + nz*(q->vz - az);
+				if (along > 0) along = -along, d = -d;
+				if (along > -(float)POLY_REJECT_RANGE || d >= 65536.0f || d <= along*(float)LOS_Lambda) continue;
+			}
 			GetPolygonNormal(&polyData);
 			polyNormal = polyData.PolyNormal;
             
-			normDotBeta	= DotProduct(&(polyNormal),&viewVectorBeta);
+			normDotBeta	= (float)polyNormal.vx*bx + (float)polyNormal.vy*by + (float)polyNormal.vz*bz;
 			{
 				/* if the polygon is flagged as double-sided, and it's pointing
 				the wrong way, consider it to be flipped round */
@@ -564,7 +618,7 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
             GetPolygonVertices(&polyData);
 			/* calculate coords of plane-line intersection */
 			{
-				int d;
+				float d;
 				{
 					/* get a pt in the poly */
 					VECTORCH pop=polyData.PolyPoint[0];								  
@@ -572,12 +626,12 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
 					pop.vy -= viewVectorAlpha.vy;
 					pop.vz -= viewVectorAlpha.vz;
 
-				  	d = DotProduct(&(polyNormal),&pop);
+				  	d = (float)polyNormal.vx*(float)pop.vx + (float)polyNormal.vy*(float)pop.vy + (float)polyNormal.vz*(float)pop.vz;
 				}
 
-				if (d>0) continue;
+				if (d>=65536.0f) continue;
 
-			  	lambda = DIV_FIXED(d,normDotBeta);
+			  	lambda = d > 0 ? 0 : (int)(d/normDotBeta);
 				
 				if (lambda>=LOS_Lambda) 
 				{
@@ -676,6 +730,7 @@ void CheckForRayIntersectionWithObject(DISPLAYBLOCK *dPtr)
 				LOS_HModel_Section = 0;
 			}
 		}
+	}
 	}
     return;
 }

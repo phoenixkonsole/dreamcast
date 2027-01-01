@@ -3,7 +3,10 @@
 se/taxi*.bin: chunks xbhm ROOT, WVBK (sounds, from 0x40 on), TMBR (what they are: u8 1, u8 4 bits, u8 0, u8 1, u32 rate, u32 place, u32 bytes, ...);
 the sounds are ADPCM in blocks of 36 bytes for 64 samples. aiff/*.aif: engines, 16 bits.
 
-SOUNDS.CTA: CTA1, u32 sounds, bytes, 0; each: u32 place, u32 samples, u16 rate, u16 bits (4 or 16); then the sounds. Their order is that of SOUNDS.
+ics/*.ics: text, how an engine is mixed; each layer is a name in aiff/, then two points (turns 0 to 127, half tones, cents), then three (turns, volume 0 to 127).
+
+SOUNDS.CTA: CTA1, u32 sounds, bytes, layers; each sound: u32 place, u32 samples, u16 rate, u16 bits (4 or 16); each layer: u16 sound, u16 1 if with gas,
+4 f32 turns and pitch (1: as recorded) of two points, 6 f32 turns and volume (0 to 1) of three; then the sounds. Their order is that of SOUNDS.
 MUSICn.CTA: CTA1, u32 rate, u32 bytes, 0, then ADPCM, one channel."""
 import shutil
 import struct
@@ -12,10 +15,12 @@ import subprocess
 import numpy as np
 
 TAXI, GUESTS, ANGEL = "se/taxi0.bin", "se/taxi1.bin", "se/taxi2ang.bin"
-# which sound is heard when was found by comparing them with a recording of the demo; crashes and horns by their shape
-SOUNDS = [(TAXI, 67), (TAXI, 54), (TAXI, 22), (TAXI, 28), (TAXI, 101), (TAXI, 9), (TAXI, 95), (TAXI, 98), (TAXI, 104), (TAXI, 94), (TAXI, 142),
+# which sound is heard when was found by looking for each of them in recordings of the demo; those of KNOCKS are for things that are hit
+KNOCKS = [12, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 28]
+SOUNDS = [*((TAXI, n) for n in (67, 54, 39, 36, 37, 31, 21, 9, 64, 65, 66, 133, 134, 113, 52, 5, 83, 58, 57, 56, *KNOCKS)),
           (ANGEL, 16), (ANGEL, 32), (ANGEL, 42), (ANGEL, 50), (ANGEL, 56), (ANGEL, 46), (ANGEL, 7), (ANGEL, 9), (GUESTS, 2395), (GUESTS, 2186), (GUESTS, 2209),
-          ("aiff/idle_car3251.aif", None), ("aiff/engin_car20.aif", None)]
+          *((f"aiff/{n}.aif", None) for n in ("idle_car3251", "idle_construction7848", "add1757d_low", "add2054e_low", "engin_car20", "track_39"))]
+ENGINE = ["ics/angelhigh.ics", "ics/angellow.ics"]      # with and without gas
 MUSIC = ["music/m07.ogg", "music/m09.ogg"]              # menus, work
 RATE = 22050
 STEP = np.array([7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190,
@@ -72,6 +77,28 @@ def aiff(data):
     return sound, int(rate)
 
 
+def seamless(sound, over=1200):
+    """a loop without a jump: its end fades into what comes before its start"""
+    over = min(over, len(sound) // 4)
+    a = np.linspace(0, 1, over, endpoint=False) + .5 / over
+    out = sound[over:].astype(float)
+    out[-over:] = out[-over:] * np.sqrt(1 - a) + sound[:over] * np.sqrt(a)
+    return np.clip(np.rint(out), -32768, 32767).astype(int)
+
+
+def layers(files):
+    names = [n for n, _ in SOUNDS]
+    out = []
+    for high, name in ((1, ENGINE[0]), (0, ENGINE[1])):
+        lines = [q.split() for q in files[name].decode("ascii", "replace").splitlines() if q.strip()]
+        for what, pitch, loud in zip(lines[::3], lines[1::3], lines[2::3]):
+            t0, a0, c0, t1, a1, c1 = map(float, pitch)
+            v = [float(x) for x in loud]
+            out.append(struct.pack("<2H10f", names.index(f"aiff/{what[0]}.aif"), high, t0, 2 ** ((a0 + c0 / 100) / 12), t1, 2 ** ((a1 + c1 / 100) / 12),
+                                   *(x / 127 if i & 1 else x for i, x in enumerate(v))))
+    return out
+
+
 def adpcm(sound):
     """for the sound chip: Yamaha's kind, low half first"""
     sound = np.clip(np.rint(sound), -32768, 32767).astype(int).tolist()
@@ -97,15 +124,18 @@ def sounds(files):
     for name, n in SOUNDS:
         if n is None:
             sound, rate = aiff(files[name])
+            sound = seamless(sound)
             bits, data = 16, sound.astype("<i2").tobytes()
         else:
             rate, at, length = entries(files[name])[n]
             sound = decode(files[name][at:at + length])
             sound = sound[:65000]
+            sound[-200:] = sound[-200:] * np.linspace(1, 0, len(sound[-200:]))     # ends in silence, not with a click
             bits, data = 4, adpcm(sound)
         head.append(struct.pack("<2I2H", len(body), len(data) * 8 // bits, rate, bits))
         body += data + bytes(-len(data) % 32)
-    return b"CTA1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body
+    mix = layers(files)
+    return b"CTA1" + struct.pack("<3I", len(head), len(body), len(mix)) + b"".join(head + mix) + body
 
 
 def music(data):

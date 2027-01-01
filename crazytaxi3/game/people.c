@@ -12,15 +12,16 @@
 #define SEAT_Z 7.f
 typedef struct { uint32_t at; uint16_t frames, rate; } Move;
 typedef struct { int16_t q[4], p[3]; } Bone;
-typedef struct { float p[3]; uint8_t look, to[11]; } Customer;
+typedef struct { float p[3]; uint32_t cents[3]; uint8_t look, tour, to[3][4]; uint16_t none; } Customer;     /* three choices; a group goes to all places of one, a single guest to the first */
 static const uint8_t part_mesh[PARTS] = { 0, 4, 5, 6, 1, 2, 3, 7, 14, 15, 16, 8, 9, 10, 20 };
 static const uint8_t looks[LOOKS] = { 0, 21, 105, 126, 147, 252 };
 static const Move *move_; static const Bone *bone; static int moves;
-static const Customer *customer; static const float (*goal)[3], (*zone)[4]; static const uint8_t *art; static int customers, zones;
-static uint8_t wish[640], used[640];                    /* where each wants to go; has been taken */
+static const Customer *customer; static const float (*goal)[4], (*zone)[4], (*corner)[3]; static const uint8_t *sides_of; static const uint8_t *art; static int customers, zones;
+static uint8_t wish[640], used[640];                    /* which choice each has made; has been taken */
 static const float seat[MOST_GUESTS][2] = { { SEAT_X, SEAT_Z }, { SEAT_X - 5, SEAT_Z }, { SEAT_X + 5, SEAT_Z }, { 4.2f, -1 } };      /* the fourth sits beside the driver */
-static int crowd_of(int c) { return (customer[c].look >> 6) + 1; }                      /* how many wait there together */
-Bank people, angel; Ride ride; double earned; int served; static float now;
+/* how many wait there together: one for each place on their tour */
+static int crowd_of(int c) { int n = 1; while (customer[c].tour && n < 4 && customer[c].to[wish[c]][n] != 255) n++; return n; }
+Bank people, angel; Ride ride; long earned; int served; static float now;
 
 static float rnd(void) { return (rand() & 0x7fff) / 32768.f; }
 
@@ -35,8 +36,8 @@ void moves_load(void) {
 void fares_load(void) {
     uint32_t size, *h = load("FARES.CTF", &size);
     customers = h[1]; zones = h[2];
-    customer = (const Customer *)(h + 4); goal = (const float (*)[3])(customer + customers); zone = (const float (*)[4])(goal + GOALS); art = (const uint8_t *)(zone + zones);
-    if (memcmp(h, "CTF1", 4) || customers > 640 || (uint32_t)(art - (const uint8_t *)h) + GOALS * 6144 != size) stop("not customers:", "FARES.CTF");
+    customer = (const Customer *)(h + 4); goal = (const float (*)[4])(customer + customers); sides_of = (const uint8_t *)(goal + GOALS); corner = (const float (*)[3])(sides_of + GOALS); zone = (const float (*)[4])(corner + h[3]); art = (const uint8_t *)(zone + zones);
+    if (memcmp(h, "CTF2", 4) || customers > 640 || (uint32_t)(art - (const uint8_t *)h) + GOALS * 6144 != size) stop("not customers:", "FARES.CTF");
 }
 
 const float *goal_at(int n) { return goal[n]; }
@@ -46,13 +47,14 @@ const void *goal_picture(int n) {
     return copy;
 }
 
-/* as far as signs and buildings in the city tell */
-const char *goal_name(int n) {
-    static const char *const names[GOALS] = { [4] = "WEDDING CHAPEL", [5] = "LOST LAGOON", [6] = "SPACE SHUTTLE", [7] = "VALHALLA", [8] = "RED TOWER", [9] = "WATERFALLS", [10] = "RAPA NUI", [11] = "GROOVY",
-        [15] = "PICNIC AREA", [16] = "AUTO CAMP", [23] = "MARINA SHOP", [25] = "MARINA", [26] = "PIER", [29] = "RAFTING", [31] = "THE LODGE", [32] = "VISITOR CENTER", [34] = "HELIPORT", [35] = "HOSPITAL",
-        [36] = "CANYONS RESTAURANT", [37] = "CAMP SITE", [38] = "RESORT", [39] = "LEANING TOWER" };
-    return names[n] ? names[n] : "";
+const char *goal_name(int n) {                          /* as the demo writes them when one arrives; "" was not seen */
+    static const char *const names[GOALS] = { "", "", "the gift shop", "City's Restaurant", "the church", "LOST LAGOON", "GALAXY", "VALHALLA", "SWEETS SWEETS", "NIAGARA", "RAPA NUI", "LET'S GROOVE", "the outlet mall", "North Station",
+        "Rock's Restaurant", "Rock's Picnic Area", "Rock's Autocamp Site", "Elephant Rock", "Rock's View", "Rock's Visitor Center", "the north gate", "the south gate",
+        "the tackle shop", "Lake's Beach", "Lake's Camp Site", "Lake Marina", "the pleasure boat stop", "the dam", "Dam's Visitor Center", "the rafting point",
+        "Canyon's Picnic Site", "", "Canyon's Visitor Center", "", "", "", "Canyon's Restaurant", "Canyon's Campground", "Canyon's Overlook", "PAX ROMANA" };
+    return names[n];
 }
+uint32_t goal_colour(int n) { return n < 14 || n == 39 ? 0xff20d020 : n < 22 ? 0xffff1010 : n < 30 ? 0xff1010ff : 0xffffe820; }     /* city, rocks, lake, canyon */
 
 /* ------------------------------------------------------------------ figures */
 float lasts(int m) { return (move_[m].frames - 1) / (float)move_[m].rate; }
@@ -165,61 +167,79 @@ static void crowd_step(float dt) {
 static float flat_(const float *a, const float *b) { return hypotf(a[0] - b[0], a[2] - b[2]); }
 
 
+static float way_of(int c) { return customer[c].cents[wish[c]] / 2.5f; }                /* along the roads; the fare is 2.5 cents for each unit */
+
 static uint32_t sign_colour(int c) {
-    if (crowd_of(c) > 1) return 0x1840ff;
-    float d = flat_(customer[c].p, goal[wish[c]]);
-    return d < 8000 ? 0xff2010 : d < 13000 ? 0xff8000 : d < 19000 ? 0xfff000 : 0x20ff30;
+    static const struct { float way; uint8_t c[3]; } mark[] = { { 5000, { 255, 32, 16 } }, { 7500, { 255, 112, 16 } }, { 14300, { 232, 224, 0 } }, { 16500, { 160, 232, 32 } }, { 19500, { 16, 255, 64 } } };
+    int n = crowd_of(c), i = 0; float d = way_of(c);
+    if (n > 1) return n == 2 ? 0x2030ff : n == 3 ? 0x1870ff : 0x30b8ff;
+    while (i < 3 && d > mark[i + 1].way) i++;
+    float f = fminf(1, fmaxf(0, (d - mark[i].way) / (mark[i + 1].way - mark[i].way))); uint32_t out = 0;
+    for (int k = 0; k < 3; k++) out = out << 8 | (uint32_t)(mark[i].c[k] + (mark[i + 1].c[k] - mark[i].c[k]) * f);
+    return out;
 }
 
 void people_start(void) {
     memset(&ride, 0, sizeof ride); memset(person, 0, sizeof person); memset(used, 0, sizeof used);
     earned = 0; served = 0; now = 0;
     for (int i = 0; i < customers; i++) {
-        if (crowd_of(i) > 1) { wish[i] = customer[i].to[0]; used[i] = hypotf(customer[i].p[0] - pos[0], customer[i].p[2] - pos[2]) < 300; continue; }     /* none around the start */
-        int n = 255, close = hypotf(customer[i].p[0] - pos[0], customer[i].p[2] - pos[2]) < 1500;       /* those at the start want to go to places nearby */
-#if defined TOUR && TOUR == 5
-        n = customer[i].to[0];
+        do wish[i] = rand() % 3; while (customer[i].to[wish[i]][0] == 255);
+#if defined TOUR && (TOUR == 5 || TOUR == 4)
+        if (customer[i].to[0][0] != 255) wish[i] = 0;   /* always the same */
 #endif
-        for (int k = 0; k < 60 && n == 255; k++) n = customer[i].to[rand() % (close ? 3 : 11)];
-        if (n == 255) for (int k = 0; k < 11; k++) if (customer[i].to[k] != 255) n = customer[i].to[k];
-        wish[i] = n;
     }
     for (int i = 0; i < 400; i++) crowd_step(0);
 }
 
-/* the next part of a ride; what is left of the time stays */
-static void leg(Ride *r, const float *begin) {
-    r->far_ = flat_(begin, goal[r->goal]) * .1f;
-    r->fare = r->far_ * .2238f; r->limit = r->clock = fminf(99, r->clock + 9 + r->far_ * .058f);   /* 529 m: 118 dollars and 40 seconds, as in the demo */
+static float board_time(const Ride *r) { return lasts(r->side ? M_IN_LEFT : M_IN_RIGHT) + (r->guests - 1) * .35f; }
+static float angry(const Ride *r) { return r->done && !r->rating ? 3.4f : 0; }           /* time is up: they take a while to get out, and one may drive on */
+static float leave_time(const Ride *r) { return lasts(r->side ? M_OUT_LEFT : M_OUT_RIGHT) + (r->guests - 1) * .1f + angry(r); }
+
+static const float (*ground_of(int n))[3] { const float (*p)[3] = corner; for (int i = 0; i < n; i++) p += sides_of[i]; return p; }
+
+/* is the taxi on the ground of a goal? */
+static int here(int n) {
+    const float (*p)[3] = ground_of(n); int in = 0;
+    if (fabsf(pos[1] - goal[n][1]) > 80) return 0;
+    for (int i = 0, k = sides_of[n] - 1; i < sides_of[n]; k = i++)
+        if ((p[i][2] > pos[2]) != (p[k][2] > pos[2]) && pos[0] < (p[k][0] - p[i][0]) * (pos[2] - p[i][2]) / (p[k][2] - p[i][2]) + p[i][0]) in = !in;
+    return in;
 }
 
-static float board_time(const Ride *r) { return lasts(r->side ? M_IN_LEFT : M_IN_RIGHT) + (r->guests - 1) * .35f; }
-static float leave_time(const Ride *r) { return lasts(r->side ? M_OUT_LEFT : M_OUT_RIGHT) + (r->guests - 1) * .1f; }
+int ride_there(void) { return ride.state == RIDES && here(ride.goal); }
 
-void ride_step(float dt) {
+void ride_step(float dt, float game) {
     Ride *r = &ride;
     r->t += dt;
     float slow = fabsf(speed);
+    if (r->state == BOARDS || r->state == RIDES) {
+        for (int i = r->stop; i < r->stops; i++)        /* the nearest one first; they may be brought in any order */
+            for (int k = i; k > r->stop && flat_(goal[r->to[k]], pos) < flat_(goal[r->to[k - 1]], pos); k--) { const uint8_t q = r->to[k]; r->to[k] = r->to[k - 1]; r->to[k - 1] = q; }
+        r->goal = r->to[r->stop];
+    }
     switch (r->state) {
     case FREE: {
         if (slow > 4 || flying) break;
         int best = -1; float d = RING;
         for (int i = 0; i < customers; i++) if (!used[i] && fabsf(customer[i].p[1] - pos[1]) < 40) { float e = flat_(customer[i].p, pos); if (e < d) { d = e; best = i; } }
         if (best < 0) break;
-        *r = (Ride){ .state = BOARDS, .customer = best, .goal = wish[best], .guests = crowd_of(best), .stops = 1 };
-        for (int i = 0; i < r->guests; i++) r->look[i] = ((customer[best].look & 63) + i * 2 + (i > 2)) % LOOKS;
-        if (r->guests > 1) for (r->stops = 0; r->stops < 3 && customer[best].to[r->stops] != 255; r->stops++) r->to[r->stops] = customer[best].to[r->stops];
-        if (r->stops > r->guests) r->stops = r->guests;
+        *r = (Ride){ .state = BOARDS, .customer = best, .guests = crowd_of(best) };
+        for (int i = 0; i < r->guests; i++) r->look[i] = customer[best].look % LOOKS;      /* a group is dressed alike */
+        r->stops = r->guests; r->goal = customer[best].to[wish[best]][0];
+        memcpy(r->to, customer[best].to[wish[best]], sizeof r->to);
         used[best] = 1;
-        leg(r, customer[best].p);
+        r->way = way_of(best); r->fare = customer[best].cents[wish[best]] * .01f;
+        r->limit = r->clock = fminf(game, 34 + r->way * (.11f / 60));                   /* for the whole tour */
+        r->quick = fminf(25, r->limit * (2 / 3.f));
         memcpy(r->at, customer[best].p, 12); memcpy(r->from, r->at, 12);
         float side = (r->at[0] - pos[0]) * cosf(yaw) - (r->at[2] - pos[2]) * sinf(yaw);
         r->side = side > 0;                             /* 1: comes from the left */
         speed = 0;
-        sound_play(S_BOARD, 200, 128); sound_say(S_HELLO); sound_say(S_GUEST);
-        printf("CT3 ride of %d to %d, %d m, %d s\n", r->guests, r->goal, (int)r->far_, (int)r->limit);
+        sound_play(S_BOARD, NEWS, 128); sound_say(S_HELLO); sound_say(S_GUEST);
+        printf("CT3 ride of %d to %d, %d m, %d s\n", r->guests, r->goal, (int)(r->way * .1f), (int)r->limit);
         break; }
     case BOARDS: {
+        r->clock = fmaxf(.02f, r->clock - dt);          /* it runs from the stop on */
         float run = fmaxf(.5f, fminf(2.2f, flat_(r->from, pos) / 60));
         if (r->t > run + board_time(r)) { r->state = RIDES; r->t = 0; sound_say(S_CHAT + (rand() & 1)); }
         break; }
@@ -227,20 +247,26 @@ void ride_step(float dt) {
         r->clock -= dt;
         if (r->t > 12 && fmodf(r->t, 11) < dt) { static const uint8_t say[] = { S_GUEST2, S_CHAT, S_GUEST3, S_CHAT2, S_JOIN, S_LETS }; sound_say(say[rand() % 6]); }
         if (r->clock <= 0) { r->state = LEAVES; r->t = 0; r->rating = 0; r->done = 1; r->clock = 0; r->stop = r->stops; for (int i = 0; i < r->guests; i++) if (!r->out[i]) r->out[i] = 1; r->side = rand() & 1; sound_say(S_GUEST3); break; }
-        if (slow < 4 && !flying && flat_(pos, goal[r->goal]) < 170 && fabsf(pos[1] - goal[r->goal][1]) < 80) {
-            float s = r->clock / r->limit;
-            r->state = LEAVES; r->t = 0; r->done = 1; r->rating = s > .4f ? 3 : s > .15f ? 1 : 2; r->side = 0;       /* speedy, normal, slow */
-            earned += r->fare + r->tip; speed = 0; r->stop++;
+        for (int i = r->stop; i < r->stops && slow < 4 && !flying; i++) if (here(r->to[i])) {
+            const uint8_t q = r->to[i]; for (int k = i; k > r->stop; k--) r->to[k] = r->to[k - 1];
+            r->to[r->stop] = r->goal = q;
+            r->state = LEAVES; r->t = 0; r->side = 0; speed = 0; r->stop++;
+            if (r->stop == r->stops) {                  /* paid and judged at the end of the tour: 10 cents for each 1/60 s left */
+                r->done = 1; r->rating = r->clock >= r->quick ? 3 : r->clock >= 5 ? 1 : 2;       /* speedy, normal, slow */
+                r->fare += r->clock * 6; earned += (long)(r->fare * 100 + .5f);
+            }
             for (int i = r->guests - 1; i >= 0; i--) if (!r->out[i] && (r->stop == r->stops || i == r->stop - 1)) { r->out[i] = 1; served++; }      /* one at each stop, at the last one the rest */
-            printf("CT3 stop %d of %d, %d served, %d dollars\n", r->stop, r->stops, served, (int)earned);
-            sound_play(S_COIN, 230, 128); sound_say(S_GO);
+            printf("CT3 stop %d of %d, %d served, %d dollars\n", r->stop, r->stops, served, (int)(earned / 100));
+            if (r->done) { sound_play(S_PAID, NEWS, 128); sound_play(S_PAID2, NEWS, 128); sound_later(S_COUNT, 1.05f); sound_later(S_EARNED, 2.05f); sound_later(S_EARNED2, 2.05f); sound_later(S_NEXT, 3.25f); }
+            sound_say(S_GO);
+            break;
         }
         break;
     case LEAVES:
-        if (r->t > leave_time(r) + (r->rating ? .5f : 0)) {
+        if (r->t > leave_time(r) + (r->done ? .5f : 0)) {
             r->t = 0; r->state = FREE;
             for (int i = 0; i < r->guests; i++) if (r->out[i] == 1) r->out[i] = 2;
-            if (r->stop < r->stops) { r->state = RIDES; r->goal = r->to[r->stop]; r->done = 0; leg(r, pos); sound_say(S_LETS); }
+            if (r->stop < r->stops) { r->state = RIDES; r->goal = r->to[r->stop]; sound_say(S_LETS); }
         }
         break;
     }
@@ -257,7 +283,7 @@ int ride_camera(float *from, float *to) {
         to[0] = pos[0] + x * 40; to[1] = pos[1] + 6; to[2] = pos[2] + z * 40;
         return 1;
     }
-    if (r->state == BOARDS || (r->state == LEAVES && r->rating)) {
+    if (r->state == BOARDS || (r->state == LEAVES && (r->rating || !r->done))) {
         float k = r->side ? -1 : 1, x = 36 * k, z = 3;  /* x: to the left of the car */
         from[0] = pos[0] + c * x + s * z; from[1] = pos[1] + 18; from[2] = pos[2] - s * x + c * z;
         x = -10 * k; z = -2;
@@ -287,9 +313,9 @@ void ride_show(matrix_t car) {
                 float y = ground(p[0], p[2], fmaxf(r->from[1], pos[1]) + 15, NULL); if (y > -1e5f) p[1] = y;
                 walker(r->look[n], M_RUN, fmodf(r->t * 1.3f + n * .2f, lasts(M_RUN)), p, atan2f(m[3][0] - r->from[0], m[3][2] - r->from[2]), 1);
             } else figure(b, look, in, t, m, 1.3f);
-        } else if (r->state == LEAVES && r->out[n] == 1) {
+        } else if (r->state == LEAVES && r->out[n] == 1 && r->t >= angry(r)) {
             seated(car, seat[n][0], 0, seat[n][1], m);
-            figure(b, look, r->side ? M_OUT_LEFT : M_OUT_RIGHT, r->t, m, 1.3f);
+            figure(b, look, r->side ? M_OUT_LEFT : M_OUT_RIGHT, r->t - angry(r), m, 1.3f);
         } else {
             float t = fmodf(r->t + n * 3.7f, 14);
             seated(car, seat[n][0], 0, seat[n][1], m);
@@ -299,7 +325,7 @@ void ride_show(matrix_t car) {
     }
 }
 
-void people_step(float dt) { now += dt; crowd_step(dt); ride_step(dt); }
+void people_step(float dt, float game) { now += dt; crowd_step(dt); ride_step(dt, game); }
 
 /* a line with eight corners on the ground */
 static void ring(const float *at, float r, uint32_t c) {
@@ -312,6 +338,26 @@ static void ring(const float *at, float r, uint32_t c) {
     }
 }
 
+/* what stands round the ground of a goal: a broad line on the road and thin ones above it, in short pieces so that none ends behind the eye */
+static void border(int g, uint32_t c) {
+    const float (*p)[3] = ground_of(g);
+    for (int i = 0, k = sides_of[g] - 1; i < sides_of[g]; k = i++) {
+        const float x = p[i][0] - p[k][0], z = p[i][2] - p[k][2], l = sqrtf(x * x + z * z);
+        for (int h = 0; h <= 6; h++) {
+            const int n = 1 + (int)(l / (h ? 240 : 100)); float q[4][3];
+            for (int j = 0; j <= n; j++) {
+                const float f = (float)j / n, at[3] = { p[k][0] + x * f, p[k][1] + (p[i][1] - p[k][1]) * f + 1.5f + h * 13, p[k][2] + z * f };
+                memcpy(q[0], q[2], 24);
+                for (int s = 0; s < 2; s++) {
+                    const float w = h ? (s ? .5f : -.5f) * (.5f + eye_to(at) * .0016f) : s ? 3.5f : -3.5f;
+                    q[2 + s][0] = at[0] - (h ? 0 : z / l * w); q[2 + s][1] = at[1] + (h ? w : 0); q[2 + s][2] = at[2] + (h ? 0 : x / l * w);
+                }
+                if (j) add_patch(q, c | 0xff000000);
+            }
+        }
+    }
+}
+
 void people_show(void) {
     for (int i = 0; i < CROWD; i++) {
         const Person *q = &person[i];
@@ -320,8 +366,7 @@ void people_show(void) {
         walker(q->look, m, q->state == 3 ? q->t : fmodf(q->t, lasts(m) + .001f), q->p, q->a, 1);
     }
     if (ride.state == RIDES) {
-        const float *g = goal[ride.goal];
-        if (eye_to(g) < 4000) { ring(g, 170, 0x20ff40); ring(g, 120, 0x20ff40); }
+        for (int i = ride.stop; i < ride.stops; i++) if (eye_to(goal[ride.to[i]]) < 3000) border(ride.to[i], 0x10e010);
         return;
     }
     if (ride.state != FREE) return;
@@ -339,12 +384,12 @@ void people_show(void) {
         at[1] += 44 + 2 * fsin(now * 3);
         placed(m, at, now * 1.6f + i);
         const int many = crowd_of(i), sign = many > 1 ? 44 + many : 49;                 /* a figure for a group, else the sign for dollars */
-        add_tinted(&things, 45, m, 1.3f, c); add_tinted(&things, sign, m, 2.4f, c);
-        placed(m, at, now * 1.6f + i + M_PI); add_tinted(&things, sign, m, 2.4f, c);    /* to be read from both sides */
+        add_tinted(&things, 45, m, 1.3f, c); bright(); add_tinted(&things, sign, m, 2.4f, c); bright();
+        placed(m, at, now * 1.6f + i + M_PI); add_tinted(&things, sign, m, 2.4f, c); bright();    /* to be read from both sides */
         for (int n = 1; n < many && d < 1200; n++) {
             float a = n * 2.1f, q[3] = { p[0] + sinf(a) * 16, p[1], p[2] + cosf(a) * 16 };
-            walker((customer[i].look & 63) + n * 2 + (n > 2), n & 1 ? M_WAIT : M_HAIL, fmodf(now + n, lasts(n & 1 ? M_WAIT : M_HAIL)), q, atan2f(pos[0] - q[0], pos[2] - q[2]), 1);
+            walker(customer[i].look, n & 1 ? M_WAIT : M_HAIL, fmodf(now + n, lasts(n & 1 ? M_WAIT : M_HAIL)), q, atan2f(pos[0] - q[0], pos[2] - q[2]), 1);
         }
-        if (d < 1500) walker(customer[i].look & 63, i & 1 ? M_HAIL : M_HAIL2, fmodf(now + i * .37f, lasts(i & 1 ? M_HAIL : M_HAIL2)), p, atan2f(pos[0] - p[0], pos[2] - p[2]), 1);
+        if (d < 1500) walker(customer[i].look, i & 1 ? M_HAIL : M_HAIL2, fmodf(now + i * .37f, lasts(i & 1 ? M_HAIL : M_HAIL2)), p, atan2f(pos[0] - p[0], pos[2] - p[2]), 1);
     }
 }
