@@ -94,7 +94,7 @@ u64 now_us(void) { return (x86_steps + skipped) / mips; } void idle_us(u32 us) {
 static int mips = 20;                               /* percent: qemu is slower than a console, so the time of the program goes slower, too */
 u64 now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); static u64 first; u64 n = t.tv_sec * 1000000ull + t.tv_nsec / 1000; if (!first) first = n; return (n - first) * mips / 100 + skipped; } void idle_us(u32 us) { skipped += us; }
 #endif
-void mem_zero(u32 a, u32 n) { memset(GP(a), 0, n); } void mem_free(u32 a, u32 n) { (void)a; (void)n; } void mem_rom(u32 a, u32 n, u64 at) { (void)a; (void)n; (void)at; }
+void mem_zero(u32 a, u32 n) { memset(GP(a), 0, n); } void mem_free(u32 a, u32 n) { (void)a; (void)n; } int mem_rom(u32 a, u32 n, u64 at, int fixed) { (void)a; (void)n; (void)at; (void)fixed; return 1; } void mem_dirty(u32 a) { (void)a; }
 static u8 *image; static u64 image_size; static FILE *image_file;
 int disc_read(u64 at, void *to, u32 n) { if (image_file) { memset(to, 0, n); if (at >= image_size) return -1; return fseeko(image_file, at, SEEK_SET) || !fread(to, 1, n, image_file); } if (at + n > image_size) { memset(to, 0, n); if (at >= image_size) return -1; n = image_size - at; } memcpy(to, image + at, n); return 0; }
 static FILE *wav; static u32 sounds; static int peak; static u64 sound_end;

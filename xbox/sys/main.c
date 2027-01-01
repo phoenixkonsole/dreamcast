@@ -1,0 +1,133 @@
+/* The Xbox on the Dreamcast: start, choice of the game, controllers, menu.
+ *
+ * For tests: KEYS="500:start 900-2000:a+up" presses buttons, by the milliseconds since the program began; STATS=1 prints what a second costs.
+ * (c) 2026 Pascal Papara. GPL v3 or later. */
+#include <kos.h>
+#include <dc/flashrom.h>
+#include <arch/timer.h>
+#include <dirent.h>
+#include <malloc.h>
+#include <stdlib.h>
+#include "dc.h"
+#include "jit.h"
+#include "nv2a.h"
+#include "draw.h"
+#ifndef KEYS
+#define KEYS ""
+#endif
+KOS_INIT_FLAGS(INIT_DEFAULT);
+static int german; int verbose;
+#define T(en, de) (german ? de : en)
+#define WHITE 0xFFFFFFFF
+#define GREY  0xFFA0A8B8
+#define GREEN 0xFF90E040
+void krnl_set_time(u64 t); void gpu_tick(void); int gpu_open(void); void gpu_finish(void); u32 nv_screen(void);
+
+void say(const char *f, ...) { va_list a; va_start(a, f); printf("XBOX "); vprintf(f, a); va_end(a); }
+static void stop_here(const char *b) {
+	printf("XBOX stop: %s\n", b); sound_pause(1); vid_set_mode(DM_640x480, PM_RGB565);
+	for (;;) { video_text(320 - video_text_width(b) / 2, 200, WHITE, b); const char *m = T("Start: back to the beginning", "Start: zur\xFC""ck zum Anfang"); video_text(320 - video_text_width(m) / 2, 250, GREY, m); video_again(); maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER); cont_state_t *c = d ? maple_dev_status(d) : NULL; if (c && c->buttons & CONT_START) arch_reboot(); }
+}
+void fatal(const char *f, ...) { static char b[120]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); stop_here(b); __builtin_unreachable(); }
+void die(const char *f, ...) { static char b[120]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); stop_here(b); __builtin_unreachable(); }
+
+/* ---- games: GAMEnnn.XIS are images of discs, GAMES.LST has their titles */
+#define GAMES 100
+static struct Game { char file[24], title[48]; } game[GAMES]; static int games, chosen; static file_t disc = -1; static u32 disc_reads;
+static void look_for_games(void) {
+	DIR *d = opendir("/cd"); struct dirent *e;
+	while (d && games < GAMES && (e = readdir(d))) { const char *p = strrchr(e->d_name, '.'); if (!p || strcasecmp(p, ".xis") || strlen(e->d_name) > 23) continue; strcpy(game[games].file, e->d_name); snprintf(game[games].title, 48, "%.*s", (int)(p - e->d_name), e->d_name); games++; }
+	if (d) closedir(d); FILE *f = fopen("/cd/games.lst", "r"); char line[128];
+	while (f && fgets(line, sizeof line, f)) { char *b = strchr(line, '|'); if (!b) continue; *b++ = 0; b[strcspn(b, "\r\n")] = 0; for (int i = 0; i < games; i++) if (!strcasecmp(game[i].file, line)) snprintf(game[i].title, 48, "%.40s", b); }
+	if (f) fclose(f);
+	for (int i = 1; i < games; i++) for (int k = i; k && strcasecmp(game[k].title, game[k - 1].title) < 0; k--) { struct Game t = game[k]; game[k] = game[k - 1]; game[k - 1] = t; }
+}
+int disc_read(u64 at, void *to, u32 n) {
+	disc_reads++; if (fs_seek(disc, (off_t)at, SEEK_SET) != (off_t)at) { memset(to, 0, n); return -1; }
+	int r = fs_read(disc, to, n); if (r < 0) { memset(to, 0, n); return -1; } if ((u32)r < n) memset((u8 *)to + r, 0, n - r); return 0;
+}
+
+/* ---- time */
+static u64 zero_time;
+u64 now_us(void) { return timer_us_gettime64() - zero_time; }
+void idle_us(u32 us) { if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
+static void often(irq_t c, irq_context_t *x, void *a) { (void)c; (void)x; (void)a; timer_clear(TMU1); cpu.look = 1; }
+
+/* ---- controllers. Start with Y is Back, with X the white button, with B the black one; Start alone counts when it is let go */
+static cont_state_t *state_of(int n) { maple_device_t *d = maple_enum_type(n, MAPLE_FUNC_CONTROLLER); return d ? maple_dev_status(d) : NULL; }
+static int ask_menu;
+static void pads(void) {
+	static u8 held[4], used[4]; static u64 until[4]; u64 now = now_us();
+	for (int i = 0; i < 4; i++) {
+		struct Pad *p = &pad[i]; cont_state_t *c = state_of(i); p->there = c || !i; p->buttons = 0; memset(p->analog, 0, 8); p->lx = p->ly = p->rx = p->ry = 0; if (!c) continue; u32 b = c->buttons;
+		if (b & CONT_DPAD_UP) p->buttons |= P_UP; if (b & CONT_DPAD_DOWN) p->buttons |= P_DOWN; if (b & CONT_DPAD_LEFT) p->buttons |= P_LEFT; if (b & CONT_DPAD_RIGHT) p->buttons |= P_RIGHT;
+		if (b & CONT_START) { if (!held[i]) used[i] = 0; held[i] = 1; if (c->ltrig > 90 && c->rtrig > 90) { ask_menu = 1; used[i] = 1; } if (b & CONT_Y) { p->buttons |= P_BACK; used[i] = 1; } if (b & CONT_X) { p->analog[5] = 255; used[i] = 1; } if (b & CONT_B) { p->analog[4] = 255; used[i] = 1; } }
+		else { if (held[i] && !used[i]) until[i] = now + 100000; held[i] = 0; if (b & CONT_B) p->analog[1] = 255; if (b & CONT_X) p->analog[2] = 255; if (b & CONT_Y) p->analog[3] = 255; }
+		if (now < until[i]) p->buttons |= P_START; if (b & CONT_A) p->analog[0] = 255; p->analog[6] = c->ltrig; p->analog[7] = c->rtrig;
+		int x = c->joyx * 256, y = -c->joyy * 256; p->lx = x > 32767 ? 32767 : x; p->ly = y > 32767 ? 32767 : y;
+	}
+	u64 ms = now / 1000; struct Pad *p = &pad[0]; static const struct { const char *n; u8 b; s8 a; } key[] = { { "up", 1, -1 }, { "down", 2, -1 }, { "left", 4, -1 }, { "right", 8, -1 }, { "start", 16, -1 }, { "back", 32, -1 }, { "a", 0, 0 }, { "b", 0, 1 }, { "x", 0, 2 }, { "y", 0, 3 } };
+	for (const char *k = KEYS; *k; ) { char *e; u64 from = strtol(k, &e, 10), to = from + 150; if (*e == '-') to = strtol(e + 1, &e, 10); k = *e == ':' ? e + 1 : e;
+		while (*k && *k != ' ') { int m = strcspn(k, "+ "); if (ms >= from && ms < to) for (unsigned j = 0; j < sizeof key / sizeof *key; j++) if ((int)strlen(key[j].n) == m && !memcmp(k, key[j].n, m)) { p->buttons |= key[j].b; if (key[j].a >= 0) p->analog[key[j].a] = 255; } k += m; if (*k == '+') k++; } while (*k == ' ') k++; }
+}
+
+/* ---- menus */
+static u32 held_any(void) { u32 b = 0; for (int i = 0; i < 4; i++) { cont_state_t *c = state_of(i); if (c) b |= c->buttons; } return b; }
+static u32 pressed(void) { static u32 last; static int n; u32 b = held_any(), r = b & ~last; if (b == last && b & 0xF0) { if (++n > 20 && n % 4 == 0) r = b & 0xF0; } else n = 0; last = b; return r; }
+static void let_go(void) { while (held_any() & (CONT_START | CONT_A | CONT_B)) thd_sleep(10); }
+static void choose(void) {
+	if (games == 1) return;
+	for (pressed(); ; ) {
+		int top = chosen - 6; if (top > games - 13) top = games - 13; if (top < 0) top = 0;
+		video_text(60, 24, GREEN, "XBOX"); video_text(132, 24, GREY, games ? T("Choose a program", "Programm ausw\xE4hlen") : T("There is no program on this disc", "Auf dieser Disc ist kein Programm"));
+		for (int i = 0; i < 13 && top + i < games; i++) { int y = 66 + i * 28; if (top + i == chosen) video_box(48, y - 2, 544, 28, 0xFF305030); video_text(60, y, top + i == chosen ? WHITE : GREY, game[top + i].title); }
+		video_again(); u32 b = pressed(); if (!games) continue; if (b & CONT_DPAD_DOWN) chosen = (chosen + 1) % games; if (b & CONT_DPAD_UP) chosen = (chosen + games - 1) % games; if (b & (CONT_A | CONT_START)) break;
+	}
+	let_go();
+}
+static void menu(void) {
+	int at = 0; u64 t = timer_us_gettime64(); sound_pause(1); let_go(); pressed();
+	for (;;) {
+		const char *what[2] = { T("Continue", "Weiter"), games > 1 ? T("Another program", "Anderes Programm") : T("Start again", "Neu starten") }; video_text(60, 34, GREEN, "XBOX"); video_text(132, 34, GREY, game[chosen].title);
+		for (int i = 0; i < 2; i++) { if (i == at) video_box(48, 96 + i * 36, 544, 32, 0xFF305030); video_text(60, 100 + i * 36, i == at ? WHITE : GREY, what[i]); }
+		video_text(60, 220, GREY, T("Start + Y: Back", "Start + Y: Back")); video_text(60, 248, GREY, T("Start + X: white button", "Start + X: wei\xDF""e Taste")); video_text(60, 276, GREY, T("Start + B: black button", "Start + B: schwarze Taste"));
+		video_again(); u32 b = pressed(); if (b & (CONT_DPAD_UP | CONT_DPAD_DOWN)) at ^= 1; if (b & CONT_B) at = 0; if (b & (CONT_A | CONT_B | CONT_START)) { if (at) arch_reboot(); break; }
+	}
+	let_go(); sound_pause(0); zero_time += timer_us_gettime64() - t;
+}
+
+/* ---- what the kernel wants */
+static u64 next_pic; static u32 fields;
+#ifdef STATS
+static void stats(void) {
+	static u64 last; static struct Jit_stats j; static struct Mem m; static struct NvStats n; static u32 reads; u64 t = timer_us_gettime64(); if (t - last < 1000000) return;
+	printf("XBOX %lu.%lu s: %lu ms, shown %u (send %u wait %u ms, %u corners, %u K texels), draws %u textures %u, blocks %u faults %u interpreted %u, memory %u of %u free, loads %u evicted %u chips %u disc %u, eip %08x\n", (unsigned long)(now_us() / 1000000), (unsigned long)(now_us() / 100000 % 10), (unsigned long)((t - last) / 1000), video_stats.shown, video_stats.us_send / 1000, video_stats.us_wait / 1000, video_stats.corners, video_stats.texels >> 10,
+	       nv_stats.draws - n.draws, nv_stats.textures - n.textures, jit_stats.blocks - j.blocks, jit_stats.faults - j.faults, jit_stats.steps - j.steps, mem_stats.free, mem_stats.chunks, mem_stats.loads - m.loads, mem_stats.evicted - m.evicted, mem_stats.chips - m.chips, disc_reads - reads, cpu.eip);
+	last = t; j = jit_stats; m = mem_stats; n = nv_stats; reads = disc_reads; memset(&video_stats, 0, sizeof video_stats);
+}
+#endif
+static void frame(void) {
+	u64 t = now_us(); if (t < next_pic) return; next_pic += 16683; if (next_pic < t) next_pic = t + 16683; fields++; hw_vblank();
+	static u64 idle; static u32 words; if (gpu_open()) { if (!idle || words != nv_stats.words) idle = t; words = nv_stats.words; if (t - idle > 100000) { gpu_finish(); idle = 0; } } else idle = 0; gpu_tick();
+	u32 a = nv_screen() ? nv_screen() : screen.address & 0x03FFFFFF; if (a && !gpu_drew(a) && fields % 3 == 0) draw_memory(a, screen.pitch ? screen.pitch : 2560, screen.pitch >= 2560 ? 4 : 2, screen.w ? screen.w : 640, screen.h ? screen.h : 480, 0);
+	pads(); if (ask_menu) { ask_menu = 0; menu(); }
+#ifdef STATS
+	stats();
+#endif
+}
+void cpu_idle(void) { frame(); }
+void cpu_forget(u32 a, u32 n) { jit_forget(a, n); }
+void cpu_go(void) { frame(); cpu.look = 0; jit_go(); }
+int main(void) {
+	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD); flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
+	vid_set_mode(DM_640x480, PM_RGB565); if (video_init() || sound_init()) { printf("XBOX no memory\n"); return 1; }
+	look_for_games(); choose(); char path[40]; snprintf(path, sizeof path, "/cd/%s", game[chosen].file); disc = fs_open(path, O_RDONLY); if (disc < 0) fatal(T("This disc cannot be read", "Diese Disc ist nicht lesbar"));
+	video_text(60, 220, WHITE, game[chosen].title); video_text(60, 250, GREY, T("is being loaded", "wird geladen")); video_again();
+	if (!jit_start(1 << 20) || mem_init(1100 << 10)) fatal("no memory");
+	if (xfs_init()) fatal(T("This is no disc of the Xbox", "Das ist keine Disc der Xbox"));
+	printf("XBOX %s: %u pieces of 64 KB\n", game[chosen].title, mem_stats.chunks); pad[0].there = 1; time_t now = time(NULL); krnl_set_time(0x019DB1DED53E8000ull + (u64)now * 10000000);
+	irq_set_handler(EXC_TMU1_TUNI1, often, NULL); timer_prime(TMU1, 200, 1); timer_start(TMU1);
+	int r; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
+	do { char p[520]; strcpy(p, krnl_next); zero_time = timer_us_gettime64(); if (krnl_start(p)) fatal(T("The program does not start", "Das Programm startet nicht")); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
+	fatal(r ? T("The program cannot go on", "Das Programm kann nicht weiter") : T("The program has ended", "Das Programm ist zu Ende"));
+}

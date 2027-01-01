@@ -26,6 +26,11 @@ static int ask(int p) {                             /* what was asked with the S
 	LOG("usb: request %02x %02x %02x%02x\n", s[0], s[1], s[3], s[2]); return 0;
 }
 static void rumble(int p, const u8 *b, int n) { if (n >= 6) { pad[p].rumble[0] = b[2] | b[3] << 8; pad[p].rumble[1] = b[4] | b[5] << 8; } }
+#undef R_SILENT
+#undef R_STALL
+#undef R_SHORT
+#undef R_NAK
+#undef R_OK
 enum { R_OK = 0, R_STALL = 4, R_SILENT = 5, R_SHORT = 9, R_NAK = 16 };
 static int packet(int address, int ep, int kind, u32 buf, int n, int *done) {
 	int p = 0; for (; p < 4; p++) if (pad[p].there && hc.port[port_of[p]] & 2 && dev[p].address == address) break; if (p == 4) return R_SILENT;

@@ -265,7 +265,7 @@ static int section(u32 s, int on) {                 /* one that is not needed at
 	u32 va = G32(s + 4), vs = G32(s + 8), raw = G32(s + 12), rs = G32(s + 16);
 	if (on) {
 		if (G32(s + 24)++) return 0; File f; if (!xfs_find((char *)GP(G32(image_name + 4)), &f)) return -1;
-		if (rs > vs) rs = vs; if (rs && xfs_read(&f, raw, va, rs) != (int)rs) return -1; if (vs > rs) memset(GP(va + rs), 0, vs - rs); cpu_forget(va, vs); return 0;
+		if (rs > vs) rs = vs; mem_zero(va, vs); if (rs && (!f.disc || raw + rs > f.size || mem_rom(va, rs, ((u64)f.start << 11) + raw, !(G32(s) & 1))) && xfs_read(&f, raw, va, rs) != (int)rs) return -1; cpu_forget(va, vs); return 0;
 	}
 	if (G32(s + 24) && !--G32(s + 24)) cpu_forget(va, vs); return 0;
 }
@@ -302,7 +302,7 @@ int krnl_start(const char *path) {
 		if (section(s, 1)) return -1;
 	}
 	{ u32 c = G32(base + 0x118); int k = 0; for (; k < 40; k++) { u32 x = G16(c + 12 + k * 2); if (!x) break; krnl_title[k] = x < 127 ? x : '?'; } krnl_title[k] = 0; }
-	for (u32 t = thunk, v; (v = G32(t)); t += 4) { int n = v & 0x7FFFFFFF; if (n >= FUNCTIONS) continue; G32(t) = fn[n].args == 255 ? data_export(n) : HLE(n); }
+	for (u32 t = thunk, v; (v = G32(t)); t += 4) { int n = v & 0x7FFFFFFF; if (n >= FUNCTIONS) continue; G32(t) = fn[n].args == 255 ? data_export(n) : HLE(n); mem_dirty(t); }
 	u32 stack = G32(base + 0x130); int o = obj_new(T_THREAD, 320); int i = thread_new(obj[o].body, stack, 0, entry, 0, 0); if (i < 0) return -1;
 	now_ = i; cpu = CUR->c; kpcr(); krnl_tick(); LOG("%s: entry %08x, %u KB\n", krnl_title, entry, image >> 10); return 0;
 }

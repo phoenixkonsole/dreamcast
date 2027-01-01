@@ -5,8 +5,13 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
-typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
-typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64;
+#ifdef DREAMCAST                                    /* uint32_t is a long there, which printf() would have to be told */
+typedef unsigned int u32; typedef int s32;
+#else
+typedef uint32_t u32; typedef int32_t s32;
+#endif
+typedef uint8_t u8; typedef uint16_t u16; typedef uint64_t u64;
+typedef int8_t s8; typedef int16_t s16; typedef int64_t s64;
 
 /* ---- memory. Physical and virtual addresses are the same here: 64 MB at 0, and once more at 0x80000000 and 0xF0000000, where programs look
  * for what the video chip shares with them. One AND leads all three to the same place, and the chips at 0xFD000000 to where nothing is:
