@@ -45,6 +45,7 @@ Spiel, derselben Disc und meist nur zur selben Fassung des Emulators.
 | SH-2, zweimal | eigener Recompiler (`sys/sh2jit.c`, `sys/sh2jit_asm.S`) und Interpreter (`sys/sh2.c`). Auch Programme im Cache-RAM werden übersetzt |
 | Z80 | eigener Interpreter (`sys/z80.c`) |
 | Bild | die CPU malt Zeile für Zeile ein Bild mit 8 Bit, der PowerVR färbt es mit der Palette und vergrößert es; nur wenn ein Spiel die Farben zu oft im Bild ändert, sind es 16 Bit (`sys/vdp.c`, `sys/dc_video.c`). Das Bild des 32X ist eine eigene Textur davor oder dahinter |
+| Unverändertes | Eine Zeile des Mega Drive wird nur neu gemalt, wenn sich Speicher oder Register seit dem letzten Mal geändert haben, und nur geänderte Reihen gehen in den Bildspeicher. Das Bild des 32X geht nur dorthin, wenn das Spiel die Bildpuffer getauscht hat |
 | Ton | YM2612, PSG, PCM des Mega CD und PWM des 32X werden gerechnet, zwei Stimmen des AICA spielen einen Ring. Musikspuren spielt das Laufwerk |
 | 32X | `sys/mars.c`: Register, DMA über das FIFO, PWM, beide SH-2 abwechselnd in kurzen Schritten |
 | Mega CD | `sys/cd.c`: Gate Array, Speicher in beiden Aufteilungen, Drehen und Vergrößern, Ausdehnen der Schrift, Laufwerk |
@@ -53,7 +54,7 @@ Spiel, derselben Disc und meist nur zur selben Fassung des Emulators.
 | Spielstände | `sys/state.c`: Jeder Teil nennt einmal, woraus er besteht, das gilt fürs Sichern und Laden |
 
 Kommt die Konsole nicht nach, lässt sie bei Spielen für Mega Drive und Mega CD Bilder aus. Beim **32X** lässt sie erst jedes zweite Bild aus,
-dann bekommen die beiden SH-2 weniger Takte, im äußersten Fall nur **25 %** der echten, zuletzt fallen bis zu drei von vier Bildern weg. Zeit und Ton des
+dann bekommen die beiden SH-2 weniger Takte, im äußersten Fall nur **25 %** der echten, zuletzt fallen bis zu fünf von sechs Bildern weg. Zeit und Ton des
 Mega Drive laufen dabei weiter. Ein Spiel, das die SH-2 voll ausnutzt, berechnet dann aber weniger Bilder als auf einer echten Konsole. Volles
 Tempo in der Tabelle heißt beim 32X also nicht, dass die SH-2 mit vollem Takt laufen.
 
@@ -65,25 +66,24 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 | System | Titel | volles Tempo (ab 99 %) | Bilder je Sekunde |
 |---|---|---|---|
 | Mega Drive | 126 | 126 | 122 Titel mit 57 bis 60, die übrigen 34 bis 54 |
-| Mega CD | 8 | 8 | 60, `gema_mcd` 42, `transforms` 15 |
-| 32X | 9 | 9 | 30 bis 58 |
-| CD 32X | 2 | 2 | 20 und 28 |
+| Mega CD | 8 | 8 | 59 bis 60, `transforms` 15 |
+| 32X | 9 | 9 | fünf Titel mit 57 bis 59, die übrigen 31 bis 38 |
+| CD 32X | 2 | 2 | 15 und 27 |
 
-Das 32X ist der schwache Punkt. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 25 % ihres Taktes.
+Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 25 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
 
 | Titel | Tempo | Bilder | Takt der SH-2 |
 |---|---|---|---|
-| `shinrinx` | 100 % | 58 | 100 % |
-| `gema_32x` | 100 % | 53 | 99 % |
-| `fighting_3d` | 100 % | 45 | 100 % |
-| `pail`, `raintown` | 100 % | 32 | 96 bis 98 % |
-| `powder_riot` | 100 % | 31 | 54 % |
-| `marsiano_32x` | 100 % | 30 | 78 % |
-| `noudar` | 100 % | 30 | 67 % |
-| `tideline` | 100 % | 30 | 35 % |
-| CD 32X: `marsiano_marscd` | 100 % | 20 | 25 % |
-| CD 32X: `gema_marscd` | 99,6 % | 28 | 42 % |
+| `shinrinx`, `fighting_3d` | 100 % | 59 | 100 % |
+| `pail` | 100 % | 58 | 100 % |
+| `gema_32x`, `raintown` | 100 % | 57 | 100 % |
+| `powder_riot` | 100 % | 38 | 75 % |
+| `tideline` | 100 % | 38 | 59 % |
+| `noudar` | 100 % | 35 | 81 % |
+| `marsiano_32x` | 100 % | 31 | 96 % |
+| CD 32X: `marsiano_marscd` | 99,7 % | 27 | 28 % |
+| CD 32X: `gema_marscd` | 99,3 % | 15 | 25 % |
 
 Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms` nur
 15 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
