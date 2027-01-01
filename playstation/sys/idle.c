@@ -52,6 +52,8 @@ static uint32_t running(uint32_t a) {           /* the same during the whole loo
  * only looked at here and never written, because after a turn it has to be as before. */
 #define IMASK 0x1F801074
 #define DRIVE 0x1F801800        /* the same for the disc drive: which of its registers are meant */
+static uint32_t let;            /* the interrupts that a turn lets through, if only for a moment. One that is due comes then: that is not waiting */
+#define DUE (*(uint32_t *)(psxRegs.ptrs.psxH + 0x1070))
 static uint32_t *cell(uint32_t a) {
 	uint32_t *p = place(a); if (!p && (a & 0x1FFFFFFC) == IMASK) p = (uint32_t *)(psxRegs.ptrs.psxH + 0x1074);
 	if (!p && ((a & 0x1FFFFFFF) == DRIVE || wiring(a))) p = (uint32_t *)(psxRegs.ptrs.psxH + (a & 0xFFFC));
@@ -89,6 +91,7 @@ static int store(struct run *s, uint32_t a, uint32_t v, uint32_t mask) {
 		s->hilo = 1;
 	}
 	s->value[i] = (s->value[i] & ~(mask << sh)) | (v & mask) << sh;
+	if (w == IMASK) { if (tainted || (s->value[i] & DUE & 0x7FF)) return 0; let |= s->value[i] & 0x7FF; }
 	if (mask == ~0u) s->words_taint &= ~(1ull << i);
 	s->words_taint |= (uint64_t)tainted << i;
 	return 1;
@@ -207,14 +210,14 @@ uint32_t idle_count[6]; /* asked, known, too short, resting, in vain, new */
  * depend on is kept: as long as it is the same, the program still waits. */
 #define KEPT 8
 #define COUNTERS 8
-static struct kept { uint32_t pc, r[34], used, wrote, state; int gpu_wait, steps, loads, counters; uint32_t turns; struct { uint32_t *at; int32_t by; int16_t reg, load; } counter[COUNTERS]; const uint32_t *from[SEEN + WORDS]; uint32_t value[SEEN + WORDS]; } kept[KEPT];
+static struct kept { uint32_t pc, r[34], used, wrote, state, let; int gpu_wait, steps, loads, counters; uint32_t turns; struct { uint32_t *at; int32_t by; int16_t reg, load; } counter[COUNTERS]; const uint32_t *from[SEEN + WORDS]; uint32_t value[SEEN + WORDS]; } kept[KEPT];
 static int kept_next;
 /* from: a turn earlier. turns: as many are left until a counter means something */
 static void keep(const struct run *from, const struct run *s, const uint32_t *gpr, uint32_t pc, uint32_t turns) {
 	if (s->loads >= SEEN || s->hilo) return;
 	struct kept *k = NULL; for (int i = 0; i < KEPT; i++) if (kept[i].pc == pc) k = &kept[i];
 	if (!k) k = &kept[kept_next++ % KEPT];
-	k->pc = 0; k->steps = s->steps; k->wrote = s->wrote; k->used = s->used & ~s->taint; k->loads = k->counters = 0; k->turns = turns; k->gpu_wait = gpu_wait; k->state = state & 0x7FFFFFFF; memcpy(k->r, gpr, sizeof k->r);
+	k->pc = 0; k->steps = s->steps; k->wrote = s->wrote; k->used = s->used & ~s->taint; k->loads = k->counters = 0; k->turns = turns; k->gpu_wait = gpu_wait; k->let = let; k->state = state & 0x7FFFFFFF; memcpy(k->r, gpr, sizeof k->r);
 	for (int i = 1; i < 32; i++) if (s->r[i] != from->r[i]) {
 		if (k->counters == COUNTERS) return;
 		k->counter[k->counters].at = NULL; k->counter[k->counters].reg = i; k->counter[k->counters++].by = s->r[i] - from->r[i];
@@ -239,6 +242,7 @@ static uint32_t still_waits(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t 
 		if (k->pc != pc) continue;
 		uint32_t m = k->used; for (int i = 0; m; m >>= 1, i++) if ((m & 1) && gpr[i] != k->r[i]) return 0;
 		for (int i = 0; i < k->loads; i++) if (*k->from[i] != k->value[i]) return 0;
+		if (k->let & DUE) return 0;
 		if (k->gpu_wait) {
 			const uint32_t now = psxHwRead32(&psxRegs, 0x1F801814), ready = psxRegs.gpuIdleAfter - psxRegs.cycle + 1;
 			if ((now & 0x7FFFFFFF) != k->state) return 0;
@@ -283,7 +287,7 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 	/* to look costs as much as some turns of the loop */
 	if (no[n].pc == pc && left < no[n].steps * LOOK) { COUNT(2); return 0; }
 	/* one turn before the comparison: a register that the loop sets anew is not up to date, the recompiler knows that nobody reads it */
-	memcpy(base.r, gpr, sizeof base.r); base.words = 0; memset(base.find, 255, sizeof base.find); base.taint = base.words_taint = 0; asked = 0; spent = 0; exact = 0; gpu_wait = 0;
+	memcpy(base.r, gpr, sizeof base.r); base.words = 0; memset(base.find, 255, sizeof base.find); base.taint = base.words_taint = 0; asked = 0; spent = 0; exact = 0; gpu_wait = 0; let = 0;
 	if (!turn(&base, pc, 1)) goto vain;
 	COPY(a, base);
 	for (int more = 2;; more--) {
