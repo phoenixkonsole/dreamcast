@@ -24,6 +24,7 @@
 #include "bios.h"
 #include "cs2.h"
 #include "scu.h"
+#include "scsp.h"
 #include "sh2jit.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -98,7 +99,7 @@ static int s_known, s_on;           /* the block has made sure that S is what it
 static int flush_wanted;
 
 #define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; } Nap;
+typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; u32 tell, told; s8 often, step; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -1078,6 +1079,20 @@ static void put_idle_exit(u32 target, u32 at, int cycles) {      /* the counters
 	}
 	put_exit(target, at, -1);
 }
+/* dt Rn; bf to it: nothing but the count changes, so all its rounds are let pass at once, as many as there is time for, and it ends where it
+ * would have. The second processor of Fighting Vipers waits with it between two looks for work */
+static void put_count_down(u32 target, u32 at, int cycles, int g) {
+	const int h = host_of[g] < 0 ? 1 : host_of[g]; u16 *no, *less;
+	add_to(13, -cycles); E(0x4D15); no = o; E(BF); use_r0();
+	E(0x60D3); E(0x70FF); E(0x4009);         /* whole rounds of 4 cycles before the one in which the time is up */
+	if (h == 1) LDS(SLOT(g), 1);
+	E(0x7000 | h << 8 | 0xFF);
+	E(0x3006 | h << 4); less = o; E(BF); E(0x6003 | h << 4); branch_to(less, o);
+	E(0x3008 | h << 8); E(0x7000 | h << 8 | 1);
+	if (h == 1) STS(1, SLOT(g));
+	E(0x4008); E(0x3D08); branch_to(no, o);
+	put_exit(target, at, 0);
+}
 /* The same for a jump back to anywhere, through functions that are called on the way: from the target on, is there
  * nothing but waiting until this jump comes again? Where a function pointer in memory points to is taken from now. */
 static int spins(u32 start, u32 jump) {
@@ -1350,36 +1365,71 @@ static void put_front(Block *k) {            /* behind the first variant: the wa
 }
 static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
 static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
-/* ---- loops that copy: mov @Rs+,Rt; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd and the like, also with the same value for all. When one is entered,
- * all but the last round are done at once, as far as the time goes and where it is memory; the last one leaves the registers as they have to be */
-typedef struct CopySite { u16 *at, skip, go; s8 from, to, count, val; u8 size, cycles, fails; } CopySite;
+/* ---- loops that copy: mov @Rs+,Rt; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd and the like, also with the same value for all, upwards or downwards,
+ * with a counter or a last address, as the libraries have them, also two to four at a time. When one is entered, all but the last round are done at once, as far as the
+ * time goes and where it is memory; the last one leaves the registers as they have to be */
+typedef struct CopySite {
+	u16 *at, skip, go; s8 from, to, count, val; u8 size, cycles, fails, down;
+	u8 until, sign, units, whole; s8 fixed, late, off, from_off, to_off, step;     /* until: dt; the counter is at a fixed one (late: beyond it); it is below zero (late) or at it (whole: exactly, so it has to get there) */
+	s8 reg[8], add[8];                    /* what the others get in each round */
+} CopySite;
+enum { DOWN_TO_0, UP_TO, BELOW };
 extern void jit_copy(void);
 static void copy_loop(u32 pc) {
-	int end = 0, from = -1, to = -1, count = -1, val = -1, size = 0, stores = 0, cost = 0; s8 more[16] = { 0 };
+	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0;
 	while (end < nops && end < 8 && ops[end].kind != COND) end++;
 	if (end < 3 || end == nops || end == 8) return;
-	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400;
-	if ((jump & 0xFB00) != 0x8B00 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
+	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400, met = !(jump & 0x0200);      /* met: it goes on with T set */
+	if ((jump & 0xF900) != 0x8900 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
 	for (int i = 0; i <= end + !!slotted; i++) {
 		cost += ops[i].cycles; if (i == end) { cost = cost - ops[i].cycles + (slotted ? 2 : 3); continue; }
 		const u16 op = peek(op_at[i]); const int n = op >> 8 & 15, m = op >> 4 & 15, f = op & 0xF00F;
 		if (op == NOP) continue;
 		if (op_at[i] != pc + i * 2) return;
-		if (((f & ~4) == 0x6000 || (f & ~4) == 0x6001 || (f & ~4) == 0x6002) && val < 0) { from = m; val = n; size = 1 << (f & 3); if (f & 4) more[m] += size; }
-		else if ((f == 0x2000 || f == 0x2001 || f == 0x2002) && !stores) {
-			if (more[n] || (val >= 0 && (val != m || size != 1 << (f & 3)))) return;
-			to = n; val = m; size = 1 << (f & 3); stores = 1;
-		} else if (op >> 12 == 7 && (n == from ? !(more[n]) : n == to)) more[n] += (s8)op;
-		else if ((op & 0xF0FF) == 0x4010 && count < 0 && i < end) count = n;
-		else return;
+		if ((f & ~4) == 0x6000 || (f & ~4) == 0x6001 || (f & ~4) == 0x6002) {
+			if (loads != stores || loads == 4 || (val >= 0 && (from != m || val != n || size != 1 << (f & 3)))) return;
+			from = m; val = n; size = 1 << (f & 3); froms[loads++] = more[m]; if (f & 4) more[m] += size;
+		} else if ((f & ~4) == 0x2000 || (f & ~4) == 0x2001 || (f & ~4) == 0x2002) {
+			if (stores == 4 || (loads && loads != stores + 1) || (val >= 0 && (val != m || size != 1 << (f & 3))) || (stores && to != n)) return;
+			to = n; val = m; size = 1 << (f & 3); if (f & 4) more[n] -= size;
+			tos[stores++] = more[n];
+		} else if (op >> 12 == 7) { const int sum = more[n] + (s8)op; if (sum != (s8)sum) return; more[n] = sum; }
+		else if (f == 0x6003) { if (other >> n & 1) return; other |= 1 << n; copy_of[n] = m; copy_off[n] = more[m]; }      /* the last round does it */
+		else if (count >= 0 || i > end) return;
+		else if ((op & 0xF0FF) == 0x4010 && !met) { count = n; until = DOWN_TO_0; if (more[n]) return; more[n] = -1; }
+		else if (((op & 0xF0FF) == 0x4011 || (op & 0xF0FF) == 0x4015) && met) { count = n; until = BELOW; late = !(op & 4); off = more[n]; }
+		else if (((f == 0x2008 && n == m) || op == 0x88FF) && !met) {      /* tst Rn,Rn, also of a copy; cmp/eq #-1,r0 */
+			const int g = f == 0x2008 ? n : 0; whole = 1; until = BELOW; late = f != 0x2008;
+			if (other >> g & 1) { count = copy_of[g]; off = copy_off[g]; } else { count = g; off = more[g]; }
+		} else if (f == 0x3002 || f == 0x3003 || f == 0x3006 || f == 0x3007) {      /* Rn >= Rm, Rn > Rm */
+			count = met ? m : n; fixed = met ? n : m; until = UP_TO; late = !!(f & 4) ^ met; sign = f & 1; off = more[count];
+		} else return;
 	}
-	if (!stores || count < 0 || more[to] != size || (from >= 0 && more[from] != size) || to == from || to == count || to == val || from == count || from == val || count == val) return;
-	u16 *const at = o; MOVI(6, 0); const int h = src(count, 1); E(0x3002 | h << 8); u16 *over = o; E(BF);
+	const int units = stores, way = units && more[to] < 0 ? -size : size;
+	if (!units || count < 0 || (loads && loads != stores) || more[to] != way * units || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
+	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;
+	if (other & (1 << to | 1 << count | 1 << val | (from < 0 ? 0 : 1 << from) | (fixed < 0 ? 0 : 1 << fixed))) return;
+	for (int i = 1; i < units; i++) if (tos[i] != tos[0] + i * way || (loads && froms[i] != froms[0] + i * way)) return;
+	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, more[to] < 0, until, sign, units, whole, fixed, late, off, loads ? froms[0] : 0, tos[0], more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
+	for (int g = 0; g < 16; g++) if (more[g]) { if (other >> g & 1 || nadds == 8) return; was.reg[nadds] = g; was.add[nadds++] = more[g]; }
+	u16 *const at = o; int h;
+	if (until == UP_TO) { h = src(fixed, 1); if (h != 1) MOV(h, 1); h = src(count, 0); E(0x3108 | h << 4); h = 1; } else h = src(count, 1);
+	MOVI(was.step > 20 ? 120 : 6 * was.step, 0); E(0x3002 | h << 8); u16 *over = o; E(BF);
 	literal((u32)at, 0); const int told = npool - 1; call(jit_copy);
 	u16 *past = o; E(0xA000); E(NOP); if ((size_t)o & 2) E(NOP);      /* what it has to know stands in the program */
-	CopySite *s = (CopySite *)o; *s = (CopySite){ at, 0, *at, from, to, count, val, size, cost, 0 }; o += sizeof *s / 2; pool[told].val = (u32)s;
+	CopySite *s = (CopySite *)o; was.at = at; was.go = *at; *s = was; o += sizeof *s / 2; pool[told].val = (u32)s;
 	*past |= o - past - 2; r0_is = -1; stored = NULL;
 	branch_to(over, o); s->skip = 0xA000 | ((o - at - 2) & 0xFFF);
+}
+/* How many rounds there are before the last one */
+static u32 rounds_left(const CopySite *s, u32 v, u32 fixed) {
+	if (s->until == DOWN_TO_0) return v - 1;
+	v += s->off; s32 x;
+	if (s->until == UP_TO) {
+		if (s->sign ? (s32)v >= (s32)(fixed + s->late) : v >= fixed + s->late) return 0;
+		x = v - fixed - s->late;
+	} else { if ((s32)v < 0 || (s->whole && (v + s->late) % s->step)) return 0; x = -(s32)v - s->late; }
+	return x >= 0 ? 0 : ((u32)-x + s->step - 1) / s->step;
 }
 static u8 *video_ram(u32 a, u32 bytes) {
 	const u32 v = a & 0x1FFFFFFF; if (a >= 0x40000000) return NULL;
@@ -1390,18 +1440,25 @@ static u8 *video_ram(u32 a, u32 bytes) {
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v);
 int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 #define REG(g) (*((g) > 6 ? sh->regs.R + (g) : saved + ((g) == 6 ? 0 : 10 - (g))))
-	const u32 count = REG(s->count) - 1, d = REG(s->to), a = s->from < 0 ? 0 : REG(s->from); const int size = s->size;
+	const u32 count = rounds_left(s, REG(s->count), s->fixed < 0 ? 0 : REG(s->fixed)); const int size = s->size;
 	u32 n = left > 0 ? left / s->cycles : 0; if (n > count) n = count;
 	if (n < 4) return 0;
-	const u32 bytes = n * size, di = d & 0xFFFFF, ai = a & 0xFFFFF;
+	u32 d = REG(s->to) + s->to_off, a = s->from < 0 ? 0 : REG(s->from) + s->from_off;
+	if (s->down) {                            /* d and a: the lowest ones */
+		if (size == 1 && !(d & 1)) goto no;
+		n &= ~1;                          /* pairs, for the memory of the VDPs */
+		d -= (n * s->units - 1) * size; if (s->from >= 0) a -= (n * s->units - 1) * size;
+	}
+	const u32 bytes = n * size * s->units, di = d & 0xFFFFF, ai = a & 0xFFFFF; int sound = 0;
 	u8 *p = d < 0x40000000 ? host_page(d) : NULL; const u8 *q = s->from < 0 ? (u8 *)1 : a < 0x40000000 ? host_page(a) : NULL;
 	if (((d | a) & (size - 1)) || di + bytes > 0x100000 || ai + bytes > 0x100000) goto no;
 	const u8 *seen = q ? NULL : video_ram(a, bytes);
 	if (!p) {                                 /* the memory of the VDPs */
 		const u32 odd = d & 1; u8 *to = video_ram(d, bytes);
-		if (!to || !q || (s->from >= 0 && (d ^ a) & 1)) goto no;
+		if (!to && (d & 0x1FFFFFFF) - 0x05A00000 < 0x80000 && d < 0x40000000 && di + bytes <= 0x80000 && (q || seen)) { p = SoundRam; sound = 1; goto ram; }
+		if (!to || !q || (s->from >= 0 && (d ^ a) & 1) || (odd && s->units > 1)) goto no;
 		if (odd) jit_c_wb(sh, d, s->from < 0 ? REG(s->val) : q[ai ^ 1]);      /* the first one alone, then two at a time */
-		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size; to += odd;
+		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size * s->units; to += odd;
 		if (s->from >= 0) VideoCopies(v, b, to, q + ai + odd, 1);
 		else {
 			static u32 same[32]; const u32 x = REG(s->val), w = size == 1 ? (x & 255) * 0x01010101 : __builtin_bswap32(size == 2 ? x << 16 | (x & 0xFFFF) : x);
@@ -1410,8 +1467,8 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 		}
 		goto done;
 	}
-	if (!q && !seen) goto no;
-	for (u32 g = d & ~255; g < d + bytes; g += 256) if (marked(g)) for (u32 l = g; l < g + 256; l += 32) if (l + 32 > d && l < d + bytes && is_code(l)) goto no;
+ram:	if (!q && !seen) goto no;
+	if (!sound) for (u32 g = d & ~255; g < d + bytes; g += 256) if (marked(g)) for (u32 l = g; l < g + 256; l += 32) if (l + 32 > d && l < d + bytes && is_code(l)) goto no;
 	if (s->from < 0) {
 		const u32 v = REG(s->val);
 		if (size == 1) { u32 i = 0; if (di & 1) p[(di + i++) ^ 1] = v; const u16 two = (v & 255) * 0x101; for (; i + 1 < bytes; i += 2) *(u16 *)(p + di + i) = two; if (i < bytes) p[(di + i) ^ 1] = v; }
@@ -1426,7 +1483,7 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 		if (i < bytes) p[(di + i) ^ 1] = seen[i];
 		goto done;
 	}
-	if (p == q && di - ai < bytes) goto no;   /* what was just written is read again */
+	if (p == q && (di - ai < bytes || (s->down && ai - di < bytes))) goto no;   /* what was just written is read again */
 	if ((di ^ ai) & 1) { for (u32 i = 0; i < bytes; i++) p[(di + i) ^ 1] = q[(ai + i) ^ 1]; }
 	else {
 		u32 i = 0; if (di & 1) p[di ^ 1] = q[ai ^ 1], i = 1;
@@ -1436,7 +1493,8 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 		i += pairs; if (i < bytes) p[(di + i) ^ 1] = q[(ai + i) ^ 1];
 	}
 done:
-	s->fails = 0; jit_stats.copied += n; REG(s->count) -= n; REG(s->to) += n * size; if (s->from >= 0) REG(s->from) += n * size;
+	if (sound) M68KWriteNotify(di, bytes);
+	s->fails = 0; jit_stats.copied += n; for (int i = 0; i < 8 && s->add[i]; i++) REG(s->reg[i]) += n * s->add[i];
 	return n * s->cycles;
 no:	/* round by round, then; it is tried again after the next interrupt */
 	if (++s->fails > 3) { s->fails = 0; *s->at = s->skip; icache_sync_range((uintptr_t)s->at, 2); if (ncopies_off < 8) copies_off[ncopies_off++] = s; }
@@ -1558,7 +1616,9 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				u16 *over = o; E(when ? BF : BT);
 				settle_from(add);
 				if (save) { MOVI(when, 0); STS(0, SLOT(G_T)); }
-				if (idle) put_idle_exit(target, at, taken); else put_exit(target, at, taken);
+				if (idle) put_idle_exit(target, at, taken);
+				else if (!when && !has_slot && target == at - 2 && (peek(target) & 0xF0FF) == 0x4010) put_count_down(target, at, taken, peek(target) >> 8 & 15);
+				else put_exit(target, at, taken);
 				/* the check of the clock waits in the list, its branch is before 'over' */
 				branch_to(over, o);
 				if (r0_is >= 0) r0_is = -1;
@@ -1796,11 +1856,55 @@ static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	jit_flush();
 	return 0;
 }
-/* Would the BIOS take this one, find that the program has set nothing for it, and go back? Many leave the one at the end of every line on */
-static int for_nobody(const SH2_struct *c, u32 vector) {
+/* The function of the program the BIOS would call for this interrupt. 0: there is none, many leave the one at the end of every line on
+ * all the same. 1: this is not for the BIOS. A library most of them have takes all itself and looks into a table of its own */
+static u32 function_for(const SH2_struct *c, u32 vector) {
+	static const u16 front[13] = { 0x021E, 0x2228, 0x8907, 0x4F12, 0x4F02, 0x4F22, 0x420B, 9, 0x4F26, 0x4F06, 0x4F16, 0x000B, 9 };
 	const u32 v = c->regs.VBR + (vector << 2);
-	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
-	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
+	if (vector - 0x40 >= 14 || v >> 20 != 0x060 || T2ReadLong(HighWram, v & 0xFFFFC) != 0x400 + (vector - 0x40) * 4) return 1;
+	const u32 h = T2ReadLong(HighWram, 0x900 + (vector << 2)), at = h & 0xFFFFF;
+	if (h == 0x06000610) return T2ReadLong(HighWram, 0x610) == 0x000B0009 ? 0 : h;
+	if (h >> 20 != 0x060 || h & 1 || at - 0x1000 > 0xFE000) return h;
+	/* mov #vector,R0; bra front; shll2 R0 */
+	static u32 known, known_table, known_from;    /* the last one. Another program may lie there by now, with a table somewhere else */
+	if (known == h && T2ReadWord(HighWram, at) == (0xE000 | vector) && T2ReadLong(HighWram, known_from) == (0x06000000 | known_table)) return T2ReadLong(HighWram, known_table + (vector << 2));
+	if (T2ReadWord(HighWram, at) != (0xE000 | vector) || T2ReadWord(HighWram, at + 2) >> 12 != 10 || T2ReadWord(HighWram, at + 4) != 0x4008) return h;
+	const u32 f = at + 6 + ((s32)(s16)(T2ReadWord(HighWram, at + 2) << 4) >> 3);
+	if (f & 1 || f - 0x1000 > 0xFD000 || T2ReadWord(HighWram, f) >> 8 != 0xD1) return h;
+	for (int k = 0; k < 13; k++) if (T2ReadWord(HighWram, f + 2 + k * 2) != front[k]) return h;
+	const u32 from = ((f + 4) & ~3u) + (T2ReadWord(HighWram, f) & 255) * 4, table = T2ReadLong(HighWram, from);
+	if (table >> 20 != 0x060 || table & 3 || (table & 0xFFFFF) > 0xFF000) return h;
+	known = h; known_table = table & 0xFFFFF; known_from = from; return T2ReadLong(HighWram, known_table + (vector << 2));
+}
+static int for_nobody(const SH2_struct *c, u32 vector) { return !function_for(c, vector); }
+/* A library of Sega has a function for the end of every line that counts down, and does something only when that is over (the films and
+ * menus of the Flash Sega Saturn discs, Sonic Jam). Where is the counter? 0: this is another function */
+static u32 line_counter(const SH2_struct *c) {
+	/* two editions of it. 00: what differs, that is where the address of the counter lies. Then the end, and where that is */
+	static const struct { u8 words, literal, end; u16 head[10], tail[4]; } kind[2] = {
+		{ 10, 3, 0x48, { 0x2F86, 0x2F96, 0x4F22, 0xD900, 0x6192, 0x6013, 0x70FF, 0x88FF, 0x8F1A, 0x2902 }, { 0x4F26, 0x69F6, 0x000B, 0x68F6 } },
+		{ 9, 2, 0x40, { 0x2FE6, 0x4F22, 0xDE00, 0x63E2, 0x73FF, 0x2E32, 0x7301, 0x2338, 0x8B16 }, { 0x4F26, 0x000B, 0x6EF6, 0x6EF6 } } };
+	static u32 known, counter, known_from;        /* the last one that was looked at */
+	const u32 h = function_for(c, 0x42);
+	if (h >> 20 != 0x060 || h & 1 || (h & 0xFFFFF) > 0xFF800) return 0;
+	const u32 at = h & 0xFFFFF; const int k = T2ReadWord(HighWram, at) == 0x2FE6;
+	if (known == h && T2ReadWord(HighWram, at) == kind[k].head[0] && T2ReadWord(HighWram, at + 10) == kind[k].head[5] && T2ReadLong(HighWram, known_from) == counter) return counter;
+	for (int i = 0; i < kind[k].words; i++) if ((T2ReadWord(HighWram, at + i * 2) & (i == kind[k].literal ? 0xFF00 : 0xFFFF)) != kind[k].head[i]) return 0;
+	for (int i = 0; i < 4 - k; i++) if (T2ReadWord(HighWram, at + kind[k].end + i * 2) != kind[k].tail[i]) return 0;
+	const u32 word = at + kind[k].literal * 2, from = ((word + 4) & ~3u) + (T2ReadWord(HighWram, word) & 255) * 4, a = T2ReadLong(HighWram, from);
+	if (a >> 20 != 0x060 || a & 3) return 0;
+	known = h; known_from = from; return counter = a;
+}
+/* The interrupt at the end of a line is on. In how many of the next ones does it only count, or nothing at all? */
+int jit_quiet_lines(void) {
+	if (for_nobody(MSH2, 0x42)) return 1000;
+	const u32 at = line_counter(MSH2), n = at ? T2ReadLong(HighWram, at & 0xFFFFF) : 0;
+	return n > 1000 ? 1000 : n;
+}
+/* Some lines went by in one go: the last one sends its interrupt, these would have been taken too */
+void jit_lines_gone(int n) {
+	const u32 at = MSH2->regs.SR.part.I ? 0 : line_counter(MSH2); if (!at) return;
+	const u32 left = T2ReadLong(HighWram, at & 0xFFFFF); if (left > (u32)n) { jit_c_wl(MSH2, at, left - n); MSH2->cycles += 80 * n; }
 }
 static void copies_on(void) { while (ncopies_off) { CopySite *s = copies_off[--ncopies_off]; *s->at = s->go; icache_sync_range((uintptr_t)s->at, 2); } }
 static void interrupts(SH2_struct *c) {
@@ -1809,7 +1913,11 @@ static void interrupts(SH2_struct *c) {
 		if (!c->NumberOfInterrupts) return;
 		i = c->interrupts + c->NumberOfInterrupts - 1;
 		if (i->level <= c->regs.SR.part.I) return;
-		if (!for_nobody(c, i->vector)) break;
+		if (!for_nobody(c, i->vector)) {
+			const u32 at = i->vector == 0x42 && c == MSH2 ? line_counter(c) : 0, n = at ? T2ReadLong(HighWram, at & 0xFFFFF) : 0;
+			if (!n) break;
+			jit_c_wl(c, at, n - 1); c->cycles += 20;
+		}
 		c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0; c->cycles += 60;
 	}
 	nap[c == SSH2].still = 0; if (ncopies_off) copies_on();
@@ -1854,6 +1962,9 @@ static int divides;
 static struct { u32 at; u8 val, was, changed; } lent[4]; static int lents;
 /* And one that counts its rounds in the memory, to see how much time is left over (Die Hard Arcade): it gets what it would have counted */
 static struct { u32 at, val, start; s32 by, first; int far, begun; } score;
+/* Or it knocks at the other processor every few rounds, and divides in between to keep off the bus (the JO ENGINE waits for the second one like
+ * that): its count is only looked at by and #15. Then the rounds from one knock to the next are played, and that is how long it sleeps at once */
+static int knocks;
 static u32 watched(u32 a, int size) {
 	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
@@ -1884,7 +1995,7 @@ static int given_back(void) {
 	for (int i = 0; i < lents; i++) if (lent[i].val != lent[i].was || (lent[i].changed && lent[i].was)) return 0;
 	return 1;
 }
-static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { if (a & 1 || a >= 0x40000000 || !host_page(a) || watched(a, 2) != v) spoiled = 1; }
+static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { if ((a & 0xDF000000) == 0x01000000) { knocks++; trial.tell = a; trial.told = v; return; } if (a & 1 || a >= 0x40000000 || !host_page(a) || watched(a, 2) != v) spoiled = 1; }
 /* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
  * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
 static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
@@ -1911,9 +2022,9 @@ static int stack_same(void) {
 }
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
 static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for itself: one that works must not keep a loop awake */
-	static struct { u32 pc; u8 n, seen; } failed[512];
-	pc |= c == SSH2; u32 h = pc * 0x9E3779B1u >> 23;
-	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
+	static struct { u16 is; u8 n, seen; } failed[2048];      /* many come by once only: with few places they push out those that count (Gekitotsu Koshien) */
+	const u32 key = (pc | c == SSH2) * 0x9E3779B1u; const u16 is = key >> 5; u32 h = key >> 21;
+	if (failed[h].is != is) { if (failed[h ^ 1].is == is) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].is = is; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
 /* A loop that waits may count down between two looks (Fighting Vipers: dt r0; bf to it, 64 times), and the time is nearly always over in
@@ -1938,7 +2049,7 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
-	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = score.begun = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
+	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = score.begun = 0; trial.score = 0; trial.rest = 0; u32 began = 0; knocks = 0; trial.often = 0; int who = -1, often = 0, turn = 0;
 	for (int n = 0; n < 500 && !spoiled; n++) { steps = n;
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
@@ -1953,16 +2064,35 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 				}
 				if (spoiled) break;
 			}
+			if ((op & 0xFF0F) == 0x6003) {                         /* mov Rn,r0; and #15,r0 */
+				const u16 next = peek(pc + 2); const int m = next & 255;
+				if (next >> 8 == 0xC9 && m && m < 16 && !(m & (m + 1))) { if (who < 0) who = op >> 4 & 15, often = m + 1; else if (who != (op >> 4 & 15) || often != m + 1) break; }
+			}
+			if (trial.often) {
+				static Info f; info(op, &f);
+				if (f.rd >> who & 1 && op != (0x6003 | who << 4) && op >> 12 != 7) break;
+			}
 			if ((op & 0xF0FF) != 0x4010 || trial.counts || !count_down(dream)) { dream->instruction = op; opcodes[op](dream); }
 			if (dream->regs.PC != trial.pc) continue;
 			if (spoiled) break;
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
+			if (who >= 0 && !trial.often && rounds == 1 && !(pushes || lents || score.at)) {
+				const s32 by = dream->regs.R[who] - was.regs.R[who];
+				if (by != 1 && by != -1) break;
+				trial.often = often; trial.step = by * often; knocks = 0; turn = 0; from = dream->cycles; was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32);
+			}
+			if (trial.often) {
+				if (turn++ < often) continue;
+				was.regs.R[who] += trial.step; trial.reg[0] = who; trial.round = dream->cycles - from;
+				if (knocks > 1 || trial.round < 1 || pushes || lents || score.at || trial.n == 0) break;
+				if (!knocks) trial.tell = 0;
+			}
 			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
 				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = began = dream->cycles; score.begun = !!score.at; score.first = score.val - score.start; score.start = score.val; continue; }
 				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
 				 * count far ahead has to end the same way: so do all between */
-				if (rounds > 2 || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				if (rounds > 2 || trial.often || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
 				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
 					if (trial.counts == 2) { trial.counts = 3; break; }
@@ -1990,7 +2120,7 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 				trial.score = score.at; trial.score_by = by; trial.round = took;
 			}
 		} else if (pc != trial.pc) break;
-		if (spoiled || !stack_same() || !given_back()) break;
+		if (spoiled || !stack_same() || !given_back() || (knocks && !trial.often)) break;
 		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
 		trial.cost = n; nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
@@ -2019,7 +2149,16 @@ static int asleep(SH2_struct *c, u32 cycles) {
 			if (!p) awake = c;
 			if ((p ? size == 1 ? *(u8 *)p : size == 2 ? *(u16 *)p : T2ReadLong((u8 *)p, 0) : real(k->w[i].at, size)) != k->w[i].val) break;
 		}
-		if (i == k->n && k->counts) {
+		if (i == k->n && k->often) {          /* to the next knock, and then it is the turn of the other one, as it would be */
+			s32 left = cycles - c->cycles; k->slept++;
+			while (left > 0) {
+				const s32 need = k->round - k->rest;
+				if (left < need) { k->rest += left; break; }
+				left -= need; c->cycles += need; k->rest = 0; c->regs.R[k->reg[0]] += k->step; k->regs[k->reg[0]] += k->step;
+				if (k->tell) { jit_c_ww(c, k->tell, k->told); break; }
+			}
+			return 1;
+		} else if (i == k->n && k->counts) {
 			const int rounds = (s32)(cycles - c->cycles) / k->round;
 			if (rounds > 0 && k->left > rounds) { k->left -= rounds; for (int r = 0; r < k->counts; r++) c->regs.R[k->reg[r]] += k->by[r] * rounds; k->slept++; return 1; }
 			if (rounds <= 0) return 1;
