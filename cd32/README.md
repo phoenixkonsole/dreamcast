@@ -77,7 +77,7 @@ memory = 8                    ; 2, 4, 6 oder 8 MB
 | CD | ein eigener Thread liest voraus, Musikspuren spielt das Laufwerk der Dreamcast (`sys/dcdisc.c`) |
 | Kickstart | AROS, Zweig für den Amiga, in dreizehn Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
 
-Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier. Das Programm und der Ton behalten so lange wie möglich ihr Tempo.
+Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier, und bei mehr als acht Hundertstelsekunden Rückstand sechs von sieben. Das Programm und der Ton behalten so lange wie möglich ihr Tempo.
 
 ## Was probiert wurde
 
