@@ -53,7 +53,7 @@ static struct Dma { u32 chcr, madr, qwc, tadr, asr[2], sadr; } dma[10];
 static u32 d_ctrl, d_sqwc, d_rbsr, d_rbor, d_stadr, d_pcr, d_enable = 0x1201; static int in_dma;
 static const u32 dma_at[10] = { 0x8000, 0x9000, 0xA000, 0xB000, 0xB400, 0xC000, 0xC400, 0xC800, 0xD000, 0xD400 };
 static int dma_of(u32 a) { a &= 0xFF00; for (int i = 0; i < 10; i++) if (dma_at[i] == a) return i; return -1; }
-u8 *mem_dma(u32 a) { u8 *p = a & 0x80000000 ? mem_base + SPR_AT + (a & 0x3FF0) : at(a & 0x1FFFFFF0); return p; }
+u8 *mem_dma(u32 a) { u8 *p = a & 0x80000000 ? mem_base + SPR_AT + (a & 0x3FF0) : at(a & 0x7FFFFFF0); return p; }
 static void dma_go(int c);
 static void give(int c, u32 from, u32 n) {          /* n quadwords to a device */
 	if (c == DMAC_TO_SPR) {

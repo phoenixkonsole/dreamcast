@@ -314,7 +314,6 @@ static void srv_sjpcm(u32 fn, u32 *d, u32 size) {
 }
 
 /* ---- calls */
-static int known(u32 sid) { return sid != 0x8000010F && sid != 0x8000011F; }
 static void call(u32 sid, u32 fn, u32 *d, u32 size) {
 	switch (sid) {
 	case 0x80000001: srv_fileio(fn, d, size); return; case 0xB0B0B00: srv_filexio(fn, d, size); return;
@@ -337,19 +336,19 @@ static void answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) {
 	memcpy(packet(0x80000008, 16), o, 64);
 }
 static void command(const u32 *w) {
-	switch (w[2]) {
+	switch (w[2] >> 24 == 8 ? 0x80000000 | (w[2] & 0xFFFFFF) : w[2]) {       /* some have lost a 0 */
 	case 0x80000000: ee_buf = w[4]; break;
 	case 0x80000001: break;
 	case 0x80000002: if (!w[3]) ee_buf = w[4]; else { u32 *p = packet(0x80000001, 6); p[4] = 0; p[5] = 1; } break;
 	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; ee_buf = 0; ready = 1; pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
 	case 0x80000008: if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
-	case 0x80000009: { u32 sid = w[8]; int k = 0; while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (known(sid) && k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
+	case 0x80000009: { u32 sid = w[8]; int k = 0; while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
 	case 0x8000000A: {
 		u32 k = (w[13] - 0x1000) / 64, *d = iop(DATA_BUF); u32 sid = k < (u32)nserver ? server[k] : 0; call(sid, w[8], d, w[9]);
 		if (w[11] && w[10]) ee_copy(w[10], d, w[11] < 0x10000 ? w[11] : 0x10000);
 		answer(w, 0x8000000A, 0, 0, 0); } break;
 	case 0x8000000C: { const u32 *s = iop(w[8]); ee_copy(w[9], s, w[10]); answer(w, 0x8000000C, 0, 0, 0); } break;
-	default: if (talk) say("packet %08X", w[2]);
+	default: if (talk) say("packet %08X: %08X %08X %08X %08X %08X", w[2], w[0], w[1], w[3], w[4], w[5]);
 	}
 	if (nout) soon(2000);
 }

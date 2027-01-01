@@ -26,7 +26,7 @@ typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64
 extern u8 *mem_base;
 #endif
 static inline u8 *at(u32 a) {               /* NULL: no memory */
-	u32 k = a >> 28, p = a & 0x1FFFFFFF;
+	u32 k = a >> 28, p = a & 0x1FFFFFFF; if ((k & 14) == 2) return mem_base + (a & (RAM_SIZE - 1));      /* the same without cache */
 	if (likely(k <= 3 || k == 8 || k == 9 || k == 10 || k == 11)) {
 		if (likely(p < RAM_SIZE)) return mem_base + p;
 		if (p - IOP_AT < 0x200000) return mem_base + p;
