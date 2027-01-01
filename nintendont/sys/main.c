@@ -373,13 +373,15 @@ int main(void) {
 		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
 		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too, and the old
 		 * one once more after it: otherwise a new scene looks like a success. It has to win more than it costs in speed */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static int top_made, top_rate; static s64 behind; static u64 began;
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, blamed, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static int top_made, top_rate; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
 			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
 			slows = slow ? slows + 1 : 0;
 			/* the most of the last time: the number goes up and down by itself, and a brake that costs a little each time
 			 * must not be put on step by step. Far fewer without another brake is another scene */
+			/* a brake was let go because there were fewer pictures. Are there as few without it? Then it was another scene */
+			if (blamed && old < 0 && tried < 0) { if (m && (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93)) { hold = frames; if (old_slow) wait = 240; else quiet = 240; } blamed = 0; }
 			if (old < 0 && tried < 0) {
 				top_made -= top_made >> 5; if (m > top_made || m * 100 < top_made * 55) top_made = m;
 				top_rate -= top_rate >> 5; if (rate > top_rate || rate * 100 < top_rate * 55) top_rate = rate; }
@@ -390,7 +392,7 @@ int main(void) {
 			else if (old > pace) {                   /* less brake was tried: does it make more pictures? */
 				if (m && rate * 100 > old_rate * 107) { tried = pace; tried_rate = rate; tried_took = took; } else { if (eased < 9600) eased *= 2; ease = frames + eased; }
 				cpu_pace(old); old = -1; }
-			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); hold = frames + (old_slow ? wait : quiet); if (old_slow) wait = wait < 3840 ? wait * 2 : wait; else if (quiet < 14400) quiet *= 4; } old = -1; }
+			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); blamed = 1; hold = frames + (old_slow ? wait : quiet); if (old_slow) wait = wait < 3840 ? wait * 2 : wait; else if (quiet < 14400) quiet *= 4; } old = -1; }
 			else if (slows > 2 && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
 			else if (lates > 100 && pace < PACE && late > behind - 6000 && frames >= hold) {
 				old = pace; old_made = top_made; old_rate = top_rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 360) ease = frames + 360; }
