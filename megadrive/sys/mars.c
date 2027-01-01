@@ -52,9 +52,15 @@ static void over(u32 a, u32 v, int size) {       /* the overwrite image: bytes o
 	u8 *d = (u8 *)dram[!m.fs]; a &= 0x1FFFF;
 	for (int i = 0; i < size; i++) { u32 b = v >> (size - 1 - i) * 8 & 255; if (b) d[(a + i) ^ 1] = b; }
 }
-static void fill(void) {
-	u16 *d = dram[!m.fs]; int n = (m.fill_len & 255) + 1;
-	while (n--) { d[m.fill_at] = m.fill_val; m.fill_at = (m.fill_at & 0xFF00) | ((m.fill_at + 1) & 0xFF); }
+static void fill(void) {                         /* only the low 8 bits of the address count up */
+	int n = (m.fill_len & 255) + 1, at = m.fill_at & 255, v = m.fill_val; u16 *page = dram[!m.fs] + (m.fill_at & 0xFF00); u32 v2 = v << 16 | v;
+	m.fill_at = (m.fill_at & 0xFF00) | ((at + n) & 255);
+	while (n > 0) {
+		int k = 256 - at; if (k > n) k = n; n -= k; u16 *d = page + at; at = 0;
+		if ((uintptr_t)d & 2) { *d++ = v; k--; }
+		u32 *q = (u32 *)d; for (; k >= 8; k -= 8, q += 4) { q[0] = v2; q[1] = v2; q[2] = v2; q[3] = v2; }
+		d = (u16 *)q; while (k-- > 0) *d++ = v;
+	}
 }
 /* ---- pulses: three places wait for each side. An interrupt for each sample would cost more than what it does, so BATCH of them come
  * one right after the other, and that many more places wait */
@@ -143,7 +149,7 @@ static u32 beam;                                  /* the time of who is asking *
 static u32 vdp_reg(u32 a) {
 	switch (a & 14) {
 	case 0: return m.mode | (md.pal ? 0 : 0x8000); case 2: return m.shift; case 4: return m.fill_len; case 6: return m.fill_at; case 8: return m.fill_val;
-	case 10: { int h = (int)(beam - frame_at) % 1464; h = h < 0 ? 0 : h > 1170; return (m.vblank ? 0x8000 : 0) | (h ? 0x4000 : 0) | 0x2000 | m.fs; }
+	case 10: { int h = (int)(beam - frame_at) % 1464, busy = h > 1170 && h < 1240; h = h < 0 ? 0 : h > 1170; return (m.vblank ? 0x8000 : 0) | (h ? 0x4000 : 0) | (h || m.vblank || !(m.mode & 1) ? 0x2000 : 0) | busy * 2 | m.fs; }      /* busy: for a moment in each line the memory of the picture looks after itself, and some wait for that */
 	}
 	return 0;
 }
@@ -236,6 +242,7 @@ static u32 main16(u32 a) {
 	if ((a & 0x30) == 0x20) { nearly(a); return polled(a); }
 	return 0;
 }
+static void listen(int r); static u8 fresh;        /* fresh: what the 68000 has written and no SH-2 had time to see yet */
 static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not written */
 	settle();
 	if (a >= 0xA15200) { m.cram[a >> 1 & 255] = v; return; }
@@ -246,11 +253,11 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
 	case 2: m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
-	case 6: m.dreq = v & 5; if (!(v & 4)) m.fifo_n = 0; break;
+	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
 	case 16: m.len = v & ~3; break; case 18: fifo_put(v); break; case 0x1A: m.tv = v & 1; break;
 	case 0x30: case 0x32: case 0x34: case 0x36: case 0x38: pwm_write(a, v, 0); break;
-	default: if (r >= 0x20 && r < 0x30) { mars_comm[r >> 1 & 7] = v; if (m.cd && !m.booted && mars_comm[0] == 0x5F43 && mars_comm[1] == 0x445F) start_cd(); }
+	default: if (r >= 0x20 && r < 0x30) { int k = r >> 1 & 7; if (m.booted && mars_comm[k] != (u16)v) listen(k); fresh |= 1 << k; mars_comm[k] = v; if (m.cd && !m.booted && mars_comm[0] == 0x5F43 && mars_comm[1] == 0x445F) start_cd(); }
 	}
 }
 u32 mars_main_read(u32 a, int size) {
@@ -276,8 +283,8 @@ static u32 sh16(Sh2 *s, u32 a) {
 	if (a >= 0x4100) { beam = sh2_now(s); return vdp_reg(a); }
 	switch (a & 0x3E) {
 	case 0: return s->ctl; case 4: return m.hcount;
-	case 6: return (m.dreq & 5) | (m.fifo_n == 8 ? 0x8000 : m.fifo_n ? 0 : 0x4000); case 8: case 10: return m.src[a >> 1 & 1]; case 12: case 14: return m.dst[a >> 1 & 1];
-	case 16: return m.len; case 18: return fifo_get();
+	case 6: return (m.dreq & 7) | (m.fifo_n == 8 ? 0x8000 : m.fifo_n ? 0 : 0x4000); case 8: case 10: return m.src[a >> 1 & 1]; case 12: case 14: return m.dst[a >> 1 & 1];
+	case 16: return m.len + m.fifo_n; case 18: return fifo_get();     /* who is late with that question wants to know about those that wait already, too */
 	case 0x34: case 0x36: case 0x38: { u32 v = pwm_reg(a); if (v & 0x8000) m.owed[s->id] = 0; return v; }      /* it has filled all places at once: the interrupts still owed would find nothing to do */
 	case 0x30: case 0x32: return pwm_reg(a);
 	}
@@ -313,6 +320,12 @@ void mars_sh_write(Sh2 *s, u32 a, u32 v, int size) {
 /* ---- the time. Both SH-2 go in steps, first the master, and end where something happens. */
 #define STEP 2200                                /* half of it when one waits for the other */
 static inline int still(Sh2 *s) { if (s->waits == 3) return sh2_still(s); return s->waits == 1 && s->level <= (int)SH2_LEVEL(s) && *s->wait == s->wait_value || s->asleep && s->level <= (int)SH2_LEVEL(s); }
+/* Who waits for what is there now has to see it before something else takes its place: the other SH-2 may have put it there just now,
+ * or the 68000, whose time does not go on between two jumps of its translated programs */
+static void listen(int r) {
+	int k = fresh >> r & 1; if (k) fresh = 0;
+	for (int i = 0; i < 2; i++) if (sh2[i].waits ? !still(&sh2[i]) : k && !sh2[i].asleep) sh2_run(&sh2[i], 200);
+}
 static void run_until(u32 t) {
 	int d; settle();
 	while ((d = (int)(t - m.now)) > 0) {
@@ -328,7 +341,7 @@ static void run_until(u32 t) {
 			if (to != t && !(m.mask[i] & W_PWM) && (int)(to - s->done) < STEP / 2) continue;      /* short steps are only for who gets the interrupts of the sound */
 			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * mars_clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
 		}
-		m.now = to; pwm_until(to);
+		m.now = to; fresh = 0; pwm_until(to);
 	}
 }
 void mars_line(int line) {
@@ -355,6 +368,8 @@ void mars_reset(void) {
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
 		for (int i = 1; i < 64; i++) { u32 to = 0x880200 + (i - 1) * 6; page0[i * 2] = to >> 16; page0[i * 2 + 1] = to; }
+		/* games call the ROM of the adapter at C0 to write D0 to the switch of the cartridge at (A1), with the cartridge in its old place meanwhile */
+		static const u16 bank[] = { 0x08F9, 0x0000, 0x00A1, 0x5107, 0x1280, 0x08B9, 0x0000, 0x00A1, 0x5107, 0x4E75 }; memcpy(page0 + 0x60, bank, sizeof bank);
 	}
 	for (int i = 0; i < 2; i++) {
 		Sh2 *s = &sh2[i]; sh2_reset(s); ctl();

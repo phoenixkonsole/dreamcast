@@ -65,28 +65,80 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 
 | System | Titel | volles Tempo (ab 99 %) | Bilder je Sekunde |
 |---|---|---|---|
-| Mega Drive | 126 | 126 | 121 Titel mit 57 bis 60, die übrigen 33 bis 56 |
-| Mega CD | 8 | 8 | 59 bis 60, `transforms` 55 |
-| 32X | 9 | 9 | fünf Titel mit 57 bis 59, die übrigen 31 bis 38 |
-| CD 32X | 2 | 2 | 15 und 27 |
+| Mega Drive | 126 | 126 | 123 Titel mit 57 bis 60, die übrigen 42 bis 56 |
+| Mega CD | 8 | 8 | 59 bis 60, `transforms` 54 |
+| 32X | 9 | 9 | vier Titel mit 57 bis 59, die übrigen 30 bis 41 |
+| CD 32X | 2 | 2 | 19 und 29 |
 
-Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 25 % ihres Taktes.
+Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 17 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
 
 | Titel | Tempo | Bilder | Takt der SH-2 |
 |---|---|---|---|
-| `shinrinx`, `fighting_3d` | 100 % | 59 | 100 % |
-| `pail` | 100 % | 58 | 100 % |
-| `gema_32x`, `raintown` | 100 % | 57 | 100 % |
-| `powder_riot` | 100 % | 38 | 75 % |
-| `tideline` | 100 % | 38 | 59 % |
-| `noudar` | 100 % | 35 | 81 % |
-| `marsiano_32x` | 100 % | 31 | 96 % |
-| CD 32X: `marsiano_marscd` | 99,7 % | 27 | 28 % |
-| CD 32X: `gema_marscd` | 99,3 % | 15 | 25 % |
+| `fighting_3d` | 100 % | 59 | 100 % |
+| `pail`, `raintown` | 100 % | 58 | 100 % |
+| `gema_32x` | 100 % | 57 | 100 % |
+| `tideline` | 100 % | 41 | 59 % |
+| `powder_riot` | 100 % | 39 | 81 % |
+| `shinrinx` | 100 % | 37 | 52 % |
+| `noudar` | 100 % | 34 | 80 % |
+| `marsiano_32x` | 100 % | 30 | 78 % |
+| CD 32X: `marsiano_marscd` | 99,7 % | 29 | 20 % |
+| CD 32X: `gema_marscd` | 99,5 % | 19 | 17 % |
 
-Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
-55 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
+Der Takt ist der Durchschnitt im Spiel. Von diesen 145 Titeln bleibt keiner unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
+54 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
+
+### Module für das 32X aus dem Handel
+
+Dazu kommen 39 Module für das 32X: Spiele aus dem Handel, drei Prototypen, eine Demo und die Prüf- und Beispielprogramme von Sega. Sie liegen nicht bei.
+Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bis 50 Sekunden nach einem festen Ablauf von Tasten, keines bis zum Ende.
+28 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
+
+| Titel | Tempo | Bilder je Sekunde | Takt der SH-2 |
+|---|---|---|---|
+| After Burner Complete | 77 % | 18 | 32 % |
+| BC Racers | 100 % | 22 | 17 % |
+| Beispiel Gnu Sierra | 100 % | 54 | 96 % |
+| Beispiel Pharaoh | 100 % | 58 | 100 % |
+| Beispiel Runlength Mode | 100 % | 60 | 100 % |
+| Beispiel Texture Test | 100 % | 59 | 100 % |
+| Blackthorne | 100 % | 41 | 71 % |
+| Brutal Unleashed: Above the Claw | 100 % | 57 | 98 % |
+| Chaotix | 93 % | 10 | 17 % |
+| Cosmic Carnage (Cyber Brawl) | 100 % | 59 | 100 % |
+| Doom | 100 % | 46 | 80 % |
+| ECCO the Dolphin, CinePak-Demo | 100 % | 59 | 100 % |
+| Golf Magazine: 36 Great Holes | 94 % | 29 | 45 % |
+| Kolibri | 97 % | 18 | 17 % |
+| Mars Check Program Set 1 | 100 % | 58 | 97 % |
+| Mars Check Program Set 2 | 100 % | 57 | 100 % |
+| Metal Head | 100 % | 17 | 17 % |
+| NBA Jam Tournament Edition | 100 % | 50 | 94 % |
+| NFL Quarterback Club | 100 % | 51 | 89 % |
+| Parasquad (Zaxxon's Motherbase 2000) | 88 % | 36 | 52 % |
+| Pitfall: The Mayan Adventure | 100 % | 35 | 81 % |
+| Primal Rage | 88 % | 17 | 17 % |
+| RBI Baseball '95 | 100 % | 58 | 100 % |
+| Shadow Squadron (Stellar Assault) | 100 % | 58 | 100 % |
+| Soulstar X (Prototyp) | 97 % | 21 | 36 % |
+| Space Harrier | 92 % | 16 | 17 % |
+| Star Trek: Starfleet Academy | 100 % | 54 | 97 % |
+| Star Wars Arcade | 97 % | 27 | 31 % |
+| T-Mek | 100 % | 40 | 41 % |
+| Tempo | 100 % | 32 | 45 % |
+| The Amazing Spider-Man: Web of Fire | 100 % | 31 | 24 % |
+| Toughman Contest | 100 % | 34 | 45 % |
+| Virtua Fighter | 98 % | 41 | 61 % |
+| Virtua Hamster (Prototyp) | 100 % | 43 | 61 % |
+| Virtua Racing Deluxe | 100 % | 53 | 82 % |
+| World Series Baseball | 100 % | 40 | 60 % |
+| WWF Raw | 94 % | 20 | 26 % |
+| WWF WrestleMania: The Arcade Game | 100 % | 49 | 94 % |
+| X-Men (Prototyp) | 100 % | 13 | 17 % |
+
+Ein Takt von 17 % heißt: Das Spiel bleibt im Takt, aber sein 32X-Bild ruckelt deutlich. Den Cache der SH-2 bildet der Emulator absichtlich nicht nach,
+das „Mars Check Program“ bleibt deshalb bei Nummer 128 und 129 von 161 stehen. Nummer 1 bis 127 laufen ohne Fehler, ab 130 ist nichts geprüft.
 
 <details><summary>Die 126 Titel für das Mega Drive</summary>
 
@@ -95,13 +147,13 @@ Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Au
 </details>
 
 Auf einer **echten Konsole ist nichts davon getestet**. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein.
-Unter 100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft. Kommerzielle Spiele sind nicht getestet, nur Homebrew,
-Demos und eigene Testprogramme.
+Unter 100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft. Spiele aus dem Handel
+sind nur für das 32X getestet, für Mega Drive und Mega CD nur Homebrew, Demos und eigene Testprogramme.
 
 Das fehlt:
 
 - der SVP und andere Zusatzchips in Modulen (der übliche Mapper für mehr als 4 MB geht)
-- EEPROM in Modulen; SRAM geht
+- die großen EEPROMs in Modulen; SRAM und serielle EEPROMs von 24C02 bis 24C16 gehen
 - Maus, Lichtpistole, Team Player und das Modem
 - CD+G
 - Entwickler-Funktionen des echten BIOS, die nirgends beschrieben sind. Eine Disc, die in das echte BIOS hineinspringt, läuft nicht
