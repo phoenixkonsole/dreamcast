@@ -313,13 +313,14 @@ static u32 where(const u8 *p) { return (u32)(p - main_ram) < MAIN_SIZE ? p - mai
 static void mark(u32 k, u32 n) { if (k != ~0u) for (u32 i = k >> 5; i <= (k + n - 1) >> 5; i++) has_code[i >> 5] |= 1u << (i & 31); }
 static void changed(u32 k, u32 n);
 static void no_places(void) { memset(jit_tables, 0xFF, sizeof jit_tables); for (int i = 0; i < 2; i++) jit_tables[i][(1 << J_HASH) - 1].key = 0; }      /* lost programs do jump to -1 */
-static void unlink_all(void) { for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; no_places(); }
+static u32 link_free;                               /* places of joints that were taken apart */
+static void unlink_all(void) { link_free = 0; for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; no_places(); }
 static void flush(void) {
-	nnodes = 1; memset(pages, 0, sizeof pages); nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); no_places(); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
+	nnodes = 1; memset(pages, 0, sizeof pages); nblocks = 1; nlinks = 1; link_free = 0; memset(heads, 0, sizeof heads); no_places(); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
 }
 void icache_void(void) { if (!blocks) return; jit_stats.voids++; if (++epoch_ == 0) { flush(); return; } unlink_all(); cpu_end_slice(&arm9); }
 static void apart(Block *b) {                       /* nobody gets there any more without asking find() */
-	for (int l = b->link; l; l = link_next[l]) *link_site[l] = (u32)(uintptr_t)jit_unlinked; b->link = 0; Place *t = &jit_tables[b->nine][b->key >> 1 & ((1 << J_HASH) - 1)]; if (t->key == b->key) t->key = ~0u;
+	for (int l = b->link, n; l; l = n) { n = link_next[l]; *link_site[l] = (u32)(uintptr_t)jit_unlinked; link_next[l] = link_free; link_free = l; } b->link = 0; Place *t = &jit_tables[b->nine][b->key >> 1 & ((1 << J_HASH) - 1)]; if (t->key == b->key) t->key = ~0u;
 }
 /* something is or will be new there. Programs say so before they load code as well as after it: what was translated has to prove itself again when it is
    wanted, whatever is there now. A line that was told is no code until then */
@@ -448,7 +449,9 @@ const void *jit_find(Cpu *c, u32 key) {
 }
 const void *jit_link(Cpu *c, u32 *site) {
 	u32 key = site[1]; int f = jit_stats.flushes; if (c->left <= 0) { c->r[15] = key & ~1u; c->thumb = key & 1; return NULL; } Block *b = find(c, key); if (!b) { c->r[15] = key & ~1u; c->thumb = key & 1; return NULL; }
-	if (f == (int)jit_stats.flushes && nlinks < LINKS) { *site = (u32)(uintptr_t)b->code; link_site[nlinks] = site; link_next[nlinks] = b->link; b->link = nlinks++; } return b->code;
+	if (f != (int)jit_stats.flushes) return b->code;
+	int l = link_free; if (l) link_free = link_next[l]; else { if (nlinks >= LINKS) unlink_all(); l = nlinks++; }
+	*site = (u32)(uintptr_t)b->code; link_site[l] = site; link_next[l] = b->link; b->link = l; return b->code;
 }
 int jit_is_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)code_end; }
 

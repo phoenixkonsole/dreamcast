@@ -240,8 +240,9 @@ static void palettes(void) {
 	for (int b = 0; b < 4; b++) { const u16 *s = (const u16 *)palette + b * 256; u16 *d = p + b * 256; for (int i = 0; i < 256; i++) d[i] = swap_rb(s[i] | 0x8000); d[0] = 0; if (first || memcmp(d, old + b * 256, 512)) { memcpy(old + b * 256, d, 512); draw_palette(b * 256, 256, d); } }
 	first = 0;
 }
-static u32 picture_cap = (u32)-100;
+static u32 picture_cap = (u32)-1000;
 int gpu_captures(void) { return picture_no - picture_cap < 8; }
+int gpu_captured(void) { return picture_no - picture_cap < 600; }      /* it may go on with that after a pause, and then needs every 3D scene */
 void gpu_picture(void) {
 	u32 cap = IO9L(0x64); int late = draw_late(); picture_no++; if (cap >> 31) picture_cap = picture_no;
 	if (late && !(cap >> 31)) { vram_time++; return; }
