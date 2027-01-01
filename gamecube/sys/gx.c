@@ -560,7 +560,13 @@ static u32 work(const u8 *m, u32 a, u32 end, int top) {
 		case 0x60: if (left < 4) return a; bp_write(g32(m, a + 1)); a += 5; continue;
 		}
 		if (c & 0x80) {
-			if (left < 2) return a; int v = c & 7, n = g16(m, a + 1); layout(v); u32 k = lay[v].size > 0 ? (u32)n * lay[v].size : 0; if (left < 2 + k) return a;
+			if (left < 2) return a; int v = c & 7, n = g16(m, a + 1); layout(v); u32 k = lay[v].size > 0 ? (u32)n * lay[v].size : 0;
+			if (left < 2 + k) {
+				/* more than there is room for: a part of it now, and what is left becomes a command of its own */
+				static const u8 over_[8] = { 0, 0, 0, 2, 0, 0, 1, 0 }; int kind = c >> 3 & 7, size = lay[v].size, t = (int)(left - 2) / (size ? size : 1) / 12 * 12;
+				if (m != (const u8 *)fifo || 3 + k < FIFO_SIZE - 256 || t < 24 || end < FIFO_SIZE / 2 || kind == 4) return a;
+				draw(kind, v, t, m, a + 3); int go = t - over_[kind]; if (kind == 3) go = t - 2; a += go * size; n -= go; u8 *f = (u8 *)fifo; f[a ^ 3] = c; f[(a + 1) ^ 3] = n >> 8; f[(a + 2) ^ 3] = n; return a;
+			}
 			draw(c >> 3 & 7, v, n, m, a + 3); a += 3 + k; continue;
 		}
 		a++;                                        /* nothing we know */
@@ -574,7 +580,8 @@ void gx_run(void) {
 	if (a >= n) fifo_n = 0;
 	else if (a) {                                   /* the rest goes to the front; words stay words */
 		u32 k = a & 3, w = (n - (a & ~3u) + 3) >> 2; memmove(fifo, (u8 *)fifo + (a & ~3u), w * 4); for (u32 i = 0; i < k; i++) ((u8 *)fifo)[i ^ 3] = 0; fifo_n = n - (a & ~3u);      /* zeros are commands that do nothing */
-	} else if (n >= FIFO_SIZE) fifo_n = 0;
+	}
+	if (fifo_n >= FIFO_SIZE - 64) fifo_n = 0;       /* never understood */
 	inside = 0;
 }
 void gx_flushed(u32 a, u32 n) { if (a < RAM_SIZE) tex_flushed(a, n); }

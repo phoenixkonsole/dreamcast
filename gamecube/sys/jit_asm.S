@@ -343,7 +343,15 @@ S(jit_fifo2):
 	mov.l @r15+,r4
 	add r2,r1
 	mov.w r0,@r1
-2:	rts
+2:	mov.l d_fifo_n,r1       /* is it full? */
+	mov.l @r1,r2
+	mov.l d_most,r1
+	cmp/ge r1,r2
+	bt 3f
+	rts
+	nop
+3:	mov.l d_go,r1
+	jmp @r1
 	nop
 9:	mov r0,r1
 	mov.l d_port,r0
@@ -365,7 +373,7 @@ S(jit_fifo1):
 	mov.l d_fifo,r1
 	add r2,r1
 	mov.l @r15+,r4
-	rts
+	bra 2b
 	mov.b r0,@r1
 9:	mov r0,r1
 	mov.l d_port,r0
@@ -376,6 +384,8 @@ d_linked: .long S(cp_linked)
 d_fifo_n: .long S(fifo_n)
 d_fifo:	.long S(fifo)
 d_port:	.long 0xCC008000
+d_most:	.long 65536-64
+d_go:	.long fifo_go
 
 /* r0 = r0 / r1, by the FPU, which has all 32 bits in a double */
 S(jit_divs):

@@ -31,7 +31,7 @@ static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_tab
 #define LINKS 30000
 #define MOST 64                                     /* instructions in a block */
 #define PARTS 8
-typedef struct { u32 pc; u16 *code; u32 cs, vs, cp, vp; u16 body, size, link, next, n; u8 mode, parts, dead, slow; } Block;      /* cs, vs: these registers hold floats or not; cp, vp: have a second value or not. body: from there without the check */
+typedef struct { u32 pc; u16 *code; u32 cs, vs, cp, vp; u16 body, size, link, next, n; u8 mode, parts, dead, loops; u16 back[3]; } Block;      /* cs, vs: these registers hold floats or not; cp, vp: have a second value or not. body: from there without the check. back: where its loops look at the time */
 typedef struct { u32 w : 21, n : 11; } Part;
 typedef struct { u32 pc; u16 at; } __attribute__((packed)) Where;
 typedef struct { u32 *site; u32 ks, ts, kp, tp; u16 next; } Link;
@@ -209,7 +209,7 @@ static struct { u32 op, pc; Info i; u8 fused, crlive, calive; } ins[MOST + 4]; s
 static Block *bk; static u32 start_pc, end_pc; static int has_loop, idle, double_on; static u16 *loop_at; static State loop_s;
 static u64 written, fwritten, used_regs;
 static jmp_buf too_long;
-static Where wheres[MOST * 4]; static int nwheres;
+static Where wheres[400]; static int nwheres;
 static int z0, z1; static s32 k0, k1;               /* r0 is register z0 + k0; r1 is the host address of register z1 + k1; -1: nothing */
 static int t0(void) { z0 = -1; return 0; }
 static int t1(void) { z1 = -1; return 1; }
@@ -487,7 +487,16 @@ static int test_bit(int i) {                        /* T for bit i of the condit
 }
 
 /* ---- memory */
-static void here(void) { wheres[nwheres].pc = ins[now_at].pc; wheres[nwheres++].at = o - bk->code; }
+static void here(void) { if (nwheres >= 400) longjmp(too_long, 1); wheres[nwheres].pc = ins[now_at].pc; wheres[nwheres++].at = o - bk->code; }
+/* An address that is not a multiple of the size raises an exception, too. qemu does not know that: there the program looks itself */
+#ifdef __linux__
+#define TEST_R3 0x2300                              /* mov.b r0,@r3: nothing is there */
+#define AT(size) do { if ((size) > 1) { TSTI0((size) - 1); BT(0); E(TEST_R3); } here(); } while (0)
+#define AT1() do { t0(); MOV(1, 0); AT(4); } while (0)
+#else
+#define AT(size) here()
+#define AT1() here()
+#endif
 #define SLOT(pc) slow_at[((pc) >> 2 ^ (pc) >> 15) & 8191]
 enum { AT_SLOW = 1, AT_FIFO = 2 };
 static int slow_kind(u32 pc) { u32 b = pc >> 2 ^ pc >> 15; (void)b; return SLOT(pc); }
@@ -513,8 +522,8 @@ static int near_base(int a, int b, s32 d, int writes) {
 static void load(int d, int a, int b, s32 disp, int size, int is_signed) {
 	u32 v; int slow = slow_kind(ins[now_at].pc) & AT_SLOW; if (base_const(a, b, disp, &v) && !(PHYS(v) < RAM_SIZE && v >> 30 >= 2 && v >> 28 != 0xE)) slow = 1;
 	if (slow) { ea(a, b, disp); z0 = -1; constant(size, 1); call(jit_get); if (size == 2 && is_signed) EXTSW(0, 0); done(d, 0); return; }
-	if (size == 4 && near_base(a, b, disp, 0)) { int h = def(d, 2); here(); LDL(disp - k1, 1, h); done(d, h); return; }
-	ea(a, b, disp); if (size != 4) { z0 = -1; XORI0(size == 1 ? 3 : 2); } int h = def(d, 2); here(); E(MEM_KIND(0x000C, 0x000D, 0x000E) | h << 8 | 3 << 4);
+	if (size == 4 && near_base(a, b, disp, 0)) { int h = def(d, 2); AT1(); LDL(disp - k1, 1, h); done(d, h); return; }
+	ea(a, b, disp); if (size != 4) { z0 = -1; XORI0(size == 1 ? 3 : 2); } int h = def(d, 2); AT(size); E(MEM_KIND(0x000C, 0x000D, 0x000E) | h << 8 | 3 << 4);
 	if (size == 1) EXTUB(h, h); else if (size == 2 && !is_signed) EXTUW(h, h); done(d, h);
 }
 static void fifo_or_slow(int size) {                /* r1 to r0, which is probably the door of the graphics chip */
@@ -532,9 +541,9 @@ static void ea_keep1(int a, int b, s32 d) {         /* as ea(), but r1 has a val
 static void store(int s, int a, int b, s32 disp, int size) {
 	u32 v; int known, k = slow_store(a, b, disp, &v, &known);
 	if (k) { if (b >= 0 && !known) { copy_to(s, 1); ea_keep1(a, b, disp); z0 = -1; if (k & AT_FIFO) fifo_or_slow(size); else call(size == 1 ? jit_put1 : size == 2 ? jit_put2 : jit_put4); } else { copy_to(s, 1); store_r1(a, b, disp, size, k, v, known); } return; }
-	if (size == 4 && near_base(a, b, disp, 1)) { int h = use(s, 2); here(); STL(h, disp - k1, 1); return; }
+	if (size == 4 && near_base(a, b, disp, 1)) { int h = use(s, 2); AT1(); STL(h, disp - k1, 1); return; }
 	int h = host[s] >= 0 ? use(s, 1) : -1; if (h < 0) { if (b >= 0) { copy_to(s, 1); h = 1; ea_keep1(a, b, disp); } else { ea(a, b, disp); h = use(s, 2); } } else ea(a, b, disp);
-	if (size != 4) { z0 = -1; XORI0(size == 1 ? 3 : 2); } here(); E(MEM_KIND(0x0004, 0x0005, 0x0006) | 3 << 8 | h << 4);
+	if (size != 4) { z0 = -1; XORI0(size == 1 ? 3 : 2); } AT(size); E(MEM_KIND(0x0004, 0x0005, 0x0006) | 3 << 8 | h << 4);
 }
 static void update(int a, int b, s32 disp) {        /* the address becomes the base */
 	if (is_const(a) && (b < 0 || is_const(b))) { set_const(a, q.val[a] + (b < 0 ? (u32)disp : q.val[b])); return; }
@@ -545,25 +554,25 @@ static void update(int a, int b, s32 disp) {        /* the address becomes the b
 }
 static void store_multi(int s, int a, s32 disp) {
 	int h = use(a ? a : 0, 2); if (slow_kind(ins[now_at].pc) || !a) { step(ins[now_at].pc); return; } t1(); add_imm(h, 1, disp); ADD(3, 1);
-	for (int r = s, k = 0; r < 32; r++, k += 4) { if (k > 60) { ADDI(64, 1); k = 0; } int x = use(r, 2); here(); STL(x, k, 1); }
+	for (int r = s, k = 0; r < 32; r++, k += 4) { if (k > 60) { ADDI(64, 1); k = 0; } int x = use(r, 2); AT1(); STL(x, k, 1); }
 }
 static void load_multi(int d, int a, s32 disp) {
 	if (slow_kind(ins[now_at].pc) || !a) { step(ins[now_at].pc); return; } int h = use(a, 2); t1(); add_imm(h, 1, disp); ADD(3, 1);
-	for (int r = d, k = 0; r < 32; r++, k += 4) { if (k > 60) { ADDI(64, 1); k = 0; } int x = def(r, 2); here(); LDL(k, 1, x); done(r, x); } z1 = -1;
+	for (int r = d, k = 0; r < 32; r++, k += 4) { if (k > 60) { ADDI(64, 1); k = 0; } int x = def(r, 2); AT1(); LDL(k, 1, x); done(r, x); } z1 = -1;
 }
 /* floats and doubles */
 static void f_load(int d, int a, int b, s32 disp) {
 	u32 v; int slow = slow_kind(ins[now_at].pc); if (base_const(a, b, disp, &v) && !(PHYS(v) < RAM_SIZE && v >> 30 >= 2)) slow = 1; mode(0);
-	ea(a, b, disp); int h = fdef(d, 2); if (slow) { z0 = -1; constant(4, 1); call(jit_get); LDSFPUL(0); FSTS(h); } else { here(); E(0xF006 | h << 8 | 3 << 4); } s_done(d, h);
+	ea(a, b, disp); int h = fdef(d, 2); if (slow) { z0 = -1; constant(4, 1); call(jit_get); LDSFPUL(0); FSTS(h); } else { AT(4); E(0xF006 | h << 8 | 3 << 4); } s_done(d, h);
 }
 static void f_store(int s, int a, int b, s32 disp) {
 	u32 v; int known, k = slow_store(a, b, disp, &v, &known), h = f0_of(s, 2); mode(0);
 	if (k) { t1(); FLDS(h); STSFPUL(1); if (b >= 0 && !known) { ea_keep1(a, b, disp); z0 = -1; if (k & AT_FIFO) fifo_or_slow(4); else call(jit_put4); } else store_r1(a, b, disp, 4, k, v, known); return; }
-	ea(a, b, disp); here(); E(0xF007 | 3 << 8 | h << 4);
+	ea(a, b, disp); AT(4); E(0xF007 | 3 << 8 | h << 4);
 }
 static int later(int r) { for (int i = now_at + 1; i < nins; i++) { if ((ins[i].i.fr | ins[i].i.fw) >> r & 1) return 1; } return 0; }
 static void dd_load(int d, int a, int b, s32 disp) {
-	ea(a, b, disp); if (slow_kind(ins[now_at].pc)) { step(ins[now_at].pc); kind_s(d, 0); return; } t1(); z0 = -1; here(); E(0x000E | 1 << 8 | 3 << 4); ADDI(4, 0); here(); E(0x000E | 2 << 8 | 3 << 4);      /* r1: high, r2: low */
+	ea(a, b, disp); if (slow_kind(ins[now_at].pc)) { step(ins[now_at].pc); kind_s(d, 0); return; } t1(); z0 = -1; AT(4); E(0x000E | 1 << 8 | 3 << 4); ADDI(4, 0); AT(4); E(0x000E | 2 << 8 | 3 << 4);      /* r1: high, r2: low */
 	if (d >= 14 && !later(d) && !has_loop) {        /* most likely a function puts back what it has saved: it may have been a float */
 		int off = 64 + d * 8; kind_s(d, 0); q.ws &= ~BIT(d); q.ks &= ~BIT(d); q.fin &= ~BIT6(d); q.fdirty &= ~BIT6(d);
 		MOVI(off >> 2, 0); E(0x4008); E(0x0026 | 13 << 8); ADDI(4, 0); E(0x0016 | 13 << 8);       /* as it is */
@@ -574,7 +583,7 @@ static void dd_load(int d, int a, int b, s32 disp) {
 }
 static void dd_store(int s, int a, int b, s32 disp) {
 	if (slow_kind(ins[now_at].pc)) { is_s(s); step(ins[now_at].pc); return; }
-	if (is_s(s)) { d_load(s, 0); mode(0); ea(a, b, disp); z0 = -1; here(); E(0xF007 | 3 << 8); ADDI(4, 0); here(); E(0xF017 | 3 << 8); return; }
+	if (is_s(s)) { d_load(s, 0); mode(0); ea(a, b, disp); z0 = -1; AT(4); E(0xF007 | 3 << 8); ADDI(4, 0); AT(4); E(0xF017 | 3 << 8); return; }
 	ea(a, b, disp); z0 = -1; int off = 64 + s * 8; MOV(0, 2); ADD(3, 2); fp_at(s); (void)off; t1(); E(0x000E | 1 << 8 | 13 << 4); ADDI(4, 0); E(0x000E | 0 << 8 | 13 << 4); here(); STL(0, 0, 2); here(); STL(1, 4, 2);
 }
 /* pairs: the kind of number in memory is in a register that nearly never changes; the block is made for what it has now */
@@ -585,10 +594,10 @@ static void pairs(int is_load, int d, int a, int b, s32 disp, int one, int g) {
 	if (is_load) {
 		if (k) { step(ins[now_at].pc); kind_s(d, 1); kind_p(d, 1); return; }
 		int n = one ? 1 : 2, h[2] = { fdef(d, 2), fdef(d + 32, 3) }; kind_s(d, 1); kind_p(d, 1);
-		if (type < 4) { ea(a, b, disp); z0 = -1; here(); E(0xF006 | h[0] << 8 | 3 << 4); if (!one) { ADDI(4, 0); here(); E(0xF006 | h[1] << 8 | 3 << 4); } }
+		if (type < 4) { ea(a, b, disp); z0 = -1; AT(4); E(0xF006 | h[0] << 8 | 3 << 4); if (!one) { ADDI(4, 0); AT(4); E(0xF006 | h[1] << 8 | 3 << 4); } }
 		else {
 			ea(a, b, disp); z0 = -1; t1(); MOV(0, 1); if (sh) { float f = scale_of(sh); u32 w; memcpy(&w, &f, 4); constant(w, 2); LDSFPUL(2); FSTS(1); }
-			for (int i = 0; i < n; i++) { if (i) { MOV(1, 0); ADDI(size, 0); } XORI0(size == 1 ? 3 : 2); here(); E((size == 1 ? 0x000C : 0x000D) | 2 << 8 | 3 << 4); if (type == 4) EXTUB(2, 2); if (type == 5) EXTUW(2, 2); LDSFPUL(2); FLOAT(h[i]); if (sh) FOP(2, 1, h[i]); }
+			for (int i = 0; i < n; i++) { if (i) { MOV(1, 0); ADDI(size, 0); } XORI0(size == 1 ? 3 : 2); AT(size); E((size == 1 ? 0x000C : 0x000D) | 2 << 8 | 3 << 4); if (type == 4) EXTUB(2, 2); if (type == 5) EXTUW(2, 2); LDSFPUL(2); FLOAT(h[i]); if (sh) FOP(2, 1, h[i]); }
 		}
 		if (one) FLDI1(h[1]); fdone(d, h[0]); fdone(d + 32, h[1]); return;
 	}
@@ -597,12 +606,12 @@ static void pairs(int is_load, int d, int a, int b, s32 disp, int one, int g) {
 	make_s(d); int h0 = f0_of(d, 2), h1 = one ? -1 : f1_of(d, 3); mode(0);
 	if (k) { for (int i = 0; i < 2 - one; i++) { t1(); FLDS(i ? h1 : h0); STSFPUL(1); if (known) store_r1(a, b, disp, 4, k, v, 1); else { ea_keep1(a, b, disp); z0 = -1; if (i) ADDI(0, 0); fifo_or_slow(4); } } return; }
 	ea(a, b, disp); z0 = -1;
-	if (type < 4) { here(); E(0xF007 | 3 << 8 | h0 << 4); if (!one) { ADDI(4, 0); here(); E(0xF007 | 3 << 8 | h1 << 4); } return; }
+	if (type < 4) { AT(4); E(0xF007 | 3 << 8 | h0 << 4); if (!one) { ADDI(4, 0); AT(4); E(0xF007 | 3 << 8 | h1 << 4); } return; }
 	t1(); MOV(0, 1); if (sh) { float f = 1 / scale_of(sh); u32 w; memcpy(&w, &f, 4); constant(w, 2); LDSFPUL(2); FSTS(1); }
 	static const s32 low[] = { 0, 0, -128, -32768 }, high[] = { 255, 65535, 127, 32767 };
 	for (int i = 0; i < 2 - one; i++) {
 		FMOV(i ? h1 : h0, 0); if (sh) FOP(2, 1, 0); FTRC(0); STSFPUL(0); constant(low[type - 4], 2); CMPGE(2, 0); BT(0); MOV(2, 0); constant(high[type - 4], 2); CMPGT(2, 0); BF(0); MOV(2, 0);
-		MOV(0, 2); MOV(1, 0); if (i) ADDI(size, 0); XORI0(size == 1 ? 3 : 2); here(); E((size == 1 ? 0x0004 : 0x0005) | 3 << 8 | 2 << 4);
+		MOV(0, 2); MOV(1, 0); if (i) ADDI(size, 0); XORI0(size == 1 ? 3 : 2); AT(size); E((size == 1 ? 0x0004 : 0x0005) | 3 << 8 | 2 << 4);
 	}
 }
 
@@ -877,12 +886,12 @@ static void back_edge(void) {                       /* to the beginning of the l
 	State keep = q; int d = double_on; mode(0);
 	Sets l = live_from(start_pc, 24); q.fdirty &= l.f; q.dirty &= l.r | used_regs; int ok = 1;
 	u32 n = q.ws, t = ~(q.ts ^ cpu.single) & n; if (n & ~t & bk->cs) ok = 0; u32 pn = q.wp, pt = ~(q.tp ^ cpu.pair) & pn; if (pn & ~pt & bk->cp) ok = 0;
-	if (ok && !idle) {
+	if (ok && !idle && bk->loops < 3) {
 		bk->cs |= t; bk->vs = (bk->vs & ~t) | (q.ts & t); bk->cp |= pt; bk->vp = (bk->vp & ~pt) | (q.tp & pt); bits_out(n & ~t, q.ts, G_SINGLE); bits_out(pn & ~pt, q.tp, G_PAIR); q.ws = q.wp = 0;
 		write_back(~loop_s.in); fp_store(~loop_s.fin); q.konst &= loop_s.in;
 		for (int r = 0; r < 34; r++) if (loop_s.in >> r & 1) use(r, 1); for (int v = 0; v < 64; v++) if (loop_s.fin >> v & 1) fuse(v, 1);
 		q.dirty |= loop_s.dirty; q.fdirty |= loop_s.fdirty;
-		cycles_off(q.cycles); q.cycles = 0; CMPPL(12); int k = (int)(loop_at - o) - 2; if (k >= -128) E(0x8900 | (k & 255)); else { BF(1); k--; if (k < -2048) longjmp(too_long, 1); E(0xA000 | (k & 0xFFF)); NOP(); }
+		cycles_off(q.cycles); q.cycles = 0; if (bk->loops < 3) bk->back[bk->loops++] = o - bk->code; CMPPL(12); int k = (int)(loop_at - o) - 2; if (k >= -128) E(0x8900 | (k & 255)); else { BF(1); k--; if (k < -2048) longjmp(too_long, 1); E(0xA000 | (k & 0xFFF)); NOP(); }
 	} else if (idle) { MOVI(0, 12); q.cycles = 0; }
 	flush(); jump_code(start_pc, q.cycles); q = keep; double_on = d; z0 = z1 = -1;
 }
@@ -898,6 +907,10 @@ static void new_state(u32 v) {                      /* mtmsr. Mostly it only all
 	int d = D(ins[now_at].op), h; (void)v; mode(0); copy_to(d, 1); t0(); GLD(G_MSR); MOV(0, 2); XOR(1, 2); MOV(1, 0); GST(G_MSR); constant(0x42030, 0); z0 = -1; TST(0, 2); (void)h;
 	out_if(0, ins[now_at].pc + 4, X_MSR, 0); MOV(1, 0); SWAPB(0, 0); TSTI0(0x80); BT(2); GLD(G_WAIT); TST(0, 0); out_if(0, ins[now_at].pc + 4, X_MSR, 0);
 }
+#ifdef __linux__
+#include <stdio.h>
+static u32 only_show;
+#endif
 static int room_for(int i) { const Info *x = &ins[i].i; int c = ins[i].op >> 26; return x->kind == K_STEP ? 110 : c == 46 || c == 47 ? 14 + 3 * (32 - D(ins[i].op)) : c == 56 || c == 60 || c == 57 || c == 61 || c == 4 ? 90 : x->kind == K_COND && target_of(ins[i].op, ins[i].pc) == start_pc ? 120 : x->is & F_FPU ? 60 : 44; }
 static int translate_(u32 pc, int most, int loops) {
 	int fpu = cpu.msr >> 13 & 1, end = scan(pc, most, fpu); long_way = !loops; if (!nins) return 0;
@@ -941,13 +954,23 @@ static int translate_(u32 pc, int most, int loops) {
 	/* what is known about it lies behind it */
 	bk->size = o - bk->code; bk->parts = 0; Part *p = part_of(bk); for (int k = 0; k < nins; k++) { u32 w = PHYS(ins[k].pc) >> 2; if (k && ins[k].pc == ins[k - 1].pc + 4) p[bk->parts - 1].n++; else p[bk->parts++] = (Part){ w, 1 }; line_has[w >> 6] = 1; }
 	bk->n = nwheres; Where *w = where_of(bk); memcpy(w, wheres, nwheres * sizeof *w); o = (u16 *)(((uintptr_t)(w + nwheres) + 3) & ~(uintptr_t)3);
-	jit_flush_icache(bk->code, (u32)((u8 *)o - (u8 *)bk->code)); bk->next = heads[HEAD(pc)]; heads[HEAD(pc)] = i; nblocks++; jit_stats.blocks++; return i;
+	jit_flush_icache(bk->code, (u32)((u8 *)o - (u8 *)bk->code)); bk->next = heads[HEAD(pc)]; heads[HEAD(pc)] = i; nblocks++; jit_stats.blocks++;
+#ifdef __linux__
+	if (only_show == pc) { fprintf(stderr, "block %08x at %p,", pc, bk->code); for (int k = 0; k < bk->size; k++) fprintf(stderr, " %04x", bk->code[k]); fprintf(stderr, "\n"); }
+#endif
+	return i;
 }
 static void empty(void) { for (int t = 0; t < 2; t++) for (int i = 0; i < 1 << J_HASH; i++) tables[t][i].pc = 1; }
 static u32 *learned[4096]; static int nlearned;
 static void flush_all(void) { o = code_base; nblocks = 1; nlinks = 1; nlearned = 0; memset(heads, 0, sizeof heads); memset(line_has, 0, sizeof line_has); empty(); all_void = 0; jit_stats.flushes++; cpu_gqr_used = 0; }
+#ifdef __linux__                                    /* to find the block that is wrong: JMOST: its size, JLO and JHI: only these are translated, JSHOW: print it */
+static u32 look_for(const char *n, u32 d) { const char *v = getenv(n); return v ? strtoul(v, NULL, 16) : d; }
+static u32 only_lo, only_hi, only_most;
+#else
+#define only_most MOST
+#endif
 static int translate(u32 pc) {
-	static int most, loops; static u16 *from; static int links_; if (all_void) flush_all(); most = MOST; loops = 1;
+	static int most, loops; static u16 *from; static int links_; if (all_void) flush_all(); most = only_most; loops = 1;
 	for (;;) {
 		from = o; links_ = nlinks; int e = setjmp(too_long); if (!e) return translate_(pc, most, loops);
 		o = from; nlinks = links_; if (e == 2) { flush_all(); } else if (e == 3) { loops = 0; } else { most = most * 2 / 3; if (most < 2) most = 1; }
@@ -955,7 +978,8 @@ static int translate(u32 pc) {
 }
 static void unlink_to(Block *b) { for (int l = b->link; l; l = links[l].next) { u32 *s = links[l].site; s[0] = (u32)(uintptr_t)(s + 2); site_far(s); } b->link = 0; }
 static void kill(int i) {
-	Block *b = &blocks[i]; if (b->dead) return; b->dead = 1; unlink_to(b); u16 *h = &heads[HEAD(b->pc)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
+	Block *b = &blocks[i]; if (b->dead) return; b->dead = 1; unlink_to(b); for (int k = 0; k < b->loops; k++) { b->code[b->back[k]] = 8; jit_flush_icache(b->code + b->back[k], 2); }      /* clrt: a loop that runs leaves it */
+	 u16 *h = &heads[HEAD(b->pc)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 	for (int t = 0; t < 2; t++) { Place *p = &tables[t][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (p->pc == b->pc) p->pc = 1; } for (int k = 0; k < nlearned; k++) learned[k][1] = 1; nlearned = 0;
 }
 void cpu_forget(u32 a, u32 n) {
@@ -985,6 +1009,9 @@ static Block *block_at(u32 pc) {
 void jit_state(void);
 const void *jit_find(void) {
 	u32 pc = cpu.pc & ~3u; if (!(cpu.msr & MSR_DR) || !is_code(pc)) return NULL;
+#ifdef __linux__
+	if (!only_hi) { only_lo = look_for("JLO", 0x80000000); only_hi = look_for("JHI", 0xFFFFFFFF); only_most = look_for("JMOST", MOST); only_show = look_for("JSHOW", 1); } if (pc < only_lo || pc >= only_hi) return NULL;
+#endif
 	Block *b = block_at(pc); if (!b) return NULL; Place *p = &jit_table[pc >> 2 & ((1 << J_HASH) - 1)]; p->code = b->code; p->pc = pc; return b->code + b->body;
 }
 const void *jit_fit(void) { return jit_find(); }
@@ -1005,7 +1032,11 @@ void jit_line_c(u32 a, int what) { u32 op = what == 0 ? 54 : what == 1 ? 1014 : 
 typedef struct { float fr[16]; u32 fpscr, fpul, macl, mach, pr, t, r12, r11, r10, r9, r8, r7, r6, r5, r4, r3, r1, r0, go, r2; } Frame;
 u32 jit_fault_pc;
 void jit_fault(Frame *f) {
-	u32 at = jit_fault_pc; u16 i = *(u16 *)(uintptr_t)at; int n = i >> 8 & 15, m = i >> 4 & 15, size = 0, st = 0, fl = 0; u32 a = 0, v = 0; jit_stats.faults++;
+	u32 at = jit_fault_pc; u16 i = *(u16 *)(uintptr_t)at;
+#ifdef __linux__
+	if (i == TEST_R3) { at += 2; i = *(u16 *)(uintptr_t)at; }
+#endif
+	 int n = i >> 8 & 15, m = i >> 4 & 15, size = 0, st = 0, fl = 0; u32 a = 0, v = 0; jit_stats.faults++;
 	u32 *r[16] = { &f->r0, &f->r1, &f->r2, &f->r3, &f->r4, &f->r5, &f->r6, &f->r7, &f->r8, &f->r9, &f->r10, &f->r11, &f->r12 };
 	switch (i >> 12) {
 	case 0: a = f->r0 + *r[i & 8 ? m : n]; st = !(i & 8); size = 1 << (i & 3); break;
