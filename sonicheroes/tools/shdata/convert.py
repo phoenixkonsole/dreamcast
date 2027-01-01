@@ -3,6 +3,7 @@
 Snn.SHM the level, name.SHM models: see bank.py; name.SHN how they move: see motion.py. MUSICn.SHA, name.SHA: see sound.py.
 Snn.SHO what stands in the level, SnnO.SHM and SnnO.SHN only the models and motions for it: see objects.py.
 TEAM.SHM, TEAM.SHN, TEAM.SHP what it takes to play, and TEAM1 to TEAM3 for the other teams: see play.py. GAME.TXT what comes after what, and the marks: see story.py. name.SHF films: see film.py.
+Snn.SHT what the team says on its way: see hints.py.
 Snn.SHB which parts of the level are seen: SHB1, u32 count; each: i32 part, i32 low x y z, i32 high x y z of where the eye is.
 Snn.SHW cameras, loops and rails: see ways.py. TEAM.SHS the sounds of playing: see sound.py.
 TITLE.SHD, PLAY.SHD, Snn.SHD title, menus and the name of a level: see screens.py.
@@ -14,7 +15,7 @@ import tempfile
 
 import numpy as np
 
-from . import archive, bank, collision, event, film, motion, objects, play, rules, rw, screens, sound, story, ways
+from . import archive, bank, collision, event, film, hints, motion, objects, play, rules, rw, screens, sound, story, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -387,6 +388,11 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
                 yield out(k.upper() + (f"_{t}" if t else "") + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
                 yield out(disc_name(f"{k}o{t or ''}", ".SHM", used), own, note(missing))
                 yield out(f"{k.upper()}O{t or ''}.SHN", moves)
+                n = f"font/hint{objects.number_of(k):03}{language}.bin"
+                if n in names:
+                    told = hints.write(hints.texts(files.read(n)), hints.letters(files), hints.spots([x for i, m in objects.files(names, k, t) for x in objects.read(files.read(m), i)]), t)
+                    if told:
+                        yield out(k.upper() + (f"_{t}" if t else "") + ".SHT", told)
         name = screens.stage(files, archive.one, k, language, run)
         if name:
             yield out(k.upper() + ".SHD", name)

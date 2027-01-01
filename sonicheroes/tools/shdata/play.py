@@ -25,7 +25,7 @@ FALLBACK = [[60, 2, 30, 30, top, .5, 1.5, 3, .2, .5, 1.5, 2.5, 3.5, 5, .1, quick
 RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
            (4, 26, 31), (10, 22, 31))
 STEPS = 90
-MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b atc_2 atc_3 atc_air".split()
+MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b atc_2 atc_3 atc_air fly_idle fly_slow".split()
 # the names differ a little from figure to figure: the first one that is there is taken; fast, flying, strong
 OTHER = ({"dam_a": "dam_mid_a dam_m_a", "atc": "atc_ham atc_shuri pow_rot pow_rot_half", "fly": "fly_idle", "atc_dash": "atc_dash jump_trngl pow_jump jump_a", "mid_run": "mid_run slow_run",
           "top_run": "top_run mid_run slow_run"},
@@ -53,7 +53,8 @@ ARMS = {"am": "amy_hammer", "cr": "cheese ch_atc_chao_a ch_atc_chao_b", "bi": "f
 TAILS, S = "ta_sippo", objects.Spray
 SHOW = {objects.COMMON: "ef_barrier ef_bomb ef_chrball ef_chrball2 ef_chrball3 ef_dush ef_fdunk_fire ef_fdunk_hita ef_fdunk_hitb ef_tornado ef_tornade ef_tornadeb ef_tornado_ring ef_tshoot_main "
         "ef_tshoot_sub ef_tshoot_hita ef_tshoot_hitb obj_ring obj_boxc_x obj_boxc_y obj_boxc_z".split(),
-        "en_common.one": ["en_ef_canshot", "en_ef_canfire", "en_powcore"]}
+        "en_common.one": ["en_ef_canshot", "en_ef_canfire", "en_powcore"],
+        "en_icon.one": ["a_enestatus", "a_enesurprise", "a_enequestion", "a_enezzz", "a_enestun"]}
 
 
 def there(names):
