@@ -11,15 +11,15 @@ extern char jit_link_asm[], jit_jump[], jit_leave[], jit_step[], jit_cond[], jit
 
 /* ---- where code lies */
 #define BLOCKS 12288
-static u16 *space, *space_end, *p; static u32 *block_at; static u16 **block_code; static int blocks; static u32 generation; static int want_flush, backwards;     /* backwards: the program uses STD */
+static u16 *space, *space_end, *p; static u32 *block_at; static u16 **block_code; static int blocks; static s8 *block_top; static u8 churn[1024]; static u32 generation; static int want_flush, backwards;     /* backwards: the program uses STD */
 static u32 (*all)[2];                               /* every block: at, number + 1; open addressing */
 #define ALL 32768
-int jit_all_odd; static u8 odd[4096];                                /* addresses that were no multiple of 4 happened in these blocks */
+int jit_keep_empty; int jit_all_odd; static u8 odd[4096];                                /* addresses that were no multiple of 4 happened in these blocks */
 #define ODDBIT(a) ((a) * 2654435761u >> 17)
 int jit_is_code(u32 pc) { return (pc >= (u32)space && pc < (u32)p) || (pc >= (u32)jit_load && pc < (u32)jit_end); }
 static void flush(void) { p = space; blocks = 0; memset(jit_table, 0xFF, sizeof jit_table); memset(all, 0, ALL * 8); generation++; jit_stats.flushes++; }
 int jit_start(u32 n) {
-	if (!space) { space = jit_code_space(n); block_at = malloc(BLOCKS * 4); block_code = malloc(BLOCKS * 4); all = malloc(ALL * 8); if (!space || !block_at || !block_code || !all) return 0; space_end = space + n / 2; }
+	if (!space) { space = jit_code_space(n); block_at = malloc(BLOCKS * 4); block_code = malloc(BLOCKS * 4); block_top = malloc(BLOCKS); all = malloc(ALL * 8); if (!space || !block_at || !block_code || !all) return 0; space_end = space + n / 2; }
 	flush(); return 1;
 }
 void jit_forget(u32 from, u32 n) { for (int i = 0; i < blocks; i++) if (block_at[i] + 64 - from < n + 64) { want_flush = 1; return; } }
@@ -114,7 +114,7 @@ static int producer(const Ins *i, u32 *reads, u32 *makes) {
 	if (o == 0xF6 || o == 0xF7) { switch (i->reg) { case 0: case 1: *makes = ALLF; return P_LOGIC; case 2: return P_NO; case 3: *makes = ALLF; return P_NEG; case 4: case 5: *makes = ALLF; return P_SLOW; default: return P_NO; } }
 	switch (o) { case 0x69: case 0x6B: *makes = ALLF; return P_SLOW; case 0x9C: *reads = ALLF; return P_NO; case 0x9D: case 0xCF: *makes = ALLF; return P_SLOW; case 0x9E: *makes = ALLF & ~OF; return P_SLOW; case 0x9F: *reads = ALLF; return P_NO;
 	case 0xA6: case 0xA7: case 0xAE: case 0xAF: if (!i->rep) *makes = ALLF; return P_SLOW; case 0xF8: case 0xF9: *makes = CF; return P_SLOW; case 0xF5: *makes = CF; *reads = CF; return P_SLOW; case 0xE0: case 0xE1: *reads = ZF; return P_NO; case 0xD4: case 0xD5: case 0x27: case 0x2F: *makes = ALLF; *reads = ALLF; return P_SLOW;
-	case 0xDB: case 0xDF: if (i->mod == 3 && (i->reg == 5 || i->reg == 6)) { *makes = ALLF; return P_SLOW; } return P_NO; case 0xDA: if (i->mod == 3) *reads = ALLF; return P_NO; }
+	case 0xDB: case 0xDF: if (i->mod == 3 && (i->reg == 5 || i->reg == 6)) { *makes = ALLF; return P_SLOW; } if (o == 0xDB && i->mod == 3 && i->reg < 4) *reads = ALLF; return P_NO; case 0xDA: if (i->mod == 3) *reads = ALLF; return P_NO; }
 	return P_NO;
 }
 static int size_of(const Ins *i) { int o = i->op; if (!i->map) { if (o < 0x40 || (o >= 0x80 && o < 0x8C) || o == 0xC0 || o == 0xC1 || (o >= 0xD0 && o < 0xD4) || o == 0xC6 || o == 0xC7 || o == 0xF6 || o == 0xF7 || o == 0xFE || o == 0xFF || (o >= 0xA0 && o < 0xB0)) if (!(o & 1)) return 1; if (o >= 0xB0 && o < 0xB8) return 1; } return i->o16 ? 2 : 4; }
@@ -158,7 +158,9 @@ void *jit_link(u32 *l) {
 void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++; x86_do(&o->i); }
 void jit_hle(u32 at) { hle(at); }
 static Op *kept; static int kept_n, kept_room;      /* instructions for the interpreter; they live as long as the code */
+static void fp_rest(void);
 static void interpret(int k) {
+	fp_rest();
 	if (kept_n == kept_room) { want_flush = 1; kept_n = 0; } Op *o = &kept[kept_n++]; *o = op_[k];
 	lit((u32)o, 0); call(jit_step); forget_near(); for (int g = 0; g < 8; g++) if (g != ESP) plain &= ~(1 << g);
 }
@@ -170,10 +172,10 @@ static void t_compare(int c, int a, int b) {        /* of a - b */
 }
 static void t_logic(int c, int r) { switch (c) { case 1: O(0x0008); t_inverted = 0; break; case 2: case 3: NM(0x2008, r, r); t_inverted = 0; break; case 7: O(0x4015 | r << 8); t_inverted = 1; break; default: O(0x4011 | r << 8); t_inverted = 1; } }
 static void t_straight(void) { if (t_inverted) { O(0x0229); NM(0x2008, 2, 2); t_inverted = 0; } }
-static int holds(int k, int c) { if (use_t[k]) return t_inverted ^ (c & 1); imm(c, 0); call(jit_cond); return 0; }       /* 0: the condition holds when T is set */
+static int holds(int k, int c) { if (use_t[k]) return t_inverted ^ (c & 1); fp_rest(); imm(c, 0); call(jit_cond); return 0; }       /* 0: the condition holds when T is set */
 /* the address once more, after a careful access has used it up */
 #define AGAIN() do { if (careful && n > 1 && a.r != G[ESP]) a = address(i); } while (0)
-static void carry(int k) { if (use_t[k]) t_straight(); else { imm(2, 0); call(jit_cond); } }
+static void carry(int k) { if (use_t[k]) t_straight(); else { fp_rest(); imm(2, 0); call(jit_cond); } }
 
 /* ---- calculations */
 static int alu(int k) {                             /* all with two numbers: op dst, src */
@@ -260,6 +262,7 @@ static int shifts(int k) {
 }
 static void push(int r) { NM(0x2006, 12, r); }
 
+#include "jit_fpu.h"
 /* one instruction; 0: the interpreter has to do it */
 static int one(int k) {
 	const Ins *i = &op_[k].i; int o = i->op, n = size_of(i), g = i->reg; Ad a; u32 next = i->next, to = next + i->imm;
@@ -351,25 +354,31 @@ static void plan(void) {                            /* from the end: who needs w
 	}
 }
 static void *compile(u32 at) {
+	int first_top = -1;
 	if (space_end - p < 4096 || blocks == BLOCKS || want_flush) { flush(); want_flush = 0; kept_n = 0; }
 	if (!kept) kept = malloc((kept_room = 6000) * sizeof(Op));
 	while ((u32)p & 3) O(0x0009); u16 *start = p; lit_n = 0; forget_near(); plain = 1 << ESP; careful = jit_all_odd || (odd[ODDBIT(at) >> 3] >> (ODDBIT(at) & 7) & 1); near_last = 0;
 	if (IS_HLE(at)) { lit(at, 0); lit((u32)jit_hle_asm, 1); O(0x412B); O(0x0009); pool(); goto done; }
 	ops = 0; u32 e = at; while (ops < MOST) { Op *o = &op_[ops++]; o->at = e; if ((e & MASK) >= RAM_SIZE) { ops--; break; } x86_decode(e, &o->i); e = o->i.next; if (ends(&o->i)) break; }
 	if (!ops) { Op *o = &op_[ops++]; memset(o, 0, sizeof *o); o->at = at; o->i.op = 0xCC; o->i.next = at + 1; }
-	plan(); int k = 0, closed = 0;
+	plan(); int k = 0, closed = 0; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15;
 	for (; k < ops; k++) {
+		const Ins *in = &op_[k].i; int x87 = !in->map && in->op >= 0xD8 && in->op < 0xE0; if (ends(in)) fp_rest();
+		if (x87) {
+			if (first_top < 0) first_top = cpu.top;
+			if (fp.no || slow[k] || !fp_native(k)) { int d = fp_delta(in), t = fp.on ? fp.t : fp.guess; interpret(k); if (!in->map && in->op == 0xDF && in->mod != 3 && in->reg == 5) fp.whole = 1; if (d == 99) { fp.no = 1; fp.on = 0; } else fp.guess = fp.t = fp.tmem = (t + d) & 7; } goto long_;
+		}
 		u16 *was = p; int l = lit_n; s8 n0 = near_[0], n1 = near_[1]; u8 pl = plain; int ok = slow[k] ? 0 : one(k); if (ok < 0) die("jit: %02x at %08x", op_[k].i.op, op_[k].at);
 		if (!ok) { if (use_t[k] || fuse[k] >= 0) die("jit: lost flags, %02x at %08x", op_[k].i.op, op_[k].at); p = was; lit_n = l; near_[0] = n0; near_[1] = n1; plain = pl; interpret(k); if (ends(&op_[k].i)) { O(0x50E8); jump_r0(); } }
 		if (ends(&op_[k].i)) { closed = 1; break; }
-		if (p - start > 220 && k + 1 < ops) { int t = 0; for (int q = k + 1; q < ops; q++) if (use_t[q]) { u32 r, m; t = 1; break; (void)r; (void)m; } u32 w = need[k + 1]; if (!t && !w) { k++; break; } if (p - start > 300) { /* flags would be lost: end in front of whoever makes them */ ops = k + 1; p = start; lit_n = 0; forget_near(); plain = 1 << ESP; plan(); k = -1; } }
+	long_:	if (p - start > 220 && k + 1 < ops) { int t = 0; for (int q = k + 1; q < ops; q++) if (use_t[q]) { u32 r, m; t = 1; break; (void)r; (void)m; } u32 w = need[k + 1]; if (!t && !w) { k++; break; } if (p - start > 300) { /* flags would be lost: end in front of whoever makes them */ ops = k + 1; p = start; lit_n = 0; forget_near(); plain = 1 << ESP; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15; plan(); k = -1; } }
 	}
-	if (!closed) exit_to(k < ops ? op_[k].at : op_[ops - 1].i.next);
+	if (!closed) { fp_rest(); } if (!closed) exit_to(k < ops ? op_[k].at : op_[ops - 1].i.next);
 	pool(); { u16 *q = p; p += 6; u16 *e = p; p = q; exit_to(at); p = e; }     /* for jit_fault: a way to a better block */
 done:
 	if (p > space_end) die("no space for code");
 	{ u32 h = at * 2654435761u >> 17; while (all[h][1] && all[h][0] != at) h = (h + 1) % ALL; all[h][0] = at; all[h][1] = blocks + 1; }
-	block_at[blocks] = at; block_code[blocks++] = start; jit_stats.blocks++; jit_stats.bytes += (p - start) * 2; jit_flush_icache(start, (p - start) * 2); return start;
+	block_top[blocks] = first_top; block_at[blocks] = at; block_code[blocks++] = start; jit_stats.blocks++; jit_stats.bytes += (p - start) * 2; jit_flush_icache(start, (p - start) * 2); return start;
 }
 void *jit_find(u32 at) {
 	jit_stats.found++; void *c = NULL; if (want_flush) { flush(); want_flush = 0; kept_n = 0; }
@@ -379,6 +388,17 @@ void *jit_find(u32 at) {
 }
 void jit_go(void) { static void (*const enter)(void) = jit_enter; cpu.hold = (u32)jit_link_asm; if (want_flush) { flush(); want_flush = 0; kept_n = 0; } enter(); }
 
+/* a block is no good any more: its beginning leads to the next one that will be made for this address */
+static void kill_block(int b) {
+	u32 at = block_at[b]; u16 *s = block_code[b], *e = (b + 1 < blocks ? block_code[b + 1] : p) - 6; s[0] = 0xA000 | ((e - s - 2) & 0xFFF); s[1] = 9; jit_flush_icache(s, 4);
+	for (u32 h = at * 2654435761u >> 17; all[h][1]; h = (h + 1) % ALL) if (all[h][0] == at && all[h][1] == (u32)b + 1) { all[h][0] = ~at; break; }
+	u32 t = at & (TABLE - 1); if (jit_table[t].at == at) jit_table[t].at = ~0u;
+}
+/* the stack of the x87 is not as deep as it was when the block was made */
+void *jit_top(u32 at) {
+	for (u32 h = at * 2654435761u >> 17; all[h][1]; h = (h + 1) % ALL) if (all[h][0] == at) { int b = all[h][1] - 1; if (block_top[b] == (s8)cpu.top) break; if (churn[at % 1021] < 255) churn[at % 1021]++; kill_block(b); break; }
+	return jit_find(at);
+}
 /* ---- accesses that failed */
 int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write) {
 	(void)address; (void)write; u16 c = *(u16 *)pc; int n = c >> 8 & 15, m = c >> 4 & 15, size = 0, st = 0, fp = 0; u32 a = 0; jit_stats.faults++;
@@ -397,9 +417,7 @@ int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write) {
 	else if (fp) { fr[n] = v; if ((c & 15) == 9) r[m] += 4; } else { if ((c >> 12) == 6 && (c & 15) >= 4) r[m] += size; r[n] = size == 1 ? (u32)(s8)v : size == 2 ? (u32)(s16)v : v; }
 	if (!io && a & (size - 1) && pc >= (u32)space && pc < (u32)p) {                  /* the block is made anew, for such addresses */
 		jit_stats.odd++; int lo = 0, hi = blocks - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if ((u32)block_code[k] <= pc) lo = k; else hi = k - 1; }
-		u32 at = block_at[lo]; u16 *s = block_code[lo]; odd[ODDBIT(at) >> 3] |= 1 << (ODDBIT(at) & 7);
-		u16 *e = (lo + 1 < blocks ? block_code[lo + 1] : p) - 6;
-		if ((u16 *)pc >= s + 2) { s[0] = 0xA000 | ((e - s - 2) & 0xFFF); s[1] = 9; jit_flush_icache(s, 4); u32 h = at * 2654435761u >> 17; while (all[h][1]) { if (all[h][0] == at) { all[h][0] = ~at; break; } h = (h + 1) % ALL; } u32 t = at & (TABLE - 1); if (jit_table[t].at == at) jit_table[t].at = ~0u; }
+		u32 at = block_at[lo]; odd[ODDBIT(at) >> 3] |= 1 << (ODDBIT(at) & 7); if ((u16 *)pc >= block_code[lo] + 2) kill_block(lo);
 	}
 	return 1;
 }

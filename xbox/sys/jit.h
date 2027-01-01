@@ -14,7 +14,7 @@ int jit_is_code(u32 pc);
 /* an access that failed: to a chip, or to an address that is no multiple of its size. Registers of the SH-4, in order; 1: done, go on behind it */
 int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write);
 extern struct Jit_stats { u32 blocks, bytes, flushes, faults, odd, found, steps; u32 by_op[512]; } jit_stats;
-extern int jit_all_odd; extern int jit_all_flags;                           /* tests: flags count at the end of a block, too */
+extern int jit_keep_empty; extern int jit_all_odd; extern int jit_all_flags;                           /* tests: flags count at the end of a block, too */
 void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n);    /* platform */
 #endif
 #endif

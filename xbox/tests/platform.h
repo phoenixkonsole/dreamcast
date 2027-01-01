@@ -21,7 +21,7 @@ __attribute__((used)) void segv(int s, siginfo_t *i, void *c) {
 	static u32 fr[16];
 	if (!jit_is_code(*pc) && skip_on) siglongjmp(skip, 1);
 	if (!jit_is_code(*pc)) { fprintf(stderr, "crash at %08x, address %p, program %08x\n", *pc, i->si_addr, cpu.eip); _exit(4); }
-	u32 *f = pc + 7; if (!jit_fault(*pc, r, f, (u32)i->si_addr, 0)) { fprintf(stderr, "what is this at %08x: %04x\n", *pc, *(u16 *)*pc); _exit(4); }
+	u32 *f = pc + 6; if (!jit_fault(*pc, r, f, (u32)i->si_addr, 0)) { fprintf(stderr, "what is this at %08x: %04x\n", *pc, *(u16 *)*pc); _exit(4); }
 	(void)fr; if (*pc >= (u32)jit_load && *pc < (u32)jit_end) { *pc += 2; return; }     /* T does not matter there */
 	jit_pc = *pc + 2; *pc = (u32)jit_back;
 }

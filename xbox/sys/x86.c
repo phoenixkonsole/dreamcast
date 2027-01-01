@@ -131,6 +131,8 @@ static s64 fint(double v, double lim, s64 bad) { v = fround(v); return v >= -lim
 static double farith(int k, double a, double b) { switch (k) { case 0: return a + b; case 1: return a * b; case 4: return a - b; case 5: return b - a; case 6: return a / b; default: return b / a; } }
 static void fcom(double a, double b) { cpu.fsw = (cpu.fsw & ~0x4500) | (a != a || b != b ? 0x4500 : a < b ? 0x100 : a == b ? 0x4000 : 0); }
 static void fcomi(double a, double b) { put(a != a || b != b ? ZF | PF | CF : a < b ? CF : a == b ? ZF : 0); }
+/* for the recompiler: a number of the stack as a whole one. k: which, | 128: whole[] is old, | bits << 8 */
+u64 x86_fist(u32 k) { int i = k & 7; double v = cpu.st[i]; if (!(k & 128) && (k >> 8) == 64 && cpu.is_whole >> i & 1) return cpu.whole[i]; switch (k >> 8) { case 16: return (s64)(s16)fint(v, 32768.0, INT16_MIN); case 32: return (s64)(s32)fint(v, 2147483648.0, INT32_MIN); } return fint(v, 9223372036854775808.0, INT64_MIN); }
 static u32 fsw(void) { return (cpu.fsw & ~0x3800) | cpu.top << 11; }
 static void fenv_write(u32 a) { W32(a, cpu.fcw | 0xFFFF0000); W32(a + 4, fsw() | 0xFFFF0000); u32 t = 0; for (int i = 0; i < 8; i++) if (!(cpu.tag >> i & 1)) t |= 3u << i * 2; W32(a + 8, t | 0xFFFF0000); for (int i = 12; i < 28; i += 4) W32(a + i, 0); }
 static void fenv_read(u32 a) { cpu.fcw = R16(a); cpu.fsw = R16(a + 4); cpu.top = cpu.fsw >> 11 & 7; u32 t = R16(a + 8); cpu.tag = 0; for (int i = 0; i < 8; i++) if ((t >> i * 2 & 3) != 3) cpu.tag |= 1u << i; }

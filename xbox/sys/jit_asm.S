@@ -5,7 +5,7 @@
 #define S(x) x
 	/* functions in C expect doubles there */
 #define TO_C mov #8,r1; shll16 r1; lds r1,fpscr
-#define TO_JIT mov #0,r1; shll16 r1; lds r1,fpscr
+#define TO_JIT mov #4,r1; shll16 r1; lds r1,fpscr
 #else
 #define S(x) _##x
 #define TO_C
@@ -255,7 +255,77 @@ S(jit_store2):
 	nop
 S(jit_end):
 
+/* r0: the address of an instruction of the x87 that found another depth of the stack */
 	.align 2
+	.globl S(jit_top_asm), S(jit_fist_asm)
+S(jit_top_asm):
+	mov.l r0,@(32,r14)
+	SAVE
+	TO_C
+	mov.l a_top,r1
+	jsr @r1
+	mov r0,r4
+	mov.l r0,@-r15
+	LOAD
+	TO_JIT
+	mov.l @r15+,r0
+	jmp @r0
+	nop
+/* r2: see x86_fist; r2, r1: the whole number. fpscr is for double numbers, and all other registers stay */
+	.align 2
+S(jit_fist_asm):
+	sts.l pr,@-r15
+	mov.l r3,@-r15
+	mov.l r4,@-r15
+	mov.l r5,@-r15
+	mov.l r7,@-r15
+	fmov.s fr0,@-r15
+	fmov.s fr1,@-r15
+	fmov.s fr2,@-r15
+	fmov.s fr3,@-r15
+	fmov.s fr4,@-r15
+	fmov.s fr5,@-r15
+	fmov.s fr6,@-r15
+	fmov.s fr7,@-r15
+	fmov.s fr8,@-r15
+	fmov.s fr9,@-r15
+	fmov.s fr10,@-r15
+	fmov.s fr11,@-r15
+	mov #4,r1
+	shll16 r1
+	lds r1,fpscr
+	TO_C
+	mov.l a_fist,r1
+	jsr @r1
+	mov r2,r4
+	mov r0,r2
+	mov #12,r0
+	shll16 r0
+	lds r0,fpscr
+	fmov.s @r15+,fr11
+	fmov.s @r15+,fr10
+	fmov.s @r15+,fr9
+	fmov.s @r15+,fr8
+	fmov.s @r15+,fr7
+	fmov.s @r15+,fr6
+	fmov.s @r15+,fr5
+	fmov.s @r15+,fr4
+	fmov.s @r15+,fr3
+	fmov.s @r15+,fr2
+	fmov.s @r15+,fr1
+	fmov.s @r15+,fr0
+	mov.l @r15+,r7
+	mov.l @r15+,r5
+	mov.l @r15+,r4
+	mov.l @r15+,r3
+	lds.l @r15+,pr
+	mov.l a_mask,r6
+	rts
+	nop
+
+	.align 2
+a_top: .long S(jit_top)
+a_fist: .long S(x86_fist)
 a_cpu: .long S(cpu)
 a_mask: .long 0x07FFFFFF
 a_tmask: .long (TABLE-1)*8
