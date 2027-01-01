@@ -135,9 +135,10 @@ int kernel_next(void) {
 	for (int i = 0; i < next_argc; i++) p[i] = STUB + 0x200 + next_argv[i]; memcpy(at(STUB + 0x200), next_text, sizeof next_text); kernel_start(e, g, NULL, next_argc, p); return 0;
 }
 void kernel_syscall(void) {
+	if (iop_mode) { iop_syscall(); return; }
 	const s32 nr = (s32)cpu.lo[v1]; const int n = nr < 0 ? -nr : nr; const u32 a = cpu.lo[a0], b = cpu.lo[a1], c = cpu.lo[a2], d = cpu.lo[a3]; s32 r = 0; const int me = current; stats.sys++; switched = 0;
 #ifdef TRACE
-	if (nr != -0x7A)
+	if (nr != -0x7A && !getenv("QUIET"))
 	say("call %d %x %x %x %x, thread %d from %08X", nr, a, b, c, d, current, cpu.lo[ra]);
 #endif
 	switch (n) {
@@ -245,3 +246,13 @@ int elf_load(const char *name, u32 *entry, u32 *g) {
 	fs_close(f); return 0;
 }
 int elf_load_mem(const u8 *s, u32 n, u32 *entry, u32 *g) { (void)s; (void)n; (void)entry; (void)g; return -1; }
+#ifdef TRACE
+/* who called whom: words on the stacks that lie behind a JAL or JALR */
+void kernel_stacks(void) {
+	for (int i = 0; i < THREADS; i++) if (th[i].state) {
+		const Cpu *c = i == current ? &cpu : th[i].c; if (!c) continue; fprintf(stderr, "thread %d state %d wait %d sema %d prio %d: %08X ra %08X", i, th[i].state, th[i].wait, th[i].sema, th[i].prio, c->pc, c->lo[ra]); int n = 0;
+		for (u32 a = c->lo[sp] & ~3u; a < RAM_SIZE - 8 && n < 24 && a < (c->lo[sp] & ~3u) + 0x3000; a += 4) { const u32 v = *(u32 *)at(a); if (v & 3 || v < 0x100008 || v >= RAM_SIZE) continue; const u32 o = *(u32 *)at(v - 8); if (o >> 26 == 3 || (o >> 26 == 0 && (o & 63) == 9)) { fprintf(stderr, " %06X", v); n++; } }
+		fputc('\n', stderr);
+	}
+}
+#endif

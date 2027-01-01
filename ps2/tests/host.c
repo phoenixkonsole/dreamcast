@@ -143,6 +143,9 @@ int main(int c, char **v) {
 	while ((int)frames < n && !machine_over) { press(k); machine_frame(); if (every && frames % every == 0) { char p[600]; snprintf(p, sizeof p, "%s/p%05u.ppm", outdir, frames); picture(p); } }
 	char p[600]; snprintf(p, sizeof p, "%s/last.ppm", outdir); picture(p); clock_gettime(CLOCK_MONOTONIC, &t1); (void)show_all; (void)last_show;
 	u32 kb = 0; for (u32 a = 0; a < RAM_SIZE; a += 65536) { const u32 *q = (u32 *)(mem_base + a); if (!mem_base && a == 0) continue; int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; kb += any * 64; } u32 gk = 0; for (u32 a = 0; a < 0x400000; a += 65536) { const u32 *q = (u32 *)(mem_base + GSMEM_AT + a); int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; gk += any * 64; }
+#ifdef TRACE
+	void kernel_stacks(void); kernel_stacks();
+#endif
 	say("%u pictures, %d shown, %.2f s; %u polygons, %d corners, %u textures (%u points), %u system calls, VU %u runs %u ops, sound %d bytes %d voices, memory %u + %u KB, pc %08X", frames, shows, t1.tv_sec - t0.tv_sec + (t1.tv_nsec - t0.tv_nsec) * 1e-9, stats.prims, corners_sent, stats.tex, stats.texels, stats.sys, stats.vu_runs, stats.vu_ops, s_bytes, v_count, kb, gk, cpu.pc);
 	if (look) for (int i = 0; i < 64; i += 4) { const u32 *q = (u32 *)(mem_base + look) + i; say("%08X: %08X %08X %08X %08X", look + i * 4, q[0], q[1], q[2], q[3]); }
 #ifdef JIT

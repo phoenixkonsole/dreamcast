@@ -32,8 +32,10 @@ static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_tab
 #define BLOCKS 8192
 #define MOST 64                                     /* instructions in a block */
 #define PARTS 8                                     /* pieces of the program in it */
-typedef struct { u32 pc; u16 *code; u32 sum; u16 next; u8 mode, parts; u16 way, born; struct { u32 at : 21, n : 11; } part[PARTS]; } Block;
+typedef struct { u32 pc; u16 *code; u32 sum; u16 next; u8 mode, parts; u16 way, born; struct { u32 at : 25, n : 7; } part[PARTS]; } Block;
 static Block *blocks; static int nblocks; static u16 heads[2048]; static u16 *code_base, *code_end, *o; static int full;
+#define PLACE(pc) (((pc) >= IOP_AT ? (pc) - IOP_AT + RAM_SIZE * 2 : (pc)) >> 2)     /* in 25 bits, with the memory of the second processor behind the other */
+#define PLACED(p) ((p) >= RAM_SIZE / 2 ? ((p) << 2) - RAM_SIZE * 2 + IOP_AT : (p) << 2)
 #define HEAD(pc, m) (((pc) >> 2 ^ (pc) >> 13 ^ (m) << 10) & 2047)
 static u8 slow_at[65536];                           /* by address of the instruction: this access was none to memory */
 static u16 slow_count;                              /* a block that was born at another count may be older than what is known of its accesses */
@@ -262,7 +264,7 @@ static void look(Ins *i) {
 	default: i->k = K_END;
 	}
 }
-static const u32 *code_of(u32 pc) { return pc & 3 || pc < 0x1000 || pc >= RAM_SIZE * 2 ? NULL : (pc & 0xF0000000) ? NULL : (const u32 *)at(pc); }
+static const u32 *code_of(u32 pc) { return pc & 3 || pc < 0x1000 || (pc >= RAM_SIZE * 2 && pc - IOP_AT >= 0x200000) ? NULL : (const u32 *)at(pc); }
 
 /* ---- memory */
 static u32 watch_pc; static const u16 *watch;       /* jit_fault() looks for the instruction at this place */
@@ -657,15 +659,15 @@ static u16 *build(u32 pc, int most) {
 }
 
 static void flush_all(void) { nblocks = 1; memset(heads, 0, sizeof heads); for (int m = 0; m < 2; m++) for (int i = 0; i < 1 << J_HASH; i++) tables[m][i].pc = 1; o = code_base; full = 0; jit_stats.flushes++; }
-static u32 sum_of(const Block *b) { u32 v = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = (const u32 *)at(b->part[p].at << 2); for (int n = b->part[p].n; n; n--) v = (v << 1 | v >> 31) + *s++; } return v; }
+static u32 sum_of(const Block *b) { u32 v = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = (const u32 *)at(PLACED(b->part[p].at)); for (int n = b->part[p].n; n; n--) v = (v << 1 | v >> 31) + *s++; } return v; }
 /* a block from pc on; NULL: no more space */
 static Block *make(u32 pc) {
 	static int most; static u16 *from; most = MOST; from = o; if (nblocks == BLOCKS) { full = 1; return NULL; }
 	while (setjmp(too_long)) { o = from; jit_stats.again++; most = most * 2 / 3; if (most < 4) fatal("no translation of %08X", pc); }
 	watch_pc = 0; u16 *c = build(pc, most); if (!c) { o = from; return NULL; }
 	Block *b = &blocks[nblocks]; b->pc = pc; b->code = c; b->mode = wide_mode; b->way = way_out - c; b->parts = 0;
-	for (int i = 0, n; i < nins; i += n) { for (n = 1; i + n < nins && ins[i + n].pc == ins[i].pc + n * 4; n++) ; b->part[b->parts].at = ins[i].pc >> 2; b->part[b->parts++].n = n; }
-	if (!nins) { b->part[0].at = pc >> 2; b->part[0].n = 1; b->parts = 1; }
+	for (int i = 0, n; i < nins; i += n) { for (n = 1; i + n < nins && ins[i + n].pc == ins[i].pc + n * 4; n++) ; b->part[b->parts].at = PLACE(ins[i].pc); b->part[b->parts++].n = n; }
+	if (!nins) { b->part[0].at = PLACE(pc); b->part[0].n = 1; b->parts = 1; }
 	return b;
 }
 static void keep(Block *b) {

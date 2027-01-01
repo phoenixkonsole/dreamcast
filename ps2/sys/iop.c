@@ -1,17 +1,15 @@
-/* The second processor of the PS2, seen from the first one: nothing of it is emulated. Its programs (files, pads, memory cards,
- * sound) are native here, and answer the packets in which the main processor calls their functions.
+/* The second processor of the PS2, seen from the first one. The programs of Sony for it (files, pads, memory cards, sound) are native
+ * here, and answer the packets in which the main processor calls their functions. Those that games bring along run in iopk.c.
  * (c) 2027 Pascal Papara. GPL v3 or later. */
 #include <string.h>
 #include <stdio.h>
 #include <strings.h>
-#include "ps2.h"
-#define CMD_BUF 0x1F8000u                   /* where packets go to */
-#define DATA_BUF 0x1C0000u                  /* and the arguments of a call */
-#define HEAP 0x40000u
+#include <stdlib.h>
+#include "iopk.h"
 #define ALL_FLAGS 0x70000u
 struct Pad pads[2] = { { 0, 128, 128, 128, 128, 1 }, { 0, 128, 128, 128, 128, 0 } };
-static u32 regs[5], sysreg[4], ee_buf, heap_at; static int ready;
-static struct { u32 w[16]; u8 words; } out[32]; static int nout;
+static u32 regs[5], sysreg[4], ee_buf; static int ready;
+static struct { u32 w[MAIL]; u8 words; } out[64]; static int nout;
 static u32 *iop(u32 a) { return (u32 *)(mem_base + IOP_AT + (a & 0x1FFFFC)); }
 static void ee_copy(u32 to, const void *s, u32 n) { u8 *p = at(to); if (p && n && (to & 0x1FFFFFFF) + n <= RAM_SIZE) memcpy(p, s, n); }
 
@@ -20,7 +18,7 @@ static void send_next(u32 x) {
 	(void)x; if (!ready || !nout || !ee_buf) return;
 	ready = 0; ee_copy(ee_buf, out[0].w, out[0].words * 4); nout--; memmove(out, out + 1, nout * sizeof out[0]); dmac_raise(DMAC_SIF0);
 }
-static u32 *packet(u32 cmd, int words) { static u32 waste[16]; if (nout == 32) return waste; u32 *w = out[nout].w; memset(w, 0, 64); w[0] = words * 4; w[2] = cmd; out[nout++].words = words; return w; }
+static u32 *packet(u32 cmd, int words) { static u32 waste[MAIL]; if (nout == 64) { if (talk) say("a packet is lost"); return waste; } u32 *w = out[nout].w; memset(w, 0, sizeof out[0].w); w[0] = words * 4; w[2] = cmd; out[nout++].words = words; return w; }
 static void soon(u32 cycles) { kernel_after(cycles, send_next, 0); }
 static void restore_flags(u32 x) { (void)x; regs[4] |= ALL_FLAGS; }
 u32 iop_reg(int r) { if (r >= 0 && r < 5) { if (r == 4) { extern int polled; polled++; } return regs[r]; } u32 k = (u32)r - 0x80000000u; return k < 4 ? sysreg[k] : 0; }
@@ -111,16 +109,22 @@ static int module(const char *p) {                  /* whatever it is: it is her
 	int i = 0; while (i < 23 && s[i] && s[i] != '.') { n[i] = s[i]; i++; } n[i] = 0; if (talk) say("module %s", p);
 	if (nmod < 64) strcpy(modname[nmod++], n); return nmod + 20;
 }
-static int alloc(u32 n) { n = (n + 255) & ~255u; if (heap_at + n > DATA_BUF) heap_at = HEAP; if (heap_at + n > DATA_BUF) return 0; u32 r = heap_at; heap_at += n; return r; }
-static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] = alloc(d[0]); else if (fn == 3) { char p[256]; path_of((char *)(d + 1), p); int f = fs_open(p, FS_READ); if (f < 0) d[0] = -1; else { fs_read(f, iop(d[0]), 0x100000); fs_close(f); d[0] = 0; } } else d[0] = 0; }
+static u32 alloc(u32 n) { u32 r = iop_alloc(0, n, 0); if (!r && !iopk_any()) { iopk_reset(); r = iop_alloc(0, n, 0); } return r; }       /* homebrew forgets to give it back */
+static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] = alloc(d[0]); else if (fn == 2) d[0] = iop_free(d[0]); else if (fn == 3) { char p[256]; path_of((char *)(d + 1), p); int f = fs_open(p, FS_READ); if (f < 0) d[0] = -1; else { fs_read(f, iop(d[0]), 0x100000); fs_close(f); d[0] = 0; } } else d[0] = 0; }
+static const u32 *called; static int deferred;      /* the packet of this call; it is answered later */
+static int emulate(const char *name, u32 from, const char *args, u32 nargs) {
+	module(name); char p[256], a[256]; int r = 0; memcpy(a, args, 252); a[252] = 0; if (from) r = iopk_load(name, (u8 *)iop(from), 0x200000 - (from & 0x1FFFFF), a, nargs, nmod + 19, called);
+	else { path_of(name, p); const int f = fs_open(p, FS_READ); if (f < 0) { if (talk) say("%s is not there", p); return 0; } const int n = fs_seek(f, 0, 2); u8 *d = n > 0 && n < 0x100000 ? malloc(n) : NULL; fs_seek(f, 0, 0); if (d && fs_read(f, d, n) == n) r = iopk_load(name, d, n, a, nargs, nmod + 19, called); free(d); fs_close(f); }
+	deferred = r; return r;
+}
 static void srv_load(u32 fn, u32 *d, u32 size) {
 	(void)size;
 	switch (fn) {
-	case 0: d[0] = module((char *)(d + 2)); d[1] = 0; break;
+	case 0: { const u32 nargs = d[1]; if (!emulate((char *)(d + 2), 0, (char *)d + 260, nargs)) d[0] = nmod + 19; d[1] = 0; } break;
 	case 1: case 4: { char p[256]; u32 e, g; path_of((char *)(d + 2), p); if (elf_load(p, &e, &g)) { d[0] = -1; d[1] = 0; } else { d[0] = e; d[1] = g; cpu_forget(); } } break;
 	case 2: d[0] = 0; break;
 	case 3: d[0] = *iop(d[0]); break;
-	case 6: { const char *m = (const char *)iop(d[0]); (void)m; d[0] = module("memory"); d[1] = 0; } break;
+	case 6: { const u32 nargs = d[1]; if (!emulate("memory", d[0], (char *)d + 260, nargs)) d[0] = nmod + 19; d[1] = 0; } break;
 	case 9: { const char *n = (char *)(d + 2); int r = -400; for (int i = 0; i < nmod; i++) if (!strncasecmp(modname[i], n, 23)) r = i + 21; d[0] = r; } break;
 	case 0xFF: {                                    /* the version. Libraries of Sony only go on when it is their own, and that is written in the program */
 		static const char mark[] = "PsIIlibkernl"; d[0] = 0x30303032; for (u32 a = 0x100000; a < RAM_SIZE / 2; a += 4) if (M32(a) == *(const u32 *)mark && !memcmp(at(a), mark, 12)) { d[0] = M32(a + 12); break; } } break;
@@ -280,7 +284,7 @@ static struct { u32 from, size, done; u64 since; int on, again; } ring_;
 static void ring_feed(u32 turn) {
 	static s16 o[512]; if (!ring_.on || turn != (u32)ring_.on) return; u32 at_ = (u32)((now() - ring_.since) * 48000 / EE_HZ) * 4;
 	if (at_ - ring_.done > 16384) ring_.done = (at_ - 4096) & ~1023u;      /* a pause: what was missed is not heard */
-	while (ring_.done + 1024 <= at_ + 2048) {
+	while (ring_.done <= at_ + (ring_.size > 4096 ? 1024 : 0)) {             /* a short one is still being written */
 		if (!ring_.again && ring_.done >= ring_.size) { if (at_ >= ring_.size) ring_.on = 0; break; }
 		const s16 *s = (const s16 *)iop(ring_.from + ring_.done % ring_.size); for (int i = 0; i < 256; i++) { o[i * 2] = s[i]; o[i * 2 + 1] = s[i + 256]; } if (snd_room() >= 2048) snd_write(o, 2048 / 2); ring_.done += 1024;
 	}
@@ -292,6 +296,21 @@ static void ring_start(u32 mode, u32 from, u32 size, u32 first) {
 	snd_stream(48000, 16, 2); ring_.on = ++turns; ring_feed(ring_.on);
 }
 static u32 ring_at_(void) { if (!ring_.on) return 0; const u32 k = (u32)((now() - ring_.since) * 48000 / EE_HZ) * 4 % ring_.size; return (ring_.from + (k & ~63u)) | (k >= ring_.size / 2) << 24; }
+/* SDRDRV calls a server of the main processor when a transfer or half of a ring is through: that one mixes the next piece then */
+static struct { u32 f[2], sd, buf; u64 since, halves; int bound, busy, ring, turn; } back;
+static void back_call(int c) {
+	static const u32 none[16]; u32 to[16]; if (!back.f[c] || back.busy) return; memcpy(to, none, 64); to[0] = c + 1; back.busy = 1;
+	u32 *w = packet(back.bound ? 0x8000000A : 0x80000009, 16); w[4] = 1; w[5] = BACK_BUF; w[6] = 1; w[7] = BACK_BUF + 64;
+	if (!back.bound) w[8] = 0x80000704; else { ee_copy(back.buf, to, 64); w[9] = 64; w[12] = 1; w[13] = back.sd; } soon(600);
+}
+static void back_end(const u32 *w) {            /* the main processor has done it */
+	back.busy = 0; if (w[8] == 0x80000009) { if (w[9]) { back.bound = 1; back.sd = w[9]; back.buf = w[10]; } }
+}
+static void back_sent(u32 c) { back_call(c); }
+static void back_ring(u32 turn) {
+	if ((int)turn != back.turn || !ring_.on) return; const u32 half = ring_.size / 8; const u64 n = (now() - back.since) * 48000 / EE_HZ / half;
+	if (n != back.halves) { back.halves = n; back_call(back.ring); } const u64 next = back.since + (back.halves + 1) * half * EE_HZ / 48000 + 200; kernel_after(next > now() ? (u32)(next - now()) : 200, back_ring, turn);
+}
 static void srv_sdr(u32 fn, u32 *d, u32 size) {
 	(void)size;
 	switch (fn & 0xFFF0) {
@@ -302,9 +321,9 @@ static void srv_sdr(u32 fn, u32 *d, u32 size) {
 	case 0x8040: d[0] = sd_getswitch(d[1]); break;
 	case 0x8050: sd_addr(d[1], d[2]); d[0] = 0; break;
 	case 0x8060: { u32 e = d[1]; int n = e >> 1 & 31; d[0] = e >> 8 == 0x22 ? voice_at(n + (e & 1) * 24) : e >> 8 == 0x20 ? core[e & 1].start[n % 24] : core[e & 1].loop[n % 24]; } break;
-	case 0x80D0: if (!(d[2] & 1)) spu_send(d[3], d[4], d[5]); d[0] = d[5]; break;
-	case 0x80E0: ring_start(d[2], d[3], d[4], d[5]); d[0] = 0; break;
-	case 0x80F0: d[0] = 1; break; case 0x8100: d[0] = ring_at_(); break; case 0x8110: d[0] = 0; break;
+	case 0x80D0: if (!(d[2] & 1)) spu_send(d[3], d[4], d[5]); kernel_after(d[5] * 30 + 2000, back_sent, d[1] & 1); d[0] = d[5]; break;
+	case 0x80E0: ring_start(d[2], d[3], d[4], d[5]); back.ring = d[1] & 1; back.turn++; back.since = now(); back.halves = 0; if (ring_.on) back_ring(back.turn); d[0] = 0; break;
+	case 0x80F0: d[0] = 1; break; case 0x8100: d[0] = ring_at_(); break; case 0x8110: { const u32 c = d[1] & 1, was = back.f[c]; back.f[c] = d[2]; d[0] = was; } break; case 0xE620: d[0] = 0; break;
 	default: if (talk) say("libsd %x", fn); d[0] = 0;
 	}
 }
@@ -348,9 +367,10 @@ static void call(u32 sid, u32 fn, u32 *d, u32 size) {
 	case 0xB0110C5: srv_sjpcm(fn, d, size); return;
 	case 0x80000901: case 0x80000902: d[1] = 1; return; case 0x80000903: d[1] = 0; return;
 	}
-	if (talk) say("call %d of server %08X", fn, sid);
+	if (talk) say("call %d of server %08X: %08X %08X %08X", fn, sid, d[0], d[1], d[2]);
 	memset(d, 0, 1024);
 }
+static int ours(u32 sid) { return (sid >= 0x80000001 && sid < 0x80001000) || sid == 0xB0B0B00 || sid == 0x870884D || sid == 0x870884E || sid == 0x80068000 || sid == 0xB0110C5; }
 static u32 server[64]; static int nserver;          /* what the program calls a server is its number here */
 static void answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) {
 	u32 o[16] = { 64, 0, 0x80000008, 0, w[4], w[5], w[6], w[7], kind, sd, buf, cbuf };
@@ -360,20 +380,30 @@ static void answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) {
 static void command(const u32 *w) {
 	switch (w[2] >> 24 == 8 ? 0x80000000 | (w[2] & 0xFFFFFF) : w[2]) {       /* some have lost a 0 */
 	case 0x80000000: ee_buf = w[4]; break;
-	case 0x80000001: break;
+	case 0x80000001: iopk_command(w, 16); break;
 	case 0x80000002: if (!w[3]) ee_buf = w[4]; else { u32 *p = packet(0x80000001, 6); p[4] = 0; p[5] = 1; } break;
-	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; ee_buf = 0; ready = 1; pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
-	case 0x80000008: if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
-	case 0x80000009: { u32 sid = w[8]; int k = 0; while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
+	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; ee_buf = 0; ready = 1; iopk_reset(); ring_start(2, 0, 0, 0); memset(&back, 0, sizeof back); pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
+	case 0x80000008: if (w[7] == BACK_BUF + 64) back_end(w); else if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
+	case 0x80000009: { u32 sid = w[8], sd, b1, b2; int k = 0; if (iopk_bind(sid, &sd, &b1, &b2)) { answer(w, 0x80000009, sd, b1, b2); break; } static u32 asked; static int often; if (sid != asked) { asked = sid; often = 0; } if (iopk_any() && !ours(sid) && ++often < 20) { answer(w, 0x80000009, 0, 0, 0); break; }      /* perhaps its module only starts */ while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
 	case 0x8000000A: {
-		u32 k = (w[13] - 0x1000) / 64, *d = iop(DATA_BUF); u32 sid = k < (u32)nserver ? server[k] : 0; call(sid, w[8], d, w[9]);
+		if (iopk_call(w)) break; called = w; deferred = 0; /* only used in here */
+		u32 k = (w[13] - 0x1000) / 64, *d = iop(DATA_BUF); u32 sid = k < (u32)nserver ? server[k] : 0; call(sid, w[8], d, w[9]); if (deferred) break;
 		if (w[11] && w[10]) ee_copy(w[10], d, w[11] < 0x10000 ? w[11] : 0x10000);
 		answer(w, 0x8000000A, 0, 0, 0); } break;
 	case 0x8000000C: { const u32 *s = iop(w[8]); ee_copy(w[9], s, w[10]); answer(w, 0x8000000C, 0, 0, 0); } break;
-	default: if (talk) say("packet %08X: %08X %08X %08X %08X %08X", w[2], w[0], w[1], w[3], w[4], w[5]);
+	default: if (iopk_command(w, 32)) break; if (talk) say("packet %08X: %08X %08X %08X %08X %08X", w[2], w[0], w[1], w[3], w[4], w[5]);
 	}
 	if (nout) soon(2000);
 }
+/* ---- for iopk.c */
+u32 *iop_packet(u32 cmd, int words) { return packet(cmd, words); } void iop_soon(u32 cycles) { soon(cycles); } void iop_answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) { answer(w, kind, sd, buf, cbuf); }
+void iop_to_ee(u32 to, const void *s, u32 n) { ee_copy(to, s, n); }
+int iop_open(const char *name, u32 flags) { return f_open(name, flags); } int iop_close(int i) { return f_close(i); } int iop_read(int i, void *to, u32 n) { return is_file(i) ? fs_read(file[i].f, to, n) : -9; }
+int iop_write(int i, const void *s, u32 n) { if (is_file(i)) return fs_write(file[i].f, s, n); if (i < 0 || i > 2) return -9; tty(s, n); return n; } int iop_seek(int i, s32 to, int how) { return is_file(i) ? fs_seek(file[i].f, to, how) : -9; }
+u32 iop_sd(int fn, u32 a, u32 b) {
+	u32 o[6] = { 0, a, b }; switch (fn) { case 5: sd_param(a, b); return 0; case 6: srv_sdr(0x8020, o, 0); return o[0]; case 7: sd_switch(a, b); return 0; case 8: return sd_getswitch(a); case 9: sd_addr(a, b); return 0; case 10: srv_sdr(0x8060, o, 0); return o[0]; } return 0;
+}
+void iop_spu_send(u32 from, u32 to, u32 n) { spu_send(from, to, n); } void iop_ring(u32 mode, u32 from, u32 size, u32 first) { ring_start(mode, from, size, first); }
 u32 iop_dma(u32 list, int n) {
 	static u32 id;
 	for (int i = 0; i < n; i++) {
@@ -383,9 +413,9 @@ u32 iop_dma(u32 list, int n) {
 	}
 	return ++id & 0xFFFF ? id & 0xFFFF : 1;
 }
-void iop_frame(void) { pad_write(0); pad_write(1); fill_call(); }
+void iop_frame(void) { pad_write(0); pad_write(1); fill_call(); iopk_vblank(); }
 void iop_reset(void) {
 	for (int i = 0; i < FILES; i++) f_close(i);
-	memset(regs, 0, sizeof regs); regs[1] = CMD_BUF; regs[2] = CMD_BUF; regs[4] = ALL_FLAGS; memset(sysreg, 0, sizeof sysreg); nout = nserver = nmod = 0; ready = 1; ee_buf = 0; heap_at = HEAP; memset(pad, 0, sizeof pad); memset(core, 0, sizeof core); memset(av, 0, sizeof av); memset(&cb, 0, sizeof cb); ad_fill = ad_rate = 0; waiting.bytes = late = 0; spu_at = 0x5010; nsamp = 0;
+	memset(regs, 0, sizeof regs); regs[1] = CMD_BUF; regs[2] = CMD_BUF; regs[4] = ALL_FLAGS; memset(sysreg, 0, sizeof sysreg); nout = nserver = nmod = 0; ready = 1; ee_buf = 0; iopk_reset(); deferred = 0; memset(&back, 0, sizeof back); memset(pad, 0, sizeof pad); memset(core, 0, sizeof core); memset(av, 0, sizeof av); memset(&cb, 0, sizeof cb); ad_fill = ad_rate = 0; waiting.bytes = late = 0; spu_at = 0x5010; nsamp = 0;
 	mc_dir[0][0] = mc_dir[1][0] = 0; snd_stop(); for (int i = 0; i < 48; i++) voice_off(i);
 }

@@ -231,6 +231,10 @@ static void slice_start(void) { cpu.left = slice; }
 static void slice_end(void) { }
 #endif
 void machine_slice(void) { slice_start(); cpu_go(); slice_end(); }
+static void next_due(void) {
+	due = vblank_at; u64 k = kernel_alarm(); if (k < due) due = k; k = iop_due(); if (k < due) due = k;
+	for (int i = 0; i < 4; i++) { k = tim_due(i); if (k < due) due = k; }
+}
 void machine_events(void) {
 	u64 t = now();
 	if (t >= vblank_at) {
@@ -244,14 +248,13 @@ void machine_events(void) {
 	}
 	for (int i = 0; i < 4; i++) tim_look(i);
 	kernel_alarms();
-	due = vblank_at; u64 k = kernel_alarm(); if (k < due) due = k;
-	for (int i = 0; i < 4; i++) { k = tim_due(i); if (k < due) due = k; }
+	next_due();
 }
 void machine_frame(void) {
 	u32 f = frames;
 	while (frames == f && !machine_over) {
-		if (!kernel_idle()) machine_slice(); machine_events(); kernel_interrupts();
-		if (kernel_idle()) { gs_waiting(); if (now() < due) idle(due); machine_events(); kernel_interrupts(); }
+		if (!kernel_idle()) machine_slice(); machine_events(); kernel_interrupts(); iop_run();
+		if (kernel_idle()) { if (!iop_busy()) { gs_waiting(); next_due(); if (now() < due) idle(due); } machine_events(); kernel_interrupts(); iop_run(); }
 	}
 	if (machine_over == 2) { f = frames; machine_reset(); if (kernel_next()) machine_over = 1; frames = f; }
 }
