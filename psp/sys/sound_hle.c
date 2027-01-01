@@ -7,13 +7,16 @@
 #define BUSY 0x80260002
 #define NO_CHANNEL 0x80260005
 #define BAD_CHANNEL 0x80260003
-static struct Ch { u8 on, mono; int n, l, r; u32 rate; } ch[9];                 /* 8: the one with its own rate */
+static struct Ch { u8 on, mono; int n, l, r, busy; u32 rate; } ch[9];                /* 8: the one with its own rate */
 #define LEAD 1600                                   /* samples that lie ready at least: a picture may take long */
 static void play(struct Ch *c, int i, u32 at, int l, int r, int wait) {
 	if (!c->on) RET(0x80260001); int rest = snd_rest(i), lead = c->n < LEAD ? LEAD - c->n : 0;
 	if (!wait && rest > c->n + lead) RET(BUSY);
+	/* Who calculates sound the Dreamcast is too slow for would never wait, and nothing else of the program would get on: after half a second
+	 * of sound without a wait it has to wait all the same, then the sound has gaps. Now and then it gets another try */
 	if (at && good(at)) { if (l > 0xFFFF) l = 0x8000; if (r > 0xFFFF) r = 0x8000; snd_play(i, AT(at), c->n, !c->mono, l, r, c->rate); rest = snd_rest(i); }
-	cpu.r[2] = c->n; if (wait && rest > c->n + lead) { wait_until(now_us() + (u64)(rest - c->n - lead) * 1000000 / c->rate, 0); cpu.r[2] = c->n; }
+	cpu.r[2] = c->n; if (wait && rest > c->n + lead) { c->busy = 0; wait_until(now_us() + (u64)(rest - c->n - lead) * 1000000 / c->rate, 0); cpu.r[2] = c->n; }
+	else if (wait && (c->busy += c->n) > 22050) { if (c->busy > 200000) c->busy = 0; wait_until(now_us() + (u64)c->n * 1000000 / c->rate, 0); cpu.r[2] = c->n; }
 }
 static void h_sceAudioChReserve(void) {
 	int i = A0; if (i < 0) { for (i = 7; i >= 0 && ch[i].on; i--) ; if (i < 0) RET(NO_CHANNEL); } if (i > 7) RET(BAD_CHANNEL); if (ch[i].on) RET(NO_CHANNEL);

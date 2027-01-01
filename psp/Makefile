@@ -15,7 +15,12 @@ all: $(ELF)
 $(ELF): $(OBJS)
 	kos-cc -Wl,--wrap=mmu_set_sq_addr -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
-$(OBJ)/%.o: %.c Makefile
+TEXT = '$(subst ',,$(DEFS))'
+# other options: everything once more
+FORCE:
+$(OBJ)/options: FORCE
+	@mkdir -p $(OBJ); printf '%s' $(TEXT) | cmp -s - $@ || printf '%s' $(TEXT) > $@
+$(OBJ)/%.o: %.c Makefile $(OBJ)/options
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
 $(OBJ)/%.o: sys/%.S Makefile sys/jit.h
@@ -27,5 +32,5 @@ creator: all
 	$(KOS_BASE)/utils/makeip/makeip -f -g "PSP" -c "PAPARA" ../tools/gdicreator/resources/psp/IP.BIN
 clean:
 	rm -rf $(OBJ) $(ELF)
-.PHONY: all creator clean
+.PHONY: all creator clean FORCE
 -include $(OBJS:.o=.d)
