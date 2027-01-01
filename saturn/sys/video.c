@@ -2251,19 +2251,60 @@ static void sprite_depths(u8 *of) {
  * picture look like one before them. l: the list, 3: it is not seen. bank: as in Tex, which may have got other colours since */
 typedef struct { u32 a, b, in; float z, iu, iv; Tex *t; u8 l, alpha, bank, kind : 2, black : 1, add : 1; Head h; } Look;
 _Static_assert(sizeof(Look) == 64, "two lines");
+/* One that bends and has a texture, in parts as divided() makes them: most figures of Fighting Vipers are made of these. Each side has one u, and v is
+ * the same on both, so they go down together. x, y: the corners; e: how far its corners are from those of a parallelogram. 0: it is not one of these */
+static __attribute__((noinline)) int bent_way(const Item *i, const int *x, const int *y, float e, const Look *m, float z) {
+	const int mode = i->c.CMDPMOD & 7, turn = i->c.CMDCTRL, half = mode == 2 || mode == 6; int light = mode & 4 && !m->black; if (m->l == TR) return 0;
+	u32 a = m->black ? 0 : lit.flat[half], o = m->black ? 0 : lit.plus; const u32 alpha = m->alpha << 24; const u16 *const g = i->gouraud;
+	int n = e < 72 ? 1 + (int)(e * 0.5f) : 36;
+	if (light && !((g[0] ^ g[1] | g[0] ^ g[2] | g[0] ^ g[3]) & 0x7FFF)) {      /* the same light everywhere */
+		const u16 (*const t)[32] = lit.step[half]; const u32 r = t[0][g[0] & 31], e = t[1][g[0] >> 5 & 31], b = t[2][g[0] >> 10 & 31];
+		light = 0; a = (r & 255) << 16 | (e & 255) << 8 | (b & 255); o = (r >> 8) << 16 | (e & 0xFF00) | b >> 8;
+	}
+	if (light) {
+		const int most = e < 12 ? 4 : e < 48 ? 16 : 36; int l = 0;
+		for (int k = 0; k < 15; k += 5) { int d = (g[0] >> k & 31) - (g[1] >> k & 31) + (g[2] >> k & 31) - (g[3] >> k & 31); if (d < 0) d = -d; if (d > l) l = d; }
+		int k = 1 + (l >> 2); if (k > most) k = most; if (k > n) n = k;
+	}
+	const int most = ((list[m->l].end - list[m->l].at - D.left * 8) * (e < 48 ? 2 : 4) / (D.left + 8) - 3) / 2; if (n > most) n = most;
+	if (n < 2) return 0;
+	float ul = 0, ur = m->iu, vt = 0, vb = m->iv; if (turn & 0x10) ul = ur, ur = 0; if (turn & 0x20) vt = vb, vb = 0;
+	Vert *v = room(m->l, &m->h, 2 * n + 2); if (!v) return 1;
+	const float s = 1.0f / n; a |= alpha;
+	if (light) {
+		P q[4] = { { x[0], y[0], ul, vt }, { x[1], y[1], ur, vt }, { x[2], y[2], ur, vb }, { x[3], y[3], ul, vb } };
+		for (int k = 0; k < 4; k++) { const u32 g = i->gouraud[k]; q[k].c[0] = g & 31; q[k].c[1] = g >> 5 & 31; q[k].c[2] = g >> 10 & 31; }
+		D.gouraud = 1; D.half = half; D.z = z; D.tinted = lit.flat[0] != 0xFFFFFF || lit.plus;
+		side(v, q, q + 3, n, s, alpha, 0, 0); side(v + 1, q + 1, q + 2, n, s, alpha, 0, 0);
+	} else {
+		const float fx = D.fx, fy = D.fy, x0 = x[3] * fx + ox, y0 = y[3] * fy + oy, x1 = x[2] * fx + ox, y1 = y[2] * fy + oy;
+		float xl = x[0] * fx + ox, yl = y[0] * fy + oy, xr = x[1] * fx + ox, yr = y[1] * fy + oy, w = vt; const float dl = (x0 - xl) * s, el = (y0 - yl) * s, dr = (x1 - xr) * s, er = (y1 - yr) * s, dw = (vb - vt) * s;
+		for (int j = n; ; j--, v += 2) {
+			if (!j) xl = x0, yl = y0, xr = x1, yr = y1, w = vb;
+			dcache_alloc_block(v, 0xE0000000); v->x = xl; v->y = yl; v->z = z; v->u = ul; v->v = w; v->argb = a; v->oargb = o; xl += dl; yl += el;
+			dcache_alloc_block(v + 1, 0xE0000000); v[1].x = xr; v[1].y = yr; v[1].z = z; v[1].u = ur; v[1].v = w; v[1].argb = a; v[1].oargb = o; xr += dr; yr += er;
+			if (!j) { v[1].flags = 0xF0000000; return 1; }
+			w += dw;
+		}
+	}
+	v[2 * n + 1].flags = 0xF0000000;
+	return 1;
+}
 /* Most are small, have a texture and need no parts: their corners at once, the same as clipped() has at the end. 0: it is not one of these.
  * c: as far as they may go */
 static __attribute__((noinline)) int short_way(const Item *i, const int *c, const Look *m, float z) {
 	int xa = i->x[0], xb = i->x[1], xc = i->x[2], xd = i->x[3], ya = i->y[0], yb = i->y[1], yc = i->y[2], yd = i->y[3];
+	float bend = 0;
 	if (i->shape >= 2) {                             /* the corners are dots, the quad covers them */
 		if (!(((xa ^ xd) | (ya ^ yd)) | ((xb ^ xc) | (yb ^ yc))) || !(((xa ^ xb) | (ya ^ yb)) | ((xc ^ xd) | (yc ^ yd)))) return 0;      /* a row of dots. With one side like that it is a triangle */
 		const int mx = xa + xb + xc + xd, my = ya + yb + yc + yd;
 		xa += xa * 4 >= mx; xb += xb * 4 >= mx; xc += xc * 4 >= mx; xd += xd * 4 >= mx; ya += ya * 4 >= my; yb += yb * 4 >= my; yc += yc * 4 >= my; yd += yd * 4 >= my;
 		const int ex = xa - xb + xc - xd, ey = ya - yb + yc - yd, e = ex < 0 ? -ex : ex, g = ey < 0 ? -ey : ey;
-		if ((e > g ? e : g) * D.coarse >= 2) return 0;
+		bend = (e > g ? e : g) * D.coarse;
 	}
 	{ const int l = c[0], t = c[1], r = c[2], b = c[3];      /* one of them is beyond: a sign */
 	if (((xa - l) | (xb - l) | (xc - l) | (xd - l) | (r - xa) | (r - xb) | (r - xc) | (r - xd) | (ya - t) | (yb - t) | (yc - t) | (yd - t) | (b - ya) | (b - yb) | (b - yc) | (b - yd)) < 0) return 0; }
+	if (bend >= 2) return bent_way(i, (int[4]){ xa, xb, xc, xd }, (int[4]){ ya, yb, yc, yd }, bend, m, z);
 	Vert *v = m->l == TR ? room_blended(&m->h, z) : room(m->l, &m->h, 4); if (!v) return 1;
 	const float fx = D.fx, fy = D.fy; const int mode = i->c.CMDPMOD & 7, turn = i->c.CMDCTRL, half = mode == 2 || mode == 6;
 	float ul = 0, ur = m->iu, vt = 0, vb = m->iv; if (turn & 0x10) ul = ur, ur = 0; if (turn & 0x20) vt = vb, vb = 0;
