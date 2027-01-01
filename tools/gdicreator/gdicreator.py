@@ -48,6 +48,8 @@
                                                     or folder full of them; without CDS for the CD32's own CDs
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
+    gdicreator.py FILES --gamecube FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    GameCube emulator with this program (.dol, .elf, .zip, .iso, .gcm) or a folder full of them
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
                                                     a day in a level of your own game with the Unreal Engine 4
     gdicreator.py [GAMES] --neogeo FOLDER [--maps TITLES] [--gdi] [--cdi]
@@ -69,7 +71,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "sonicheroes", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar", "threedo"), ("cd32",)
+LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "gamecube", "purereality", "jaguar", "threedo"), ("cd32",)
 
 
 def main():

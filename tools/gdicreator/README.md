@@ -24,6 +24,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Amiga CD32](#amiga-cd32) | games and demos for the Amiga, images of your own CDs, or none, for real CDs |
+| [GameCube](#gamecube) | homebrew for the GameCube: programs, disc images, or a folder |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
@@ -497,6 +498,22 @@ python tools/gdicreator/gdicreator.py --cd32 OUTPUT --cdi
 
 After changes: `make -C cd32 creator`.
 
+### GameCube
+
+An emulator for homebrew of the GameCube, without a BIOS. Give it a program (`.dol`, `.elf`), a ZIP with one, an image of a disc (`.iso`, `.gcm`) or a
+folder with them. With more than one program the disc starts with a list. The files in the folder of a program go onto the SD card it finds; a file
+that is chosen alone takes nothing from beside it.
+
+It is for small homebrew and demos. Games from the shop do not run, and programs with much 3D or much memory are slow or do not start. What was
+measured, in Flycast only, is in [gamecube/README.md](../../gamecube/README.md) (German). Only pass on discs with programs that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_PROGRAM --gamecube OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --gamecube OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C gamecube creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -725,6 +742,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Amiga CD32](#amiga-cd32-1) | Spiele und Demos für den Amiga, Images deiner eigenen CDs oder keine, für echte CDs |
+| [GameCube](#gamecube-1) | Homebrew für den GameCube: Programme, Disc-Images oder ein Ordner |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
@@ -1206,6 +1224,23 @@ python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C cd32 creator`.
+
+### GameCube
+
+Ein Emulator für Homebrew des GameCube, ohne BIOS. Gib ihm ein Programm (`.dol`, `.elf`), eine ZIP-Datei damit, das Image einer Disc (`.iso`, `.gcm`)
+oder einen Ordner damit. Bei mehreren Programmen beginnt die Disc mit einer Liste. Die Dateien im Ordner eines Programms kommen auf die SD-Karte, die
+es vorfindet; wählst du eine Datei allein, kommt von daneben nichts mit.
+
+Gedacht ist er für kleines Homebrew und Demos. Spiele aus dem Laden laufen nicht, und Programme mit viel 3D oder großem Speicherbedarf sind langsam
+oder starten nicht. Was gemessen wurde, nur in Flycast, steht in [gamecube/README.md](../../gamecube/README.md). Gib nur Discs mit Programmen weiter,
+die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_PROGRAMM --gamecube ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --gamecube ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C gamecube creator`.
 
 ### Nintendon't
 

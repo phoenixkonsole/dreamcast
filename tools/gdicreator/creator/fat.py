@@ -121,6 +121,6 @@ def write(target: str, files: dict[str, str], room: int = 1 << 20, check=lambda:
         o.write(top)
         o.seek(0)
         o.write(b"\xeb\x3c\x90MSDOS5.0" + struct.pack("<HBHBHHBHHHII", 512, c // 512, 1, 2, root, total if total < 65536 else 0, 0xF8, fat, 63, 255, 0, total if total >= 65536 else 0)
-                + struct.pack("<BBBI", 0x80, 0, 0x29, 0x20270101) + b"SD CARD    FAT16   " + bytes(448) + b"\x55\xaa")
+                + struct.pack("<BBBI", 0x80, 0, 0x29, 0x20270101) + b"NO NAME    FAT16   " + bytes(448) + b"\x55\xaa")
         fats = struct.pack("<%dH" % len(table), *table).ljust(fat * 512, b"\0")
         o.write(fats + fats)

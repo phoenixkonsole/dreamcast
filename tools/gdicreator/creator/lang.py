@@ -68,6 +68,25 @@ GERMAN = {
     "3DO game: {}": "3DO-Spiel: {}",
     "This is too large for a CD-R. A GDI image has room for more, or choose fewer games.":
         "Das ist zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger Spiele.",
+    # GameCube
+    "Homebrew for the GameCube on the Dreamcast": "Homebrew für den GameCube auf der Dreamcast",
+    "An emulator with a recompiler for the processor; the PowerVR draws and the sound chip of the Dreamcast plays. It needs no BIOS. Put one "
+    "program or a folder full of them on the disc: with several there is a menu. It is for small homebrew and demos: the Dreamcast has less "
+    "memory and far less power, and games from the shop do not run. Programs themselves do not come along.":
+        "Ein Emulator mit Recompiler für den Prozessor; der PowerVR zeichnet und der Soundchip der Dreamcast spielt. Er braucht kein BIOS. Bring "
+        "ein Programm oder einen ganzen Ordner auf die Disc: Bei mehreren gibt es ein Menü. Gedacht ist er für kleines Homebrew und Demos: Die "
+        "Dreamcast hat weniger Speicher und viel weniger Leistung, Spiele aus dem Laden laufen nicht. Programme sind nicht dabei.",
+    "Folder with your programs for the GameCube: .dol, .elf, .zip, .iso or .gcm": "Ordner mit deinen Programmen für den GameCube: .dol, .elf, .zip, .iso oder .gcm",
+    "No program for the GameCube was found here. It can be a DOL or ELF file, a ZIP file with one, an image of a disc ending in ISO or GCM, or a folder with such files.":
+        "Hier wurde kein Programm für den GameCube gefunden. Möglich sind DOL- und ELF-Dateien, eine ZIP-Datei damit, das Image einer Disc mit der Endung ISO oder GCM oder ein Ordner mit solchen Dateien.",
+    "GameCube program: {}, {} files on its SD card": "GameCube-Programm: {}, {} Dateien auf seiner SD-Karte",
+    "None of the chosen programs is in the folder.": "Keines der gewählten Programme liegt im Ordner.",
+    "The menu has room for {} programs: the others are left out.": "Im Menü ist Platz für {} Programme: Die übrigen bleiben weg.",
+    "Only the program itself is taken. If it needs the files beside it, choose its folder.":
+        "Nur das Programm selbst kommt auf die Disc. Braucht es die Dateien daneben, wähle seinen Ordner.",
+    "There are too many files beside {}. Put the program into a folder of its own.": "Neben {} liegen zu viele Dateien. Leg das Programm in einen eigenen Ordner.",
+    "These programs are too large for a CD-R. A GDI image has room for more, or choose fewer.":
+        "Diese Programme sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
