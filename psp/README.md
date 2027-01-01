@@ -35,7 +35,7 @@ Nachgebaut ist nicht die ganze PSP. Was die Dreamcast selbst kann, macht sie sel
 | Speicher | Die MMU legt die Adressen der PSP an dieselbe Stelle, ein Zugriff kostet keine Prüfung (`sys/tlb.S`). Eine Seite mit 64 KB bekommt erst Speicher, wenn ein Programm sie anfasst. Zusammen sind es etwa 12 MB statt 32. Ist das voll, geht die Seite, die am längsten niemand brauchte: Was unverändert aus einer Datei kam, wird später wieder gelesen, der Rest wartet gepackt im freien Speicher des PowerVR und des AICA (`sys/pages.c`, `sys/words.h`) |
 | Funktionen | Rechnen mit `double`, `memcpy` und `memset` werden in den Programmen erkannt und laufen direkt auf dem SH-4 (`sys/native.c`) |
 | Quake | Die Fassung 2.0 zeichnet ihre Welt selbst, Punkt für Punkt. Dieser Teil wird nicht ausgeführt: `sys/quake.c` liest dieselben Listen und gibt Wände, Licht, Figuren, Himmel und Partikel als Polygone an den PowerVR. Andere Fassungen laufen ohne das, also langsam |
-| Bekannte Programme | Langsame Stellen, die der Emulator an Adresse und Code wiedererkennt, rechnet er selbst: Musik und Bildausgabe von OpenTyrian (der FM-Chip läuft dort mit 22050 statt 44100 Werten in der Sekunde), das Lesen der Dateien in The Eye of Typhoon (`sys/own.c`) |
+| Bekannte Programme | Langsame Stellen, die der Emulator an Adresse und Code wiedererkennt, rechnet er selbst: Musik und Bildausgabe von OpenTyrian (der FM-Chip läuft dort mit 22050 statt 44100 Werten in der Sekunde), das Lesen der Dateien in The Eye of Typhoon, Tonmischung und Streckenteile von WildWheels, MP3-Decoder und Tonmischung von Neon Snake, Tonmischung und Physik von Ragdoll Cannon (`sys/own.c`), die Lua-Maschine von Midnight Doll (`sys/lua.c`) |
 | Betriebssystem | Threads, Semaphoren, Dateien, Dialoge, Spielstände und so weiter sind in C nachgebaut (`sys/kernel.c`, `sys/hle.c`, `sys/io.c`) |
 | Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben; ändert sich eine ständig, geht nur der benutzte Teil hinüber |
 | Ton | Jeder Kanal und jede Stimme der SAS-Einheit wird von Stimmen des **AICA** gespielt (`sys/sound.c`, `sys/sound_hle.c`) |
@@ -67,18 +67,18 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 | FlappyBird, Breakout | 57 bis 58 |
 | Pong (LuaPlayer), Menü | 59 |
 | Quake | 27 bis 60, im Level meist über 30 |
-| Ragdoll Cannon | Menü 60, im Level 22 bis 25 |
+| Ragdoll Cannon | Menü 60, im Level 24 bis 25, schneller lässt es sich selbst nicht laufen |
 | Dungeons | 46 bis 59 |
 | Crown and Horde | 44 bis 59 |
 | The Eye of Typhoon | Kampf 44 bis 50, beim Nachladen 26 bis 38. Vor dem Titel etwa 24 und vor dem Kampf etwa 12 Sekunden schwarz |
 | OpenTyrian, Menüs | 23 bis 40 |
 | DOOM II | 25 bis 35, mehr als 35 zeichnet es selbst nicht |
 | Big Bang Bang (Demo) | 29 bis 30 |
-| Midnight Doll (Demo) | 19 bis 20, Menü 50 bis 58 |
-| WildWheels 2.0.0, Rennen | 11 bis 18 |
-| Neon Snake | 10 bis 16 |
+| Midnight Doll (Demo) | 25 bis 30, in den ersten Sekunden 20 bis 25, Menü 42 bis 59 |
+| WildWheels 2.0.0, Rennen | 26 bis 34, kurz nach dem Start 13 bis 19. Kameraflug davor 10 bis 13 |
+| Neon Snake | 24 bis 32 |
 
-Flüssig sind damit alle bis auf die letzten drei und die Level von Ragdoll Cannon. Dort steckt die Zeit in den Programmen selbst.
+Nicht flüssig sind noch der Kameraflug und die ersten Sekunden des Rennens in WildWheels: Dann sind sehr viele Dreiecke und alle Wagen zugleich im Bild.
 
 NetHack und ChuckieEgg starten und zeigen ihr Bild. Dazu kommen die Beispiele des PSPSDK; die meisten zeigen das erwartete Bild.
 
@@ -105,3 +105,4 @@ cd tools/gdicreator && python3 -m pytest tests/test_psp.py
 
 (c) 2026 Pascal Papara, GPL v3 oder neuer. Die Schriften stehen unter der SIL Open Font License 1.1 (`OFL.TXT`, auch auf jeder Disc).
 Aufbau der Daten und Arbeitsweise in `sys/quake.c` folgen dem Quellcode von Quake, (c) 1996-1997 Id Software, Inc., GPL v2 oder neuer.
+Aufbau der Daten und Arbeitsweise in `sys/lua.c` folgen Lua 5.1, (c) 1994-2012 Lua.org, PUC-Rio, MIT-Lizenz, die Physik für Ragdoll Cannon in `sys/own.c` folgt Chipmunk, (c) 2007 Scott Lembcke, MIT-Lizenz.

@@ -7,6 +7,7 @@
  * PUC-Rio, MIT license. (c) 2026 Pascal Papara. GPL v3 or later. */
 #pragma GCC optimize("no-fast-math", "fp-contract=off")
 #include <stddef.h>
+#include <math.h>
 #include "psp.h"
 #include "native.h"
 
@@ -37,6 +38,7 @@ static inline const Tv *find(const Table_ *t, const Tv *k) {
 /* t[k], through tables that stand in for others */
 static const Tv *get(const State_ *L, const Tv *t, const Tv *k) {
 	for (int i = 0; i < 20; i++) {
+		if (t->tt == USERDATA || t->tt == STRING) { u32 a = t->tt == STRING ? P(u32, L->g)[35] : P(u32, t->v.p)[2]; if (!a) return NULL; t = text_in(P(Table_, a), P(u32, L->g)[40]); if (t->tt == NIL) return NULL; continue; }
 		if (t->tt != TABLE) return NULL; const Table_ *h = P(Table_, t->v.p); const Tv *v = find(h, k); if (!v) return NULL; if (v->tt != NIL || !h->meta) return v;
 		const Table_ *m = P(Table_, h->meta); if (m->flags & 1) return v; t = text_in(m, P(u32, L->g)[40]); if (t->tt == NIL) return v;
 	}
@@ -49,6 +51,46 @@ static int put(const Tv *t, const Tv *k, const Tv *v) {
 }
 static inline int is_false(const Tv *v) { return v->tt == NIL || (v->tt == BOOLEAN && !v->v.w); }
 static inline float floor_(float f) { if (!(f > -8388608.0f && f < 8388608.0f)) return f; s32 i = (s32)f; return (float)i > f ? (float)(i - 1) : (float)i; }
+
+static inline float ceil_(float f) { if (!(f > -8388608.0f && f < 8388608.0f)) return f; s32 i = (s32)f; return (float)i < f ? (float)(i + 1) : (float)i; }
+/* what comes behind this key; 0: nothing, -1: the program shall look */
+static int next_(const Table_ *t, const Tv *k, Tv *to) {
+	int at = 0, size = t->sizearray, nodes = 1 << t->lsize; const Node *first = P(Node, t->node);
+	if (k->tt == NUMBER && k->v.n >= 1 && k->v.n <= (float)size && (float)(s32)k->v.n == k->v.n) at = (s32)k->v.n;
+	else if (k->tt != NIL) {
+		const Node *n; if (k->tt == STRING) n = first + (P(u32, k->v.p)[2] & (nodes - 1)); else if (k->tt == NUMBER) n = first + (k->v.n == 0 ? 0 : k->v.w % ((u32)(nodes - 1) | 1)); else if (t->lsize <= 3) { for (n = first; n < first + nodes; n++) if (n->ktt == k->tt && n->k.w == k->v.w) break; if (n == first + nodes) return -1; } else return -1;
+		while (n->ktt != k->tt || n->k.w != k->v.w) { if (!n->next) return -1; n = P(Node, n->next); } at = size + (int)(n - first) + 1;
+	}
+	for (const Tv *a = P(Tv, t->array); at < size; at++) if (a[at].tt != NIL) { to[1] = a[at]; to[0].v.n = (float)(at + 1); to[0].tt = NUMBER; return 1; }
+	for (at -= size; at < nodes; at++) if (first[at].val.tt != NIL) { to[1] = first[at].val; to[0].v = first[at].k; to[0].tt = first[at].ktt; return 1; }
+	return 0;
+}
+#define F_NEXT 0x08809384u
+#define F_IPAIRS_NEXT 0x08809434u
+#define COLOUR(n) (*P(float, 0x08870000 + (n)))
+/* functions of the program in C that are short and wanted often. f: where the function is and the results go, its arguments behind it. The
+ * number of results, or -1: the program shall do it */
+static int known(const Closure *c, Tv *f, int args) {
+	Tv *a = f + 1; float x, y; if (args < 1) return -1;
+	if (c->p == 0x088093E0) { if (a->tt != TABLE) return -1; Tv t = *a; f[0] = *(const Tv *)&c->up[0]; f[1] = t; f[2].v.n = 0; f[2].tt = NUMBER; return 3; }
+	if (a->tt != NUMBER) return -1; x = a->v.n;
+	switch (c->p) {
+	case 0x08816534: for (int i = 1; i < args; i++) if (a[i].tt != NUMBER) return -1; for (int i = 1; i < args; i++) { y = a[i].v.n; if (!(y <= x)) x = y; } break;
+	case 0x088164A0: for (int i = 1; i < args; i++) if (a[i].tt != NUMBER) return -1; for (int i = 1; i < args; i++) { y = a[i].v.n; if (y < x) x = y; } break;
+	case 0x088165C8: x = floor_(x); break;
+	case 0x08816A80: x = ceil_(x); break;
+	case 0x08816338: x = x < 0 ? -x : x; break;
+	case 0x08816408: x = sinf(x); break;
+	case 0x08816A10: x = cosf(x); break;
+	case 0x08826124: {                          /* setColor */
+		if (args < 3 || a[1].tt != NUMBER || a[2].tt != NUMBER || (args > 3 && a[3].tt != NUMBER && a[3].tt != NIL)) return -1; float q[4] = { x, a[1].v.n, a[2].v.n, args > 3 && a[3].tt == NUMBER ? a[3].v.n : 1 }; u32 v = 0;
+		for (int i = 0; i < 4; i++) { float z = q[i] * 255 + .5f; v |= (z >= 255 ? 255u : z > 0 ? (u32)(s32)z : 0) << i * 8; } COLOUR(13612) = q[0]; COLOUR(13608) = q[1]; COLOUR(13604) = q[2]; COLOUR(13600) = q[3]; M32(0x08870000 + 13596) = v; return 0; }
+	default: return -1;
+	}
+	f->v.n = x; f->tt = NUMBER; return 1;
+}
+#define C_DONE 0x08810338u                          /* in luaD_precall, behind the call of a function in C */
+#define CALL_DONE 0x08823754u                       /* in luaV_execute, behind luaD_precall */
 
 u32 lua_done, lua_back, lua_why[64];
 /* at the place where the program takes the next instruction. r30: L, r22: where it is, r23: base, r18: closure, r19: constants, r2: hooks */
@@ -67,7 +109,7 @@ static void h_lua(void) {
 #define LOOK_BACK goto out
 #define MATH(x) { const Tv *b = RKB, *c = RKC; if (b->tt != NUMBER || c->tt != NUMBER) LOOK_BACK; float p = b->v.n, q = c->v.n; Tv *a = RA; a->v.n = (x); a->tt = NUMBER; NEXT }
 #define JUMP_IF(c) { if (c) pc += SBX(pc[1]); pc++; NEXT }
-	static const void *const what[64] = { &&MOVE, &&LOADK, &&LOADBOOL, &&LOADNIL, &&GETUPVAL, &&GETGLOBAL, &&GETTABLE, &&SETGLOBAL, &&SETUPVAL, &&SETTABLE, &&out, &&SELF, &&ADD, &&SUB, &&MUL, &&DIV, &&MOD, &&out, &&UNM, &&NOT, &&LEN, &&out, &&JMP, &&EQ, &&LT, &&LE, &&TEST, &&TESTSET, &&CALL, &&out, &&RETURN, &&FORLOOP, &&FORPREP, [33 ... 63] = &&out };
+	static const void *const what[64] = { &&MOVE, &&LOADK, &&LOADBOOL, &&LOADNIL, &&GETUPVAL, &&GETGLOBAL, &&GETTABLE, &&SETGLOBAL, &&SETUPVAL, &&SETTABLE, &&out, &&SELF, &&ADD, &&SUB, &&MUL, &&DIV, &&MOD, &&POW, &&UNM, &&NOT, &&LEN, &&out, &&JMP, &&EQ, &&LT, &&LE, &&TEST, &&TESTSET, &&CALL, &&TAILCALL, &&RETURN, &&FORLOOP, &&FORPREP, &&TFORLOOP, [34 ... 63] = &&out };
 	GO;
 MOVE: *RA = *RB; NEXT
 LOADK: *RA = *KX; NEXT
@@ -85,6 +127,7 @@ SUB: MATH(p - q)
 MUL: MATH(p * q)
 DIV: MATH(p / q)
 MOD: MATH(p - floor_(p / q) * q)
+POW: MATH(q == 2 ? p * p : powf(p, q))
 UNM: { const Tv *b = RB; if (b->tt != NUMBER) LOOK_BACK; Tv *a = RA; a->v.w = b->v.w ^ 0x80000000; a->tt = NUMBER; NEXT }
 NOT: { int f = is_false(RB); Tv *a = RA; a->v.w = f; a->tt = BOOLEAN; NEXT }
 LEN: {
@@ -103,11 +146,28 @@ LE: { const Tv *b = RKB, *c = RKC; if (b->tt != NUMBER || c->tt != NUMBER) LOOK_
 TEST: JUMP_IF(is_false(RA) != (int)(i >> 14 & 511))
 TESTSET: { const Tv *b = RB; int go = is_false(b) != (int)(i >> 14 & 511); if (go) *RA = *b; JUMP_IF(go) }
 CALL: {
-		Tv *f = RA; if (f->tt != FUNCTION) LOOK_BACK; Closure *c = P(Closure, f->v.p); if (c->is_c) LOOK_BACK; const Proto *p = P(Proto, c->p); Tv *top = i >> 23 ? f + (i >> 23) : P(Tv, L->top);
+		Tv *f = RA; if (f->tt != FUNCTION) LOOK_BACK; Closure *c = P(Closure, f->v.p); Tv *top = i >> 23 ? f + (i >> 23) : P(Tv, L->top);
+		if (c->is_c) {
+			int want = (int)(i >> 14 & 511) - 1, m = known(c, f, (int)(top - f) - 1); if (m >= 0) { if (want < 0) L->top = (u32)(uintptr_t)(f + m); else { for (; m < want; m++) f[m].tt = NIL; L->top = P(Ci, L->ci)->top; } NEXT }
+			if ((s32)(L->stack_last - (u32)(uintptr_t)top) <= 168 || L->ci == L->end_ci || P(u8, r[30])[56] & 3) LOOK_BACK;
+			Ci *ci = P(Ci, L->ci); u32 after = (u32)(uintptr_t)(pc + 1), sp = r[29] - 56; L->savedpc = ci->savedpc = after; ci++; L->ci = (u32)(uintptr_t)ci; L->top = (u32)(uintptr_t)top; ci->func = (u32)(uintptr_t)f; ci->base = L->base = ci->func + 8; ci->top = L->top + 160; ci->results = want;
+			r[29] = sp; M32(sp + 28) = want; M32(sp + 32) = r[17]; M32(sp + 36) = (u32)(uintptr_t)cl; M32(sp + 40) = (u32)(uintptr_t)k; M32(sp + 44) = after; M32(sp + 48) = ci->func; M32(sp + 52) = CALL_DONE;
+			r[16] = r[4] = r[30]; r[31] = C_DONE; cpu.left -= (first - n) * 10 + 20; cpu.pc = c->p; return;
+		}
+		const Proto *p = P(Proto, c->p);
 		if (p->vararg || (s32)(L->stack_last - (u32)(uintptr_t)top) <= p->stack * 8 || L->ci == L->end_ci) LOOK_BACK;
 		Ci *ci = P(Ci, L->ci); ci->savedpc = (u32)(uintptr_t)(pc + 1); ci++; Tv *b = f + 1; if (top > b + p->params) top = b + p->params; Tv *e = b + p->stack;
 		ci->func = (u32)(uintptr_t)f; ci->base = L->base = (u32)(uintptr_t)b; ci->top = (u32)(uintptr_t)e; ci->savedpc = 0; ci->tails = 0; ci->results = (s32)(i >> 14 & 511) - 1; for (; top < e; top++) top->tt = NIL;
 		L->ci = (u32)(uintptr_t)ci; L->top = (u32)(uintptr_t)e; L->savedpc = p->code; M32(r[29] + 20)++; cl = c; k = P(Tv, p->k); base = b; pc = P(u32, p->code); if (--n <= 0) { i = *pc; goto out; } GO; }
+TAILCALL: {
+		Tv *f = RA; if (f->tt != FUNCTION) LOOK_BACK; Closure *c = P(Closure, f->v.p); Tv *top = i >> 23 ? f + (i >> 23) : P(Tv, L->top); if (c->is_c) { int m = known(c, f, (int)(top - f) - 1); if (m < 0) LOOK_BACK; L->top = (u32)(uintptr_t)(f + m); NEXT }
+		const Proto *p = P(Proto, c->p); if (p->vararg || (s32)(L->stack_last - (u32)(uintptr_t)top) <= p->stack * 8 || L->ci == L->end_ci || (L->openup && P(u32, L->openup)[2] >= (u32)(uintptr_t)base)) LOOK_BACK;
+		Ci *ci = P(Ci, L->ci); Tv *to = P(Tv, ci->func), *b = to + 1; while (f < top) *to++ = *f++; if (to > b + p->params) to = b + p->params; Tv *e = b + p->stack; for (; to < e; to++) to->tt = NIL;
+		ci->base = L->base = (u32)(uintptr_t)b; ci->top = L->top = (u32)(uintptr_t)e; ci->savedpc = L->savedpc = p->code; ci->tails++; cl = c; k = P(Tv, p->k); base = b; pc = P(u32, p->code); if (--n <= 0) { i = *pc; goto out; } GO; }
+TFORLOOP: {
+		Tv *a = RA, *b = a + 3; if (a->tt != FUNCTION || a[1].tt != TABLE) LOOK_BACK; const Closure *c = P(Closure, a->v.p); if (!c->is_c) LOOK_BACK; const Table_ *t = P(Table_, a[1].v.p); int want = i >> 14 & 511, m; Tv o[2];
+		if (c->p == F_NEXT) { m = next_(t, a + 2, o); if (m < 0) LOOK_BACK; } else if (c->p == F_IPAIRS_NEXT && a[2].tt == NUMBER) { float x = (float)((s32)a[2].v.n + 1); const Tv *v = number_in(t, x); o[0].v.n = x; o[0].tt = NUMBER; o[1] = *v; m = v->tt != NIL; } else LOOK_BACK;
+		for (int j = m ? 2 : 0; j < want; j++) b[j].tt = NIL; if (m) { a[2] = b[0] = o[0]; if (want > 1) b[1] = o[1]; } L->top = P(Ci, L->ci)->top; JUMP_IF(m) }
 RETURN: {
 		Ci *ci = P(Ci, L->ci); if ((s32)M32(r[29] + 20) <= 1 || (L->openup && P(u32, L->openup)[2] >= (u32)(uintptr_t)base)) LOOK_BACK;
 		Tv *from = RA, *e = i >> 23 ? from + (i >> 23) - 1 : P(Tv, L->top), *to = P(Tv, ci->func); int want = ci->results, w = want; ci--;
@@ -122,4 +182,12 @@ out:
 #endif
 	cpu.left -= (first - n) * 10; r[22] = (u32)(uintptr_t)pc; r[20] = r[22] + 4; r[23] = (u32)(uintptr_t)base; r[18] = (u32)(uintptr_t)cl; r[19] = (u32)(uintptr_t)k; r[16] = i; cpu.pc = 0x0882328C;
 }
-void lua_here(void) { M32(0x088231E8) = OP_SYSCALL(hle_own(h_lua)); }
+/* a function in C has come to its end: luaD_poscall, and on with what stands behind the call */
+static void h_c_done(void) {
+	u32 *r = cpu.r; int m = (s32)r[2]; State_ *L = P(State_, r[16]); if (m < 0 || P(u8, r[16])[56] & 2) { r[3] = r[2]; return; }
+	Ci *ci = P(Ci, L->ci); const Tv *from = P(Tv, L->top) - m, *e = P(Tv, L->top); Tv *to = P(Tv, ci->func); int want = ci->results; for (; want && from < e; want--) *to++ = *from++; for (; want > 0; want--) (to++)->tt = NIL;
+	ci--; L->ci = (u32)(uintptr_t)ci; L->base = ci->base; L->savedpc = ci->savedpc; L->top = (u32)(uintptr_t)to;
+	u32 sp = r[29], self = r[16]; r[16] = M32(sp + 28); r[17] = M32(sp + 32); r[18] = M32(sp + 36); r[19] = M32(sp + 40); r[20] = M32(sp + 44); r[21] = M32(sp + 48); r[31] = M32(sp + 52); r[29] = sp + 56; r[2] = 1; if (r[31] != CALL_DONE) { cpu.pc = r[31]; return; }
+	if (r[16] != ~0u) L->top = ci->top; r[23] = L->base; r[22] = r[20]; r[2] = P(u8, self)[56]; h_lua();
+}
+void lua_here(void) { M32(C_DONE) = OP_SYSCALL(hle_own(h_c_done)); M32(0x088231E8) = OP_SYSCALL(hle_own(h_lua)); }
