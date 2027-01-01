@@ -36,6 +36,23 @@ GERMAN = {
     "parts are missing": "Teile fehlen",
     "{} is left out: {}.": "{} bleibt weg: {}.",
     "{}: there is no room for its music on this disc.": "{}: Für seine Musik ist auf dieser Disc kein Platz.",
+    # Atari Jaguar
+    "Homebrew and CDs for the Jaguar on the Dreamcast": "Homebrew und CDs für den Jaguar auf der Dreamcast",
+    "An emulator for modules, programs and Jaguar CDs, with recompilers for all three processors. It needs no BIOS and no other "
+    "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
+    "speed, large 3D scenes do not. Games themselves do not come along.":
+        "Ein Emulator für Module, Programme und CDs des Jaguar, mit Recompilern für alle drei Prozessoren. Er braucht kein BIOS und auch "
+        "sonst kein Programm von Atari. Mehrere auf einer Disc beginnen mit einem Menü, und CDs lassen sich im laufenden Spiel wechseln. "
+        "Viele kleine Programme erreichen volles Tempo, große 3D-Szenen nicht. Spiele sind nicht dabei.",
+    "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi":
+        "Ordner mit deinen Dateien für den Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs als .cue oder .cdi",
+    "Nothing for the Jaguar was found here. It can be a file ending in J64, JAG, ROM, BIN, COF or ABS, a CD as CUE or CDI, a ZIP file, or a folder with such files.":
+        "Hier wurde nichts für den Jaguar gefunden. Möglich sind Dateien mit der Endung J64, JAG, ROM, BIN, COF oder ABS, eine CD als CUE oder CDI, eine ZIP-Datei oder ein Ordner damit.",
+    "Jaguar CD: {}": "Jaguar-CD: {}",
+    "Jaguar program: {}": "Jaguar-Programm: {}",
+    "{} has no second session. An image of a Jaguar CD must be CUE with sessions, or CDI.":
+        "{} hat keine zweite Sitzung. Das Image einer Jaguar-CD muss CUE mit Sitzungen oder CDI sein.",
+    "{} is not the image of a Jaguar CD.": "{} ist kein Image einer Jaguar-CD.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
@@ -56,6 +73,39 @@ GERMAN = {
         "Diese Spiele sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
     "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs":
         "Disc mit dem Emulator {} in diesem Ordner erstellen; GAMEDATA ist ein ROM oder ein Ordner mit ROMs",
+    # PC Engine CD
+    "CDs and HuCards of the PC Engine and TurboGrafx-16": "CDs und HuCards der PC Engine und des TurboGrafx-16",
+    "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "
+    "Put one game or many on a disc: with several there is a menu, and the CD can be swapped while the game runs. "
+    "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für CD-ROM², Super CD-ROM², Arcade Card, HuCards und SuperGrafx. Er braucht weder BIOS noch System Card. "
+        "Bring ein Spiel oder viele auf eine Disc: Bei mehreren gibt es ein Menü, und die CD lässt sich im laufenden Spiel wechseln. "
+        "Oder erstelle eine Disc ohne Spiel und tausche sie gegen eine CD der PC Engine. Mit Spielständen an jeder Stelle. Spiele sind nicht dabei.",
+    "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip": "Ordner mit deinen Spielen: CDs als CUE, CCD oder ISO, HuCards als .pce, .sgx oder .zip",
+    "No game: open the lid and put in a CD of the PC Engine": "Ohne Spiel: Deckel öffnen und eine CD der PC Engine einlegen",
+    "{} is not the image of a PC Engine disc.": "{} ist kein Image einer CD der PC Engine.",
+    "No game of the PC Engine was found here. It can be the image of a CD (CUE with BIN, CCD with IMG, or an ISO file), a HuCard ending in PCE or SGX, a ZIP file, or a folder with such files.":
+        "Hier wurde kein Spiel der PC Engine gefunden. Möglich sind das Image einer CD (CUE mit BIN, CCD mit IMG oder eine ISO-Datei), eine HuCard mit der Endung PCE oder SGX, eine ZIP-Datei oder ein Ordner mit solchen Dateien.",
+    "{} is left out: a disc has room for 99 tracks.": "{} bleibt weg: Auf eine Disc passen 99 Spuren.",
+    "CD: {}, music tracks: {}": "CD: {}, Musikspuren: {}",
+    "HuCard: {}": "HuCard: {}",
+    # Mega Drive
+    "Cartridges and discs of three consoles on the Dreamcast": "Module und Discs dreier Konsolen auf der Dreamcast",
+    "An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD and the CD 32X, with recompilers for all four "
+    "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
+    "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.":
+        "Ein Emulator für Module des Mega Drive und des 32X und für Discs des Mega CD und des CD 32X, mit Recompilern für alle vier "
+        "Prozessoren. Er braucht kein BIOS. Bring ein Spiel oder einen ganzen Ordner auf die Disc: Bei mehreren gibt es ein Menü, und Discs "
+        "lassen sich im Spiel wechseln. 32X-Spiele laufen mit weniger Rechenzeit als auf der Konsole. Spiele selbst sind nicht dabei.",
+    "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso":
+        "Ordner mit deinen Spielen: .md, .gen, .bin, .smd, .32x, .zip oder Discs als .cue, .ccd, .iso",
+    "{} is not the image of a Mega CD disc.": "{} ist kein Image einer Mega-CD-Disc.",
+    "No game of Mega Drive, Mega CD or 32X was found here. It can be a file ending in MD, GEN, BIN, SMD or 32X, a ZIP file, the image of a disc as CUE, CCD or ISO, or a folder with such files.":
+        "Hier wurde kein Spiel für Mega Drive, Mega CD oder 32X gefunden. Möglich sind Dateien mit der Endung MD, GEN, BIN, SMD oder 32X, eine ZIP-Datei, das Image einer Disc als CUE, CCD oder ISO oder ein Ordner damit.",
+    "These discs have more than 95 tracks of music together. Choose fewer.": "Diese Discs haben zusammen mehr als 95 Musikspuren. Wähle weniger.",
+    "{} game: {}": "{}-Spiel: {}",
+    "These games are too large for a CD-R. A GDI image has room for more, or choose fewer.":
+        "Diese Spiele sind zu groß für einen CD-Rohling. In ein GDI-Image passt mehr, oder wähle weniger.",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
@@ -341,6 +391,32 @@ GERMAN = {
     "Folder with the demo: its installer (.exe) or unpacked": "Ordner mit der Demo: ihr Installer (.exe) oder ausgepackt",
     "There is no demo of Crazy Taxi 3 in this folder.": "In diesem Ordner ist keine Demo von Crazy Taxi 3.",
     "A file of the demo is missing: {}": "Eine Datei der Demo fehlt: {}",
+    # PureReality
+    "A day in a level of your own Unreal Engine 4 game": "Ein Tag in einem Level deines eigenen Unreal-Engine-4-Spiels",
+    "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
+    "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
+    "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.":
+        "Geh durch ein Level deines eigenen Spiels: reden, arbeiten, einkaufen, Schubladen durchsuchen, Kisten rechtzeitig auffangen und Übungskämpfe, bei Tag und Nacht. "
+        "Die Leute, ihre Texte und die Musik gehören zu PureReality; Handlung und Regeln des Spiels kommen nicht mit. Nötig ist ein unverschlüsseltes Spiel "
+        "mit der Unreal Engine 4.12 bis 4.27, in dem erwachsene Figuren vorkommen. Viele Spiele sind verschlüsselt, und nicht jedes Level passt.",
+    "Folder of a game with the Unreal Engine 4 (its .pak files in it)": "Ordner eines Spiels mit der Unreal Engine 4 (mit seinen .pak-Dateien)",
+    "Levels": "Level",
+    "Looking for levels and people": "Suche Level und Figuren",
+    "Converting the level": "Wandle das Level um",
+    "Converting people and their movements": "Wandle Figuren und Bewegungen um",
+    "Placing the people": "Verteile die Leute",
+    "Level: {}": "Level: {}",
+    "There is no level in this game that PureReality can read.": "In diesem Spiel ist kein Level, das PureReality lesen kann.",
+    "There is no grown person with movements for standing and walking in this game. PureReality needs one.":
+        "In diesem Spiel ist keine erwachsene Figur mit Bewegungen zum Stehen und Gehen. PureReality braucht eine.",
+    "There is not enough ground to walk on in this level. Choose another one.": "In diesem Level ist zu wenig Boden zum Gehen. Wähle ein anderes.",
+    "This level is too much for the memory of the Dreamcast. Choose another one.": "Dieses Level ist zu groß für den Speicher der Dreamcast. Wähle ein anderes.",
+    "This game is encrypted. PureReality does not open encrypted games.": "Dieses Spiel ist verschlüsselt. PureReality öffnet keine verschlüsselten Spiele.",
+    "PureReality cannot read this game: {}": "PureReality kann dieses Spiel nicht lesen: {}",
+    "There is no game with the Unreal Engine 4 in this folder.": "In diesem Ordner ist kein Spiel mit der Unreal Engine 4.",
+    "PureReality puts one level on a disc. Choose one.": "PureReality bringt ein Level auf eine Disc. Wähle eines.",
+    "make a disc with a day in a level of your own game in this folder; GAMEDATA is the game, --maps one level":
+        "erzeugt eine Disc mit einem Tag in einem Level des eigenen Spiels in diesem Ordner; GAMEDATA ist das Spiel, --maps ein Level",
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "

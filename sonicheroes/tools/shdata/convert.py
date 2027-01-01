@@ -2,17 +2,19 @@
 
 Snn.SHM the level, name.SHM models: see bank.py; name.SHN how they move: see motion.py. MUSICn.SHA, name.SHA: see sound.py.
 Snn.SHO what stands in the level, SnnO.SHM and SnnO.SHN only the models and motions for it: see objects.py.
-TEAM.SHM, TEAM.SHN, TEAM.SHP what it takes to play: see play.py.
+TEAM.SHM, TEAM.SHN, TEAM.SHP what it takes to play, and TEAM1 to TEAM3 for the other teams: see play.py. GAME.TXT what comes after what, and the marks: see story.py. name.SHF films: see film.py.
 Snn.SHB which parts of the level are seen: SHB1, u32 count; each: i32 part, i32 low x y z, i32 high x y z of where the eye is.
-Snn.SHW cameras and loops: see ways.py. TEAM.SHS the sounds of playing: see sound.py.
+Snn.SHW cameras, loops and rails: see ways.py. TEAM.SHS the sounds of playing: see sound.py.
+TITLE.SHD, PLAY.SHD, Snn.SHD title, menus and the name of a level: see screens.py.
 Snn.SHC collision: SHC1, u32 corners, triangles, 0; f32 x y z of each corner; triangles: 3 u16 corners, u16 0, f32 normal x y z, u32 what it is."""
 import os
 import re
 import struct
+import tempfile
 
 import numpy as np
 
-from . import archive, bank, collision, motion, objects, play, rw, sound, ways
+from . import archive, bank, collision, film, motion, objects, play, rw, screens, sound, story, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -253,13 +255,13 @@ def things(files, key, pictures, run=map, limit=256):
     return objects.write(all_, number, {m: i for i, m in enumerate(moves)}, lamps, sparks, squares), b.write(run), motion_file, b.missing, unknown
 
 
-def team(files, pictures, run=map, limit=256):
+def team(files, pictures, run=map, limit=256, which=0):
     """the files for playing; None: the three are not there"""
     names = set(files.names())
-    if not names.issuperset(play.NEEDED):
+    if which not in play.there(names):
         return None
     have = {**{n: p for f in SPARKS if f in names for n, p in rw.pictures(files.read(f)).items()}, **pictures}
-    return play.team(files, lambda n: Set(files, n, {}), have, _named, spark, shade, run, limit)
+    return play.team(files, lambda n: Set(files, n, {}), have, _named, spark, shade, run, limit, which)
 
 
 def seen(data):
@@ -303,8 +305,8 @@ def levels(files):
     return sorted(k for k in (m[1] for m in (re.fullmatch(r"(s\d\d)\.one", n) for n in names) if m) if f"textures/{k}.txd" in names)
 
 
-def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True):
-    """yields name on the disc, content. pool: for several processes"""
+def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True, language="e", films=True, had=None):
+    """yields name on the disc, content. pool: for several processes; had: films that are on the disc already"""
     run, names, used = pool.map if pool else map, set(files.names()), set()
     keys = levels(files) if keys is None else keys
     if not keys:
@@ -318,7 +320,11 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
     moving = [n for n in sorted(names) if re.search(r"_anm\.one$", n)]
     songs = [n for n in sorted(names) if n.startswith("bgm/") and n.endswith(".adx")] if bgm else []
     banks = [n for n in sorted(names) if n.startswith("sound/") and n.endswith(".pac")] if sfx else []
-    total, done = len(keys) * 7 + 4 + len(sets) + len(moving) + len(songs) + len(banks), 0
+    teams, movies = play.there(names), film.found(names, language) if films else {}
+    if movies and not film.tool():
+        line(f"{len(movies)} films are left out: FFmpeg is not on this computer")
+        movies = {}
+    total, done = len(keys) * 8 + 3 + 4 * len(teams) + len(movies) + len(sets) + len(moving) + len(songs) + len(banks), 0
     submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
 
     def song(n):
@@ -352,12 +358,22 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
             yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
             yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
             yield out(k.upper() + "O.SHN", moves)
-    three = team(files, shared, run, limit)
-    if three:
-        yield out(disc_name("team", ".SHM", used), three[0], note(three[3]))
-        yield out("TEAM.SHN", three[1])
-        yield out("TEAM.SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
-        yield out("TEAM.SHS", sound.pick(files.read, names) if sfx else b"SHS1" + bytes(12))
+        name = screens.stage(files, archive.one, k, language, run)
+        if name:
+            yield out(k.upper() + ".SHD", name)
+    for name, make in ("TITLE.SHD", screens.title), ("PLAY.SHD", screens.over):
+        data = make(files, archive.one, language, run)
+        if data:
+            yield out(name, data)
+    spoken = next((v for v in map(sound.voices, files.programs()) if v), None)
+    for t in teams:
+        three, name = team(files, shared, run, limit, t), f"TEAM{t or ''}"
+        yield out(disc_name(name, ".SHM", used), three[0], note(three[3]))
+        yield out(name + ".SHN", three[1])
+        yield out(name + ".SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
+        yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language) if sfx else b"SHS1" + bytes(12))
+    told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams)
+    yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):
@@ -371,4 +387,16 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
                 yield out(name[:-1] + "N", moves)
     for n, name, result in late:
         yield out(name, result())
+    for name, n in movies.items():
+        with tempfile.TemporaryDirectory() as there:
+            path = files.path(n)
+            if not path:
+                path = os.path.join(there, "film.sfd")
+                with open(path, "wb") as f:
+                    f.write(files.read(n))
+            data = film.convert(path, run)
+        if data:
+            yield out(name + ".SHF", data)
+        else:
+            line(f"{name}.SHF   FFmpeg cannot read this film")
     progress(1)

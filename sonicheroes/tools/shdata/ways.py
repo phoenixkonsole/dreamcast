@@ -3,12 +3,12 @@
 sNN_cam.bin: records of 39 numbers of 4 bytes, high end first: mode, blend, for whom, slot, shape of the space; f32 x 3 place, i32 x 3 turn (65536: once around), f32 x 3 size;
 f32 x 3 A, i32 x 3 its turn, f32 x 3 B; A and B once more; u32 through walls, 0, f32 distance, height, distance, height. For whom: bits 0-2 who leads (fast, strong, flying), 8-12 which team, 0: all.
 Loops: in the program: i16 1, u16 points, f32 length, u32 place of the points, u32 what goes on it; a point: i16 x 2 turn about x and z, f32 way to the next, f32 x 3 place.
-Lists of their places, one for each level, end with 0.
+Lists of their places, one for each level, end with 0. Rails are kept in the same way, but something else goes on them.
 
 Snn.SHW, little end first: SHW1, u32 cameras, ways, points; then
   cameras  u8 mode, slot, who leads (bits: fast, flying, strong), shape (1 ball, 3 box, 4 cylinder), u8 blend, through walls, 2 x 0; f32 x 3 place, x 9 the axes of the space, x 3 size,
            x 3 A, B, A2, B2, x 4 distance, height, distance2, height2
-  ways     u32 first point, points, f32 length, 0
+  ways     u32 first point, points, f32 length, f32 1: a rail, 0: a loop
   points   f32 x 3 place, x 3 up, way from the first one"""
 import math
 import struct
@@ -58,7 +58,7 @@ def _sections(program):
 
 
 def loops(program, ground):
-    """the ways of the level with this ground: [(places, up)]. ground: corners, triangles, directions"""
+    """the ways of the level with this ground: [(places, up, is it a rail)]. ground: corners, triangles, directions"""
     try:
         parts = _sections(program)
     except struct.error:
@@ -73,7 +73,7 @@ def loops(program, ground):
     f = u.view("<f4")
     heads = {}
     with np.errstate(all="ignore"):
-        good = (u[:-3] & 0xffff == 1) & (u[:-3] >> 16 >= 3) & (u[:-3] >> 16 < 2000) & (f[1:-2] > 20) & (f[1:-2] < 1e5)
+        good = (u[:-3] & 0xffff == 1) & (u[:-3] >> 16 >= 2) & (u[:-3] >> 16 < 2000) & (f[1:-2] > 20) & (f[1:-2] < 1e5)
         for i in np.flatnonzero(good).tolist():
             count, at = int(u[i] >> 16), there(int(u[i + 2]))
             if at is None or at + 20 * count > len(program):
@@ -84,21 +84,39 @@ def loops(program, ground):
                 heads[address(4 * i)] = int(u[i + 3]), p
     if not heads:
         return []
-    best, run = [], []
+    best, run, loop, rail = [], [], *_sorts(heads.values())
     known = np.isin(u, np.array([a for a in heads if a], "u4"))
     for i in np.flatnonzero(known).tolist() + [None]:
         if run and i != run[-1] + 1:
             if run[-1] + 1 < len(u) and not u[run[-1] + 1]:
                 got = [heads[int(u[k])] for k in run]
-                on = [_lies(g[1]["p"][0], *ground) for g in got]
-                if len({g[0] for g in got}) == 1 and sum(on) >= .8 * len(on) and len(got) > len(best):
+                got = [g for g in got if g[0] in (loop, rail)]
+                on = [_lies(g[1]["p"][0], *ground) for g in got if g[0] == loop]
+                near = [_over(g[1]["p"], *ground) for g in [g for g in got if g[0] == rail][:12]] if sum(on) >= .8 * len(on) and len(got) > len(best) else []
+                if sum(on) >= .8 * len(on) and len(got) > len(best) and sum(near) >= .6 * len(near):
                     best = got
             run = []
         run.append(i)
-    return [(g["p"].astype(float), _up(g)) for _, g in best]
+    return [(g["p"].astype(float), _up(g), k == rail) for k, g in best]
 
 
-def _lies(q, p, t, n):
+def _sorts(heads):
+    """what goes on loops: most of them turn over; and on rails: the most of the others"""
+    over = {}
+    for k, g in heads:
+        over.setdefault(k, []).append(bool((_up(g)[:, 1] < 0).any()))
+    loop = [k for k, v in over.items() if k and sum(v) > .7 * len(v)]
+    loop = max(loop, key=lambda k: len(over[k]), default=None)
+    rest = [k for k in over if k and k != loop]
+    return loop, max(rest, key=lambda k: len(over[k]), default=None)
+
+
+def _over(points, *ground):
+    """a rail hangs over the ground or lies on it"""
+    return any(_lies(points[i], *ground, 400) for i in {0, len(points) // 2, len(points) - 1})
+
+
+def _lies(q, p, t, n, deep=20):
     """is there ground right under it"""
     a, b, c = (p[t[:, i]] for i in range(3))
 
@@ -109,7 +127,7 @@ def _lies(q, p, t, n):
     if not ok.any():
         return False
     high = a[ok, 1] - ((q[0] - a[ok, 0]) * n[ok, 0] + (q[2] - a[ok, 2]) * n[ok, 2]) / n[ok, 1]
-    return bool((np.abs(q[1] - high) < 20).any())
+    return bool(((q[1] - high > -20) & (q[1] - high < deep)).any())
 
 
 def _up(g):
@@ -123,9 +141,9 @@ def _up(g):
 
 def write(cams, ways):
     head, body, first = b"", b"", 0
-    for p, up in ways:
+    for p, up, rail in ways:
         far = np.concatenate(([0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))))
-        head += struct.pack("<2I2f", first, len(p), far[-1], 0)
+        head += struct.pack("<2I2f", first, len(p), far[-1], float(rail))
         body += np.concatenate((p, up, far[:, None]), 1).astype("<f4").tobytes()
         first += len(p)
     return b"SHW1" + struct.pack("<3I", len(cams), len(ways), first) + b"".join(cams) + head + body

@@ -162,6 +162,10 @@ class Files:
     def names(self):
         return sorted({*self.packed, *self.loose})
 
+    def path(self, name):
+        """where it is on this computer, or None: it is within another file"""
+        return self.loose.get(name) if name not in self.packed else None
+
     def read(self, name):
         """the content, unpacked"""
         if name in self.packed:

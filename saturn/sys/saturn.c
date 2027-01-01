@@ -443,17 +443,18 @@ static void timers(SH2_struct *c, u32 n) {
 }
 
 /* Does anybody notice when the beam goes back? Else a line is one step instead of two. 2: only something that is started by it,
- * which is so for the whole of the picture. */
+ * which is so for the whole of the picture. 3: only what the timer starts in one of the next lines, those before it can go together */
 extern int vdp2_watched;
 static int beam_matters(void) {
 	if (vdp2_watched) return 1;
+	if (!(ScuRegs->IMS & 4) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2) || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3) return 2;
 	/* the timer for the lines goes off in one of them, the others do not matter. This is asked every 8 lines */
-	return 2 * (!(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8) && (u32)(ScuRegs->T0C - ScuRegs->timer0) <= 12) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
-	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3);
+	return (ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8) && (u32)(ScuRegs->T0C - ScuRegs->timer0) <= 12 ? 3 : 0;
 }
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
  * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
 int saturn_clock = 256; extern int scu_dsp_share;
+int saturn_coarse;                 /* the console was behind a moment ago: longer steps, before the SH-2 get less of their speed */
 /* The voices play in real time whatever happens. So the sound processor and its timers get the time that has really
  * passed, of 256 for a picture: music keeps its speed when pictures take longer. */
 int saturn_sound = 256;
@@ -474,15 +475,20 @@ void saturn_frame(void) {
 	static u32 m68k_frac;
 	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
-		/* behind and nobody looks at the beam: two or four lines in one go, the change between all the parts takes time too */
-		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount;
-		const int lines = split || saturn_clock == 256 || yabsys.LineCount + 2 > next ? 1 : saturn_clock < 224 && yabsys.LineCount + 4 <= next ? 4 : 2;
+		/* behind and nobody looks at the beam: some lines in one go, the change between all the parts takes time too */
+		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount, behind = saturn_coarse || saturn_clock < 256;
+		const int ahead = split == 3 && behind ? (int)(ScuRegs->T0C - ScuRegs->timer0) - 1 : 0;      /* so many before the one with the timer */
+		int lines = 1;
+		if (behind && (!split || ahead > 0)) {
+			lines = saturn_clock < 240 ? 8 : 4;
+			while (lines > 1 && (yabsys.LineCount + lines > next || (split && lines > ahead))) lines >>= 1;
+		}
 		yabsys.SH2CycleFrac += line * lines;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
 		const u32 done = all * saturn_clock >> 8;
-		if (split == 2 && saturn_clock < 256) { Vdp2HBlankIN(); run_both(done); }      /* behind: what is started runs before the next line all the same */
-		else if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
+		if (split >= 2 && behind && ahead <= 0) { Vdp2HBlankIN(); run_both(done); }      /* behind: what is started runs before the next line all the same */
+		else if (split && ahead <= 0) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
 		else {
 			run_both(done); Vdp2HBlankIN();
 			if (lines > 1) {                  /* nothing happens in the others: they are only counted, unless a timer waits for one */

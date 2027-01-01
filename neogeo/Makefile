@@ -25,9 +25,9 @@ $(ELF): $(CO) $(DO)
 	kos-cc -o $@ $^ -lm
 	@$(KOS_SIZE) $@ 2>/dev/null || true
 $(OBJ)/c68k.o $(OBJ)/c68kexec.o: FLAGS += -w
-$(OUT)/c68k_ini.inc: $(Y)/c68k/gen68k.c
+$(OUT)/c68k_ini.inc: $(Y)/c68k/gen68k.c $(Y)/c68k/gen68k.inc
 	@mkdir -p $(OUT)
-	cc -w -DC68K_GEN -I$(Y) -o $(OUT)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
+	cc -w -DC68K_GEN -DC68K_FIXED -I$(Y) -o $(OUT)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
 	cd $(OUT) && ./gen68k >/dev/null
 $(OBJ)/%.o: %.c Makefile $(OUT)/c68k_ini.inc
 	@mkdir -p $(OBJ)

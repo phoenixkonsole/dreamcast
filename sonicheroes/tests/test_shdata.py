@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, motion, objects, play, rw, sound, ways  # noqa: E402
+from shdata import archive, bank, collision, convert, film, motion, objects, play, rows, rw, screens, sound, story, ways  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -147,7 +147,7 @@ def read_bank(data, whole=False):
                 for k in index[start:start + length]:
                     assert k & 0x7fff < corners
                     row.append(corner + int(k & 0x7fff))
-                    if len(row) > 2:
+                    if len(row) > 2 and len(set(row[-3:])) == 3:       # a corner that comes twice: the row bends there
                         tris.append(v[row[-3:], :3] * scale + (x, y, z))
                     if k & 0x8000:
                         row = []
@@ -257,11 +257,11 @@ def test_numbers_of_the_program():
     assert len(colours) == play.STEPS and max(colours) < 1 << 15
     wheel = np.rint(np.clip(np.abs((np.arange(play.STEPS)[:, None] / 15 + (0, 4, 2)) % 6 - 3) - 1, 0, 1) * 31).astype(int)
     colours = [int(a | b << 5 | c << 10) for a, b, c in wheel]
-    rows = [[7] + [float(i + k) for i in range(8)] + [.5, 1, 2, 4, 8, .25] + [.5] * 18 for k in range(3)]
-    data = noise[:1001] + struct.pack(f"<{len(colours)}H", *colours) + noise[:777] + b"".join(struct.pack("<i32f", *r) for r in rows) + noise[:999]
+    lines = [[7] + [float(i + k) for i in range(8)] + [.5, 1, 2, 4, 8, .25] + [.5] * 18 for k in range(3)]
+    data = noise[:1001] + struct.pack(f"<{len(colours)}H", *colours) + noise[:777] + b"".join(struct.pack("<i32f", *r) for r in lines) + noise[:999]
     assert play.rainbow(data) == colours
     got = play.numbers(data)
-    assert np.allclose(got, rows) and [len(r) for r in play.FALLBACK] == [33] * 3
+    assert len(got) == 1 and np.allclose(got[0], [lines[i] for i in (0, 2, 1)]) and [len(r) for r in play.FALLBACK] == [33] * 3
     assert play.numbers(data[:-990 - 132]) is None      # cut off
 
 
@@ -384,14 +384,145 @@ def test_loops():
     assert abs(struct.unpack_from("<f", out, 16 + 132 + 8)[0] - np.linalg.norm(np.diff(points, axis=0), axis=1).sum()) < 1e-3
 
 
+def test_loops_and_rails_are_told_apart():
+    flat, a = np.array([[0, 0, 0.], [0, 0, -100], [0, 5, -200]]), np.linspace(0, 2 * np.pi, 24)
+    over = np.stack((a, 50 - 50 * np.cos(a), -50 * np.sin(a)), 1)
+
+    def way(p, turn=0):
+        out = np.zeros(len(p), ways.POINT)
+        out["p"], out["turn"][:, 1] = p, np.asarray(turn) * (32767 / np.pi)
+        return out
+    heads = [(7, way(over, np.arctan2(np.sin(a), np.cos(a))))] * 4 + [(9, way(flat))] * 3 + [(5, way(flat))]
+    assert ways._sorts(heads) == (7, 9)
+    up = np.tile([0, 1., 0], (3, 1))
+    out = ways.write([], [(flat, up, False), (flat, up, True)])
+    assert [struct.unpack_from("<2I2f", out, 16 + 16 * i)[3] for i in range(2)] == [0, 1]
+    assert np.allclose(np.frombuffer(out, "<f4", 21, 48 + 84).reshape(3, 7)[:, :3], flat)
+
+
+def test_voices_are_found_or_silent():
+    t = [0x3000 + 10 * i + k for k in range(10) for i in range(12)]
+    got = sound.voices(b"\1" * 7 + struct.pack("<120i", *t) + bytes(9))
+    assert got == [[0x3000 + 10 * i + k for i in (t, t + 2, t + 1) for k in range(10)] for t in (0, 3, 6, 9)]         # there: fast, strong, flying
+    assert sound.voices(struct.pack("<120i", *t)[:-4]) is None and sound.voices(b"") is None
+
+
+def test_rows_hold_all_triangles():
+    """each triangle once, whatever they are; a fan and a band need few corners"""
+    def back(row):
+        out, one = [], []
+        for v in row:
+            one.append(v & 0x7fff)
+            if len(one) > 2 and len(set(one[-3:])) == 3:
+                out.append(tuple(sorted(one[-3:])))
+            if v & rows.END:
+                assert len(one) > 2
+                one = []
+        assert not one
+        return sorted(out)
+    rng = np.random.default_rng(5)
+    for n in range(300):
+        t = [tuple(rng.choice(rng.integers(3, 20), 3, False).tolist()) for _ in range(n % 40)]
+        assert back(rows.rows(t)) == sorted(tuple(sorted(x)) for x in t)
+    assert rows.rows([(1, 1, 2)]) == []
+    assert len(rows.rows([(i, i + 1, i + 2) for i in range(50)])) == 52 and len(rows.rows([(0, i, i + 1) for i in range(1, 31)])) <= 60
+
+
+def told():
+    """an invented program: five stories and marks for ten levels and nine bosses"""
+    row, out, n = [(1, 0), (0, 2), (0, 3), (1, 9), (0, 16), (2, 0)], b"", 0
+    for kind, which in (*row * 4, (1, 50), (0, 36), (2, 0)):
+        out += struct.pack("<3I", n, kind, which)
+        n += 1
+    points = b"".join(struct.pack("<I16h", i, *[100 * k + i for _ in range(4) for k in (1, 2, 3, 4)]) for i in range(2, 12))
+    seconds = b"".join(struct.pack("<I32B", i, *[b for _ in range(4) for k in (4, 3, 2, 1) for b in (k, i)]) for i in range(16, 25))
+    return b"\5" * 12 + out + b"\1" * 40 + points + b"\xff" * 20 + seconds + b"\xff" * 50
+
+
+def test_story_and_marks():
+    assert [story.level(n) for n in (1, 2, 15, 16, 24, 25, 26, 36)] == [None, "S01", "S14", "S20", "S28", "S29", None, "S31"]
+    program = told()
+    order = story.order(program)
+    assert order and len(order) == 5 and order[0] == [0, "S01", "S02", 9, "S20"] and order[4] == [50, "S31"]
+    points, seconds = story.marks(program)
+    assert len(points) == 10 and points["S01"] == (102, 202, 302, 402) * 4 and len(seconds) == 9 and seconds["S20"] == (256, 196, 136, 76) * 4
+    text, whole = story.write([b"", program], ["S01", "S20"], {"E0009"}, [0])
+    lines = text.decode().splitlines()
+    assert whole and lines[0] == "team 0 S01 E0009 S20" and lines[-2].startswith("rank S01 102 202") and lines[-1].startswith("time S20 256 196") and len(lines) == 3
+    text, whole = story.write([bytes(3000)], ["S02", "S01"], {"E0000"}, [0, 3])
+    assert not whole and text == b"team 0 S02 S01\nteam 3 S02 S01\n"
+    for cut in range(0, len(program) - 400, 97):        # broken ones end nowhere
+        story.order(program[:cut]), story.marks(program[:cut])
+
+
+def test_teams_of_which_all_is_there():
+    names = {f"playmodel/{k}_{x}.one" for who in play.CAST[:2] for k in who for x in ("dff", "anm")}
+    assert play.there(names) == [0, 1] and play.there(names - {"playmodel/so_anm.one"}) == [1] and play.there(set()) == []
+    assert all(len(set(who)) == 3 for who in play.CAST) and len({k for who in play.CAST for k in who}) == 12
+    own = ["xx_" + m for m in ("run", "jump")]
+    assert play.motion_of(own, 0, "run") == "xx_run" and play.motion_of(own, 0, "no such one") is None
+
+
+def test_films():
+    names = {"movie/e0104_gc.sfd", "movie/s1_eng.sfd", "movie/s1_jp.sfd", "movie/other.sfd", "bgm/e0105_gc.sfd"}
+    assert film.found(names, "e") == {"E0104": "movie/e0104_gc.sfd", "OPENING": "movie/s1_eng.sfd"} and film.found(names, "j")["OPENING"] == "movie/s1_jp.sfd"
+    px = np.zeros((256, 256, 3), "u1")
+    px[:, 128:] = 255, 0, 0
+    data, _ = film.picture(px)
+    assert len(data) == 18432
+    book, index = np.frombuffer(data, "<u2", 1024).reshape(256, 4), np.frombuffer(data, "u1", 16384, 2048)
+
+    def spread(x):
+        return sum((x >> b & 1) << 2 * b for b in range(7))
+    for x, y in ((3, 100), (70, 5), (127, 127), (0, 0)):
+        assert set(book[index[spread(y) | spread(x) << 1]].tolist()) == {0xf800 if x >= 64 else 0}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not there")
+def test_a_film_becomes_one_of_ours(tmp_path):
+    path = str(tmp_path / "a.avi")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=2", "-f", "lavfi", "-i", "sine=440:duration=2", path], check=True)
+    data = film.convert(path, map)
+    n, fps, rate, w, h, channels = struct.unpack_from("<6I", data, 4)
+    assert data[:4] == b"SHF1" and (fps, rate) == (film.FPS, film.RATE) and (w, h) == (640, 480) and channels in (1, 2)
+    assert 29 <= n <= 31 and len(data) == 2048 + n * film.FRAME
+    sounds = b"".join(data[2048 + i * film.FRAME + 18432:][:film.EACH * channels // 2] for i in range(5, n - 5))
+    assert len(set(sounds)) > 10                        # not silent
+    (tmp_path / "b.sfd").write_bytes(b"no film")
+    assert film.convert(str(tmp_path / "b.sfd"), map) is None
+
+
+def test_screens():
+    p = screens.Play()
+    p.faces = [[([(0, 0, 0, 0), (64, 0, 0, 0), (64, 32, 0, 0), (0, 32, 0, 0)], (255, 128, 0, 255), "a")]]
+    p.things, p.ticks, p.labels = [0], 20, [("In", 0, 5), ("Out", 5, 20)]
+    p.keys = [(0, 0, ((1, 0, 0, 1, 10, -20), (1, 1, 1, 1), (0, 0, 0, 0))), (5, 0, None)]
+    out = screens.write([("ONE", p)], {"a": np.full((32, 64, 4), 255, "u1"), "b": np.zeros((32, 64, 4), "u1")})
+    n = struct.unpack_from("<4s8I", out)
+    assert n[:8] == (b"SHD1", 1, 1, 2, 1, 1, 4, 2) and n[8] == 2 * 64 * 32
+    keys = 48 + 12 + 40 + 2 * 16 + 8 + 8 + 4 * 20
+    assert len(out) == (keys + 72 + 31) // 32 * 32 + n[8]
+    assert struct.unpack_from("<2H6f2I", out, keys) == (0, 0, 1, 0, 0, -1, 10, 20, 0xffffffff, 0) and struct.unpack_from("<2H", out, keys + 36) == (5, 0x8000)
+    row = np.frombuffer(out, np.dtype([("p", "<f4", 4), ("c", "<u4")]), 4, keys - 80)
+    assert row["p"][:, :2].tolist() == [[0, 0], [64, 0], [0, 32], [64, 32]] and row["p"][0, 2:].tolist() == [0, 1] and row["c"][0] == 0xffff8000
+    for broken in (b"", bytes(400), struct.pack("<3I", 0x1b1, 9, V) + bytes(60)):
+        with pytest.raises((ValueError, struct.error)):
+            screens.play(broken)
+
+
+def test_the_viewer_counts_motions_in_the_same_way():
+    text = open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read()
+    assert len(re.search(r"I_BRAKE, I_RAIL, I_WIN, MOVES \};", text)[0]) and len(re.search(r"enum \{ (I_[^}]*), MOVES \}", text)[1].split(",")) == len(play.MOTIONS)
+
+
 def test_sounds_of_the_team_are_found_or_silent():
     out = sound.pick(lambda n: b"", set())
-    n = len(sound.PICKED)
+    picked = len(sound.PICKED); n = picked + 3 * sound.VOICES
     assert struct.unpack_from("<4s3I", out) == (b"SHS1", n, 0, 0) and out[16:] == bytes(16 * n)
     out = sound.pick(lambda n: struct.pack(">H2Bb7x", sound.PICKED[0], 1, 4, 0), {"se_a_tbl.bin"})     # its bank is missing
     assert out[16:] == bytes(16 * n)
-    names = re.search(r"enum \{ (S_[^}]*), SOUNDS \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
-    assert len(names[1].split(",")) == n                                       # the viewer counts them in the same way
+    names = re.search(r"enum \{ (S_[^}]*), VOICE, SOUNDS = VOICE \+ 30 \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
+    assert len(names[1].split(",")) == picked                                 # the viewer counts them in the same way
 
 
 def test_music_goes_on_without_a_click(monkeypatch):
@@ -546,5 +677,37 @@ def test_real_sounds_of_the_team(files):
     data = sound.pick(files.read, set(files.names()))
     count, size = struct.unpack_from("<2I", data, 4)
     heads = [struct.unpack_from("<I2HB", data, 16 + 16 * i) for i in range(count)]
-    assert all(500 < n <= 65534 and 4000 < rate <= 44100 and loud for _, n, rate, loud in heads)
-    assert len(data) == 16 + 16 * count + size and size < 600 << 10                 # sound memory has 2 MB
+    assert all(500 < n <= 65534 and 4000 < rate <= 44100 and loud for _, n, rate, loud in heads[:len(sound.PICKED)])
+    assert count == len(sound.PICKED) + 30 and len(data) == 16 + 16 * count + size and size < 700 << 10                 # sound memory has 2 MB
+
+
+@real
+def test_real_voices(files):
+    teams = next(v for v in map(sound.voices, files.programs()) if v)
+    numbers = teams[0]
+    assert len(teams) == 4 and len(set(sum(teams, []))) == 120
+    data = sound.pick(files.read, set(files.names()), spoken=numbers)
+    count, size = struct.unpack_from("<2I", data, 4)
+    assert all(struct.unpack_from("<I2HB", data, 16 + 16 * i)[1] > 500 for i in range(count)) and size < 1 << 20
+
+
+@real
+def test_real_screens(files):
+    """every scene the viewer asks for is there, and nothing points beyond its end"""
+    one = archive.one
+    want = {"title": {"LOGO": [], "TITLE": []}, "stage": {"STAGE": ["In", "Loop", "Out"]},
+            "over": {"RING": [], "ZANKI": ["Speed", "Fly", "Power"], "FCHG": ["SF", "FP", "PS"], "SFA": ["Zero", "Before", "Loop", "On"], "FLYMETER": [], "LVUP": ["Lv1", "Lv2", "Lv3"],
+                     "PAUSE": ["Normal", "n01", "n02", "n03", "n04", "Normal02", "Set", "s01", "s02", "s03"], "PAUSE_TEXT": ["03", "04", "07", "08"], "RESULT": list("ABCDE")}}
+    for kind, data in ("title", screens.title(files, one)), ("over", screens.over(files, one)), ("stage", screens.stage(files, one, "s01")):
+        pics, scenes, labels, things, faces, corners, keys, size = struct.unpack_from("<8I", data, 4)
+        at = 48 + 12 * pics
+        names = [data[at + 40 * scenes + 16 * i:][:12].split(b"\0")[0].decode() for i in range(labels)]
+        for i in range(scenes):
+            name, first, count, thing, many, key, steps, ticks = struct.unpack_from("<12s7I", data, at + 40 * i)
+            have = names[first:first + count]
+            assert set(want[kind].pop(name.split(b"\0")[0].decode(), [])) <= set(have) and thing + many <= things and key + steps <= keys and ticks
+        assert not want[kind]
+        for i in range(faces):
+            pic, n, first = struct.unpack_from("<2HI", data, at + 40 * scenes + 16 * labels + 8 * things + 8 * i)
+            assert (pic < pics or pic == 0xffff) and first + n <= corners
+        assert size < 3 << 20

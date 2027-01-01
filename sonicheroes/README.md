@@ -4,8 +4,8 @@ Liest Level, Himmel, Gegenstände mit ihrem Platz, Figuren mit ihren Bewegungen,
 Dreamcast passen: Dreiecke in Reihen, Ecken mit 16 Bit, Bilder mit VQ und kleineren Kopien, Ton als ADPCM.
 
 **Das ist ein Konverter mit einem Viewer, kein vollständiger Port.** Im Viewer kann man durch ein Level fliegen oder mit Sonic, Tails und Knuckles hindurchlaufen:
-Ringe sammeln, Kisten und Käfige öffnen, Gegner treffen und getroffen werden, mit Punkten, Leben, Kontrollpunkten, Teamangriff und Tönen. Das ist eigener Code
-nach den Werten des Originals. Menüs, Schienen, Zwischenfilme und Bossgegner gibt es nicht.
+Titelbild, Levelname, Anzeige, Pause und Ergebnis, Ringe sammeln, Kisten und Käfige öffnen, Gegner treffen und getroffen werden, mit Punkten, Leben, Kontrollpunkten,
+Teamangriff, Tönen und Stimmen. Das ist eigener Code nach den Werten des Originals. Mit einer Vollversion gibt es dazu die Auswahl von Team und Level und die Zwischenfilme; Bossgegner gibt es nicht.
 
 ```sh
 python sonicheroes/tools/convert.py /ordner/heroes_trial.exe ZIEL            # die Demo, so wie sie heruntergeladen wurde
@@ -13,9 +13,9 @@ python sonicheroes/tools/convert.py "/ordner/SONICHEROES" ZIEL --levels s01  # e
 python -m pytest sonicheroes/tests                                           # mit HEROES=/ordner/heroes_trial.exe auch gegen die Demo
 ```
 
-Gebraucht werden Python, numpy und Pillow. Aus dem Spiel wird nichts gestartet. Wo Gegenstände stehen, wie sie sich drehen und was leuchtet, steht zum
-Teil nur im Programm der Demo; dafür wurde es zerlegt und gelesen, aber nie ausgeführt und nicht übernommen. Drei Tabellen (die Farben des Regenbogens,
-das Tempo der Figuren, die Wege durch die Loopings) liest der Konverter aus dem Programm deiner eigenen Version; findet er sie nicht, nimmt er eigene, gerundete Werte und sagt es. In diesem Repository liegen keine Daten
+Gebraucht werden Python, numpy und Pillow, für die Filme auch FFmpeg (`--no-films` lässt sie weg: eine Minute Film braucht 18 MB). Aus dem Spiel wird nichts gestartet. Wo Gegenstände stehen, wie sie sich drehen und was leuchtet, steht zum
+Teil nur im Programm der Demo; dafür wurde es zerlegt und gelesen, aber nie ausgeführt und nicht übernommen. Sechs Tabellen (die Farben des Regenbogens,
+das Tempo der Figuren, die Wege durch Loopings und auf Schienen, welche Stimme wozu gehört, die Reihenfolge von Filmen und Leveln, die Grenzen der Noten) liest der Konverter aus dem Programm deiner eigenen Version; findet er sie nicht, nimmt er eigene, gerundete Werte oder lässt es weg und sagt es. In diesem Repository liegen keine Daten
 des Spiels. Die Demo (`heroes_trial.zip`, 139 MB, mit dem Level `s01`) gibt es bei
 [archive.org](https://archive.org/details/heroes_trial).
 
@@ -24,7 +24,20 @@ Dieses Projekt gehört nicht zu Sega.
 
 ## Ansehen auf der Dreamcast
 
-`viewer/` zeigt, was der Konverter geschrieben hat: Es fliegt frei durch ein Level, lässt das Team hindurchlaufen (Y) und dreht einzelne Modelle.
+`viewer/` beginnt mit dem Titelbild: **Start** spielt das erste Level. In der Pause (Start) geht es weiter, von vorn los, zu den Einstellungen (freie Kamera, X und B tauschen) oder zurück
+zum Titel. Sind mehrere Teams oder Level auf der Disc, kommt nach Start eine Auswahl: links und rechts das Team, hoch und runter das Level; "From the beginning" spielt die ganze
+Reihe mit den Filmen dazwischen. Start oder A überspringt einen Film. Bei der Demo fällt die Auswahl weg, sie hat nur ein Team und ein Level. **B** im Titelbild zeigt stattdessen alles, was der Konverter geschrieben hat: frei durch ein Level fliegen, das Team hindurchlaufen lassen (Y), einzelne Modelle drehen.
+
+| Beim Spielen | |
+|---|---|
+| Stick; L, R | laufen; Kamera drehen |
+| A | springen; in der Luft: Sonic greift an, Tails fliegt, Knuckles gleitet; auf einer Schiene: abspringen |
+| X | Wirbel, Donnerschuss oder Feuerschlag; auf einer Schiene: ducken und schneller werden |
+| Y, B | wer vorn ist, wie es die Zeichen oben rechts zeigen |
+| L und R zusammen | Teamangriff, wenn die Leiste voll ist |
+| Start | Pause |
+
+Beim Ansehen der Dateien:
 
 ```sh
 source $KOS_BASE/environ.sh
@@ -48,8 +61,8 @@ sonicheroes/viewer/keys.sh /voller/pfad/zu/ZIEL /ordner/bilder "x s c Up:1"    #
 
 `test.sh` spielt mit einer Datei `PLAY.TXT` auch vorgegebene Tasten ab, siehe `acted()` in `viewer.c`.
 
-In Flycast mit 16 MB belegt das Level der Demo mit allen Gegenständen und dem Team 4,7 MB Speicher; 1,2 MB Grafikspeicher bleiben frei. Beim Laufen durch fünf
-Stellen des Levels zeigt es dort 38 bis 53 Bilder in der Sekunde, mit vielen Gegnern und Explosionen auf einmal auch weniger; das Original läuft mit 60. Bei wenigen
+In Flycast mit 16 MB belegt das Level der Demo mit allen Gegenständen und dem Team 5,8 MB Speicher; 0,7 MB Grafikspeicher bleiben frei. Beim Laufen durch den
+Anfang des Levels zeigt es dort 37 bis 44 Bilder in der Sekunde, dicht vor mehreren Gegnern etwa 30; das Original läuft mit 60. Bei wenigen
 Bildern bleibt das Spieltempo gleich, solange es mindestens 10 sind. Flycast bildet den Speicher der Konsole nicht genau nach: Eine echte wird eher langsamer sein.
 Alle Tasten wurden in Flycast mit einem nachgebildeten Controller geprüft. **Auf einer echten Konsole lief es noch nicht.**
 
@@ -73,7 +86,15 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
   Kugel und Schutzschild haben die Modelle und Funken des Spiels.
 - **Reichweite, Dauer und Takt** der Angriffe, die Schüsse der fliegenden Gegner, Schild und Schuhe, Federn, Sprungrampen und Kanonen folgen den Zahlen aus Programm
   und Level. Drei Federn nebeneinander werfen senkrecht hoch und geben einmal, was in ihnen steckt.
-- **Kamera:** Sie steht, wo die Kameradatei des Levels sie haben will: 316 Bereiche mit eigenem Ort, Ziel und Abstand.
+- **Stärke:** Gegner halten so viel aus wie im Original, und mit jeder Stufe treffen Sonic im Flug, Knuckles' dritter Schlag und sein Aufprall härter; der Aufprall reicht ab Stufe 2
+  weiter, auf Stufe 3 bleiben Feuer zurück. Der Wirbel ist eine Säule, 20 breit und 120 hoch, und dreht Gegner um. Beim Teamangriff fliegt Sonic als Licht von
+  einem Gegner zum nächsten, in Bögen wie im Original, höchstens 180 Takte lang; nach 470 Takten und einem weißen Blitz sind alle im Umkreis von 300 getroffen. Eine eigene Explosion hat der Angriff auch dort nicht.
+- **Bonusringe:** Jede Figur kann einen der drei nehmen; wer alle drei hat, bekommt 10 Ringe.
+- **Stimmen:** Sonic, Tails und Knuckles sprechen beim Angriff, beim Wechsel, auf Schienen, 16 Takte nach Beginn von Knuckles' Sturzflug und wenn jemand langsam über eine hohe Kante tritt. Jede Figur
+  spricht zu Ende, bevor sie wieder etwas sagt. Sprache mit `--language`; die Demo hat Englisch.
+- **Titel, Levelname, Anzeige, Pause, Ergebnis** haben die Bilder und Bewegungen des Spiels, die Ziffern stehen an seinen Plätzen.
+- **Ergebnis:** Unter 90 Sekunden gibt es 50000 Punkte, danach für jede Sekunde 80 weniger; jede Stufe einer Figur zählt 500. Die Noten A bis E haben die Grenzen des Levels und des Teams.
+- **Kamera:** Sie steht, wo die Kameradatei des Levels sie haben will: 316 Bereiche mit eigenem Ort, Ziel und Abstand, und wechselt so schnell, wie es dort steht.
 - **Loopings:** 15 Wege führen das Team hindurch, in beide Richtungen.
 - **Punkte, Leben, Kontrollpunkte:** Ringe, Gegner und Kisten zählen wie im Original, 100 Ringe geben ein Leben. Nach einem Sturz geht es am letzten Kontrollpunkt
   weiter, ohne Leben beginnt das Level neu.
@@ -83,10 +104,14 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
 
 Bewusst oder noch anders:
 
-- Nach Augenmaß eingestellt, nicht gelesen: wie weit der Teamangriff reicht und wie er aussieht, wie lange der Wirbel dauert, der Umkreis von Knuckles' Aufprall, das
-  Mindesttempo im Looping, wie weich die Kamera von einem Bereich in den nächsten wechselt, das Funkeln beim Einsammeln und wie Käfige zerfallen.
-- Stufen der Figuren werden an Kontrollpunkten gezählt, machen die Angriffe aber nicht stärker.
-- Die großen Bonusringe und die Schienen wirken nicht. Die Figuren sprechen nicht.
+- Nach Augenmaß eingestellt, nicht gelesen: das Funkeln beim Einsammeln, wie Käfige zerfallen, und der Ruf an der Kante: Im Original ruft, wer dort stehen bleibt und schwankt.
+- **Filme und Auswahl** hat die Demo nicht. Geprüft sind sie mit einem selbst gemachten Film und einem nachgestellten Spielordner mit zwei Teams und zwei Leveln, nicht mit denen des
+  Spiels. Die Auswahl sieht anders aus als im Original. Filme haben 256 x 256 Punkte und 15 Bilder in der Sekunde; Szenen, die das Spiel selbst zeichnet, fehlen.
+- **Andere Teams** laufen mit ihren Werten, Stimmen und Bewegungen, aber mit den Gegenständen und Kameras des ersten Teams, denselben Bildern in der Anzeige und denselben drei Angriffen.
+- **Stimmen** zu Treffern, Stufen, Noten und beim Warten liegen in einer Datei, die der Demo fehlt (`SH_VOICE_E.afs`). Der Konverter liest sie nicht.
+- **Schienen** kommen in der Demo nicht vor. Sie sind nach dem Programm gebaut, aber nur mit einer erfundenen Schiene geprüft.
+- **Bossgegner:** Die Demo enthält keinen einzigen, weder Modelle noch Bewegungen. Ohne Vorlage lassen sie sich nicht nachbauen.
+- Auf dem Titelbild steht "Press Enter key", weil es ein Bild der PC-Version ist.
 - Bilder haben die Größe des Originals, höchstens 256 Punkte (vier der 84 Bilder im Level haben im Original 512); Farben und Ecken sind gerundet. `--limit 128` spart Speicher.
 - Die Musik springt bis zu 2 Sekunden später zurück als im Original, an einer leisen Stelle; zu hören ist dieselbe Folge.
 
@@ -103,10 +128,12 @@ Bewusst oder noch anders:
 | `*_dff.one`, `comobj.one`, `en_*.one`, `sNNobj.one` | Figuren, Gegner, Gegenstände | mit Knochen, Formen und Spiegelung |
 | `bgm/*.adx`, `sound/*.pac` | Musik, Töne | ja; was zwei Merker je Ton bedeuten, ist nicht bekannt |
 | `*_anm.one`, `*.anm`, `*.dma` | Bewegungen | ja |
+| `advertise/*`, `game_disp*.one`, `resulta_disp*.one`, `stgtitle/*`, `font/*` | Titel, Anzeige, Pause, Ergebnis, Levelname | was der Viewer zeigt |
 | `sNN_db.bin`, `_pb`, `_p1` | was wo im Level steht | Platz und Werte ja; gezeigt werden die Arten aus `s01` |
 | `sNN_cam.bin` | Bereiche der Kamera | ja, für das erste Team; neun Arten der Führung, die übrigen folgen dem Team |
-| `se_*_tbl.bin` | welcher Ton wozu | die 31 Töne, die der Viewer braucht |
-| `*.exe` | Programm des Spiels | nur die drei Tabellen; wird nie gestartet |
+| `se_*_tbl.bin` | welcher Ton wozu | die 43 Töne und je Team 30 Stimmen, die der Viewer braucht |
+| `movie/*.sfd` | Filme | ja, über FFmpeg |
+| `*.exe` | Programm des Spiels | nur die sechs Tabellen; wird nie gestartet |
 | `sNN_light.bin` | Licht | ja |
 | `textures/eff_shadow.txd` | Schatten | ja |
 | `cmn_ptcl.bin`, `sNN_ptcl.bin`, `textures/cmn_effect.txd`, `textures/ef_uv00.txd` | Funken und Spritzer | die Arten in `s01` und alle für Treffer |
@@ -117,5 +144,5 @@ Die Demo wird in etwa 20 bis 30 Sekunden zu 22 MB.
 Byte für Byte dasselbe wie die Demo selbst, und auch ohne lesbares Programm läuft die Umwandlung durch. Level, Figuren, Musik und Töne sollten
 sich lesen lassen, da die Formate dieselben sind. Gegenstände, die es nur in anderen Leveln gibt, nennt der Konverter als unbekannt und zeigt sie nicht.
 
-Die Formate der Ausgabe stehen oben in `bank.py` (Modelle, Bilder), `motion.py` (Bewegungen), `objects.py` (was wo steht), `play.py` (das Team und was es braucht), `ways.py` (Kamera und Loopings), `sound.py` (Musik, Töne) und
+Die Formate der Ausgabe stehen oben in `bank.py` (Modelle, Bilder), `motion.py` (Bewegungen), `objects.py` (was wo steht), `play.py` (das Team und was es braucht), `ways.py` (Kamera, Loopings, Schienen), `screens.py` (Titel, Menüs, Anzeige), `sound.py` (Musik, Töne), `film.py` (Filme), `story.py` (Reihenfolge und Noten) und
 `convert.py` (Rest), alle in `tools/shdata/`.

@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, neogeo, nintendont, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -147,6 +147,10 @@ def run():
         assert all(crazytaxi3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
         from ctdata import convert as ct_convert       # with all its parts, and miniaudio for the music
         assert ct_convert.convert and ct_convert.sound.adpcm([0, 1000, 0, -1000])
+        assert all(purereality._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", *purereality.MUSIC))
+        import numpy as np
+        import alltag                                  # with the language of its world
+        assert purereality._choose().make and len(alltag.pack(alltag.build(np.zeros((60, 60), "<i2"), (-1500, -1500), 50, (0, 0, 0), scene=True))) > 9000
         assert all(racer._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENSE"))
         from racerdata import convert as racer_convert, disc as racer_disc
         assert racer_convert.track and racer_disc.build
@@ -172,6 +176,15 @@ def run():
             f.write((b"NEO\1" + (131072).to_bytes(4, "little") * 3 + bytes(8) + (262144).to_bytes(4, "little")).ljust(4096, b"\0")
                     + bytes(256) + b"EN-OEG" + bytes(131072 * 3 - 262) + bytes(range(256)) * 1024)
         assert len(neogeo.build(os.path.join(tmp, "test.neo"), os.path.join(tmp, "neogeo"))) == 2
+        with open(os.path.join(tmp, "test.pce"), "wb") as f:
+            f.write(bytes(8192))
+        assert len(pcecd.build("", os.path.join(tmp, "pcecd"))) == len(pcecd.build(os.path.join(tmp, "test.pce"), os.path.join(tmp, "pcecd"))) == 2
+        with open(os.path.join(tmp, "test.md"), "wb") as f:
+            f.write((bytes(256) + b"SEGA MEGA DRIVE ").ljust(8192, b"\0"))
+        assert len(megadrive.build(os.path.join(tmp, "test.md"), os.path.join(tmp, "megadrive"))) == 2
+        with open(os.path.join(tmp, "test.j64"), "wb") as f:
+            f.write(bytes(0x400) + b"\4\4\4\4\0\x80\x20\0" + bytes(0x2000))
+        assert len(jaguar.build(os.path.join(tmp, "test.j64"), os.path.join(tmp, "jaguar"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image

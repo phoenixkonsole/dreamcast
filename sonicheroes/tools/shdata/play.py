@@ -1,5 +1,7 @@
 """What it takes to run through a level: the team, what it throws and what comes of a hit. (c) 2026 Pascal Papara, GPL v3.
 
+TEAM.SHM ... for Sonic, Tails and Knuckles; TEAM1, TEAM2, TEAM3 for Shadow's, Amy's and Espio's team where the game has them. In all of them the fast one, the one who flies and the strong one
+are called as in the first team.
 TEAM.SHM, TEAM.SHN: the models and the motions of the three, the models of attacks and shots; "ef 00", "ef 01" ...: squares with the pictures of cmn_ptcl.bin,
 "it 1", "it 2" ...: those of what is in the boxes; "shade": the shadow under the feet.
 TEAM.SHP, little end first: SHP1, u32 colours, numbers of each, sprays, motions of each; then
@@ -23,15 +25,34 @@ FALLBACK = [[60, 2, 30, 30, top, .5, 1.5, 3, .2, .5, 1.5, 2.5, 3.5, 5, .1, quick
 RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
            (4, 26, 31), (10, 22, 31))
 STEPS = 90
-MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly glind break_a".split()
-OTHER = {"so": {"dam_a": "dam_mid_a", "atc": "pow_rot", "fly": "fly_idle"}, "ta": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_bomb", "fly": "fly_slow"},
-         "kn": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_01", "fly": "fly_glind"}}
-WHO = ("so", "sn", "sonic_locator"), ("ta", "ta", "tails_locator"), ("kn", "kn", "knuckles_locator")
+MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b".split()
+# the names differ a little from figure to figure: the first one that is there is taken; fast, flying, strong
+OTHER = ({"dam_a": "dam_mid_a dam_m_a", "atc": "atc_ham atc_shuri pow_rot pow_rot_half", "fly": "fly_idle", "atc_dash": "atc_dash jump_trngl pow_jump jump_a", "mid_run": "mid_run slow_run",
+          "top_run": "top_run mid_run slow_run"},
+         {"dam_a": "dam_m_a dam_mid_a", "atc_dash": "jump_trngl jump_a", "atc": "atc_bomb atc_chao atc_hari pow_rot", "fly": "fly_slow", "walk": "walk slow_run fly_slow", "fly_glind": "fly_glind fly_idle"},
+         {"dam_a": "dam_m_a dam_mid_a", "atc_dash": "jump_trngl jump_atc jump_batt jump_a", "atc": "atc_01 atc_gun atc_b atc_a atc_batt atc_press atc_start", "fly": "fly_glind"})
+ALWAYS = {"idle": "idle idle_half", "jump_b": "jump_b jump_b_half", "win_b": "win_b win"}
+NAMES = "sonic_locator", "tails_locator", "knuckles_locator"
+CAST = ("so", "ta", "kn"), ("sh", "ro", "om"), ("am", "cr", "bi"), ("es", "be", "ve")       # fast, flying, strong
+MODEL = {"so": "sonic", "ta": "tails", "kn": "knuckles", "sh": "shadow", "ro": "rouge", "om": "omega", "am": "amy", "cr": "cream", "bi": "big", "es": "espio", "be": "bee", "ve": "vector"}
 TAILS, S = "ta_sippo", objects.Spray
 SHOW = {objects.COMMON: "ef_barrier ef_bomb ef_chrball ef_chrball2 ef_chrball3 ef_dush ef_fdunk_fire ef_fdunk_hita ef_fdunk_hitb ef_tornado ef_tornade ef_tornadeb ef_tornado_ring ef_tshoot_main "
         "ef_tshoot_sub ef_tshoot_hita ef_tshoot_hitb obj_ring obj_boxc_x obj_boxc_y obj_boxc_z".split(),
         "en_common.one": ["en_ef_canshot", "en_ef_canfire", "en_powcore"]}
-NEEDED = [f"playmodel/{k}_{x}.one" for k, _, _ in WHO for x in ("dff", "anm")]
+
+
+def there(names):
+    """the teams all of whose files are there"""
+    return [t for t, who in enumerate(CAST) if names.issuperset(f"playmodel/{k}_{x}.one" for k in who for x in ("dff", "anm"))]
+
+
+def motion_of(own, place, wanted):
+    """the name of a motion of a figure. own: all of it has, each with two letters in front"""
+    for m in (OTHER[place].get(wanted) or ALWAYS.get(wanted, wanted)).split():
+        for n in own:
+            if n[2:] == "_" + m:
+                return n
+    return None
 
 
 def rainbow(program):
@@ -51,7 +72,7 @@ def rainbow(program):
 
 
 def numbers(program):
-    """three rows of numbers for the player from a program, or None. They are known by their build: 33 numbers each; the 10th to 15th, the same in all three, are
+    """three rows of numbers for each of the teams from a program: fast, flying, strong; or None. They are known by their build: 33 numbers each; the 10th to 15th, the same in all three, are
     five steps from jogging to dashing, each higher than the one before, and how quickly"""
     found = []
     for shift in range(4):
@@ -67,10 +88,11 @@ def numbers(program):
             for k in range(9, 15):
                 good &= (u[k:k + n] == u[k + 33:k + 33 + n]) & (u[k:k + n] == u[k + 66:k + 66 + n])
         for at in np.flatnonzero(good).tolist():
-            rows = [list(struct.unpack_from("<i32f", program, shift + 4 * at + 132 * i)) for i in range(3)]
-            if all(all(np.isfinite(r)) and max(map(abs, r)) < 1000 and r[4] > .5 and r[28] > 0 for r in rows):
-                found.append((shift + 4 * at, rows))
-    return min(found)[1] if found else None      # more teams may follow: the first one is Sonic's
+            rows = [list(struct.unpack_from("<i32f", program, shift + 4 * at + 132 * i)) for i in range(12) if shift + 4 * at + 132 * (i + 1) <= len(program)]
+            fine = [all(np.isfinite(r)) and max(map(abs, r)) < 1000 and r[4] > .5 and r[28] > 0 for r in rows]
+            if all(fine[:3]):
+                found.append((shift + 4 * at, [[rows[i + k] for k in (0, 2, 1)] for i in range(0, len(rows) - 2, 3) if all(fine[i:i + 3])]))      # in the program the strong one is the second
+    return min(found)[1] if found else None      # the first team is Sonic's
 
 
 def own_rainbow():
@@ -80,23 +102,24 @@ def own_rainbow():
     return [int(r | g << 5 | b << 10) for r, g, b in c]
 
 
-def team(files, sets, pictures, named, spark, shade, run=map, limit=256):
-    """models, motions, numbers, missing pictures, what was read from the program. sets: archive -> convert.Set; named, spark, shade: those of convert.py"""
+def team(files, sets, pictures, named, spark, shade, run=map, limit=256, which=0):
+    """which: 0 to 3, see CAST. models, motions, numbers, missing pictures, what was read from the program. sets: archive -> convert.Set; named, spark, shade: those of convert.py"""
     have, parts, moves, row = dict(pictures), [], [], {}
-    for k, short, model in WHO:
+    for place, k in enumerate(CAST[which]):
         s, a = sets(f"playmodel/{k}_dff.one"), sets(f"playmodel/{k}_anm.one")
         have.update(s.pictures)
-        parts.append((model, s.parts(model)))
+        parts.append((NAMES[place], s.parts(MODEL[k] + "_locator")))
         own = dict(a.motions())
         for m in MOTIONS:
-            n = f"{short}_{OTHER[k].get(m, m)}"
-            if n in own:
-                row[k, m] = len(moves) + 1
+            n = motion_of(own, place, m)
+            if n:
+                row[place, m] = len(moves) + 1
                 moves.append((n, own[n]))
         if k == "ta":
             parts.append((TAILS, s.parts(TAILS)))
             for m in MOTIONS:                           # jump_a: jump_ta_a
-                n = "ta_" + (re.sub(r"_([a-e])$", r"_ta_\1", OTHER[k].get(m, m)) if re.search(r"_[a-e]$", m) else OTHER[k].get(m, m) + "_ta")
+                n = row.get((place, m)) and moves[row[place, m] - 1][0]
+                n = n and (re.sub(r"_([a-e])$", r"_ta_\1", n) if re.search(r"_[a-e]$", m) else n + "_ta")
                 if n in own:
                     row["tail", m] = len(moves) + 1
                     moves.append((n, own[n]))
@@ -124,8 +147,8 @@ def team(files, sets, pictures, named, spark, shade, run=map, limit=256):
     for p in files.programs():
         colours, speeds = colours or rainbow(p), speeds or numbers(p)
     found = colours is not None, speeds is not None
-    colours, speeds = colours or own_rainbow(), speeds or FALLBACK
-    table = [row.get((k, m), 0) for k in ("so", "ta", "kn", "tail") for m in MOTIONS]
+    colours, speeds = colours or own_rainbow(), speeds[min(which, len(speeds) - 1)] if speeds else FALLBACK
+    table = [row.get((k, m), 0) for k in (0, 1, 2, "tail") for m in MOTIONS]
     data = b"SHP1" + struct.pack("<4I", len(colours), len(speeds[0]), len(sprays), len(MOTIONS)) + struct.pack(f"<{len(colours)}H", *colours) + bytes(len(colours) % 2 * 2)
     data += b"".join(struct.pack("<33f", *r) for r in speeds) + b"".join(s.write(len(parts) + i) for i, s in enumerate(sprays)) + struct.pack(f"<{len(table)}H", *table)
     return b.write(run), motion.write(moves), data, b.missing, found

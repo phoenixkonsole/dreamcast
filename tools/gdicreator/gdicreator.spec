@@ -18,9 +18,11 @@ racer = os.path.join(here, "..", "..", "racer", "tools")
 speeddreams = os.path.join(here, "..", "..", "speeddreams", "tools")
 avp = os.path.join(here, "..", "..", "avp", "tools")
 crazytaxi3 = os.path.join(here, "..", "..", "crazytaxi3", "tools")
+purereality = [os.path.join(here, "..", "..", "purereality", p) for p in ("convert", "scan", "vm", "demo")]
 racekit = os.path.join(here, "..", "..", "racekit", "tools")
 torcs = os.path.join(here, "..", "..", "torcs", "tools")
 sys.path[:0] = [d3dc, sedc, rtcw, et, quake2, renegade, mohaa, jediknight, redline, sodium, racer, speeddreams, torcs, avp, crazytaxi3, racekit]
+sys.path += purereality
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -29,7 +31,7 @@ binaries = [(os.path.join(r, f), os.path.join("wasmtime", os.path.relpath(r, roo
 assert binaries, "no wasmtime library"
 datas = []
 datas += [(os.path.join(here, "resources", f), "resources")
-          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm", "neotiles.wasm")]
 datas += [(os.path.join(here, "resources", "tdm", f), os.path.join("resources", "tdm"))
           for f in ("1ST_READ.BIN", "IP.BIN", "doomscript.wasm")]
 datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resources", "browser"))
@@ -53,6 +55,10 @@ hidden += ["creator.avp", "avpdata", "avpdata.convert"]
 datas += [(os.path.join(here, "resources", "crazytaxi3", f), os.path.join("resources", "crazytaxi3")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT")]
 hidden += ["creator.crazytaxi3", "ctdata", "rk", "rk.tex", "rk.mesh"]
 hidden += ["ctdata." + f[:-3] for f in os.listdir(os.path.join(crazytaxi3, "ctdata")) if f.endswith(".py") and f != "__init__.py"]
+datas += [(os.path.join(here, "resources", "purereality", f), os.path.join("resources", "purereality")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", "TAG.PRM", "NACHT.PRM", "KAMPF.PRM")]
+datas += [(os.path.join(purereality[3], "alltag.prl"), ".")]
+hidden += ["creator.purereality", "choose", "scene", "baked", "relief", "share", "shrink", "assets", "pak", "package", "kismet", "ue4scan", "alltag",
+           "assembler", "blueprint", "bundle", "logic", "machine", "natives", "values", "world"]
 hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.order", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.renegade", "rendata"]
@@ -67,7 +73,7 @@ for key in ("jk2", "ja"):
     datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.jedi", "creator.jk2", "creator.ja", "jkdata"]
 hidden += ["jkdata." + f[:-3] for f in os.listdir(os.path.join(jediknight, "jkdata")) if f.endswith(".py") and f != "__init__.py"]
-for key in ("cromag", "dullsville", "neogeo", "nintendont", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
+for key in ("cromag", "dullsville", "jaguar", "megadrive", "neogeo", "nintendont", "pcecd", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
         datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]
@@ -89,7 +95,7 @@ hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
 hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, et, quake2, renegade, mohaa, jediknight, redline, sodium, racer, speeddreams, torcs, avp, crazytaxi3, racekit], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, et, quake2, renegade, mohaa, jediknight, redline, sodium, racer, speeddreams, torcs, avp, crazytaxi3, racekit, *purereality], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"

@@ -140,11 +140,32 @@ ENTRIES = (
           "Cartridges with a chip for protection do not run. Games themselves do not come along.",
           0, "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs", "Games", bare=True,
           alone="No game: open the lid and put in a CD of the Neo Geo"),
+    Entry("pcecd", "PC Engine CD", SYSTEM, "CDs and HuCards of the PC Engine and TurboGrafx-16",
+          "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "
+          "Put one game or many on a disc: with several there is a menu, and the CD can be swapped while the game runs. "
+          "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.",
+          0, "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip", "Games", bare=True,
+          alone="No game: open the lid and put in a CD of the PC Engine"),
+    Entry("megadrive", "Mega Drive, Mega CD and 32X", SYSTEM, "Cartridges and discs of three consoles on the Dreamcast",
+          "An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD and the CD 32X, with recompilers for all four "
+          "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
+          "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.",
+          0, "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso", "Games"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("purereality", "PureReality", SYSTEM, "A day in a level of your own Unreal Engine 4 game",
+          "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
+          "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
+          "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.",
+          0, "Folder of a game with the Unreal Engine 4 (its .pak files in it)", "Levels"),
+    Entry("jaguar", "Atari Jaguar", SYSTEM, "Homebrew and CDs for the Jaguar on the Dreamcast",
+          "An emulator for modules, programs and Jaguar CDs, with recompilers for all three processors. It needs no BIOS and no other "
+          "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
+          "speed, large 3D scenes do not. Games themselves do not come along.",
+          0, "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

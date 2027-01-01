@@ -148,7 +148,7 @@ def test_every_text_is_translated():
     from creator import catalog, lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "neogeo.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "purereality.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "neogeo.py", "nintendont.py", "pcecd.py", "megadrive.py", "jaguar.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -456,3 +456,12 @@ def test_dark_mod_list_is_complete():
     files = tdm._files()
     assert len(files) == 62 and len({n for _, _, n in files}) == 62 and all(len(h) == 64 for h, _, _ in files)
     assert all(n.endswith(".pk4") and ".." not in n for _, _, n in files)
+
+
+def test_spec_names_resources():
+    """what lies directly in resources is named one by one in the spec, else the packages lack it"""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(here, "gdicreator.spec"), encoding="utf-8") as f:
+        spec = f.read()
+    top = os.path.join(here, "resources")
+    assert [f for f in os.listdir(top) if os.path.isfile(os.path.join(top, f)) and f'"{f}"' not in spec] == []

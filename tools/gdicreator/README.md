@@ -21,7 +21,11 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
+| [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
+| [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
+| [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -227,6 +231,24 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 OUTPUT DEMO --cdi
 
 After changes: `make -C crazytaxi3/game creator`.
 
+### PureReality
+
+Makes a disc from a level of **your own game with the Unreal Engine 4**: its place, figures and movements, and in it a day by PureReality
+with work, a shop, drawers to search, keys to press in time, sparring, day and night. The story and the rules of the game do not come along.
+Choose the folder of the game or its `.pak` file and, if you like, one level.
+
+It needs a game that is not encrypted (many are, and the creator does not open those), Unreal Engine 4.12 to 4.27, and a grown person with
+movements for standing and walking. A large level takes one to three minutes and needs about 2 GB of memory. The images contain data of
+your game and are only for yourself. Tested in Flycast only, not on a real console.
+Controls and limits: [purereality/README.md](../../purereality/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py GAME --purereality OUTPUT --gdi
+python tools/gdicreator/gdicreator.py GAME --purereality OUTPUT --maps LEVEL --cdi
+```
+
+After changes: `make -C purereality/dc creator`.
+
 ### Wolfenstein: Enemy Territory
 
 The free game with a **split screen for up to four players** on one console. The creator downloads version 2.60b (276 MB)
@@ -366,6 +388,53 @@ python tools/gdicreator/gdicreator.py --neogeo OUTPUT --cdi
 
 After changes: `make -C neogeo creator`.
 
+### PC Engine CD
+
+An emulator for the PC Engine and the TurboGrafx-16 with their CD units, **without a BIOS and without a System Card**. It takes CDs (CUE with BIN
+or WAV, CCD with IMG, or a single ISO, BIN or IMG file) and HuCards (`.pce`, `.sgx`, also inside `.zip`). Give it one file or a folder with any number of
+both: with more than one game the disc starts with a list, and in the creator you choose which ones go onto the disc. Music tracks stay music tracks of
+the Dreamcast disc. All CDs together can have 94 of them.
+
+**Swapping CDs:** the menu (L + R + Start) puts another CD of the disc into the unit while the game runs, for games on two CDs.
+
+**Without a game** the creator makes a disc that asks for an original CD of the PC Engine: open the lid, change the disc, close the lid.
+Whether the drive of a real Dreamcast goes along with it is **not tested**.
+
+What was tried and how fast it was, in Flycast only, is in [pcecd/README.md](../../pcecd/README.md) (German).
+Only pass on discs with games you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py GAME.cue --pcecd OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER --pcecd OUTPUT --cdi
+python tools/gdicreator/gdicreator.py --pcecd OUTPUT --cdi
+```
+
+After changes: `make -C pcecd creator`.
+
+### Mega Drive, Mega CD and 32X
+
+An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD (Sega CD) and the CD 32X, without a BIOS or firmware of
+the consoles. Give it one game or a folder with as many as you like: `.md`, `.gen`, `.bin`, `.smd`, `.32x`, also in ZIP files, and discs as
+CUE with BIN or WAV, CCD with IMG, or ISO. With more than one game the disc starts with a list. Music tracks stay music tracks; choose the CUE
+or CCD for that.
+
+**Changing discs:** L + R + Start opens the menu, "Change the disc" lists the other discs on your Dreamcast disc. The game notices an open lid and
+then the new disc, as on the console. Put all discs of a game into one folder.
+
+**Saved states:** "Save the state" and "Load the state" in the same menu, three places for each game, for all four systems. They stay until you
+switch off or start another game. Small ones, which most Mega Drive games have, also go to the memory card.
+
+Mega Drive games run at full speed with very few exceptions. For the **32X** the Dreamcast is not strong enough for everything: it shows fewer
+pictures, and then the two SH-2 get less to do than on the console. What was tried and how fast it was, in Flycast only and never on a real
+console, is in [megadrive/README.md](../../megadrive/README.md) (German). Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_GAME --megadrive OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --megadrive OUTPUT --cdi --maps "MD/Title 1,CD/Title 2"
+```
+
+After changes: `make -C megadrive creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -380,6 +449,23 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 ```
 
 After changes: `make -C nintendont creator`.
+
+### Atari Jaguar
+
+An emulator for homebrew of the Atari Jaguar and Jaguar CD, without a BIOS. Give it a cartridge or program (`.j64`, `.jag`, `.rom`, `.bin`, `.cof`,
+`.abs`), a ZIP with them, an image of a CD (`.cue` with `REM SESSION`, or `.cdi`), or a folder. With more than one the disc starts with a list, and
+CDs can be swapped: in the menu (L + R + Start) or by opening the lid and putting in another disc.
+The same menu saves and loads states of the game, one per game: in the memory, and on the memory card when they are small enough.
+
+Many programs reach full speed, others do not. What was measured, in Flycast only, is in [jaguar/README.md](../../jaguar/README.md) (German).
+Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_FILE --jaguar OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --jaguar OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C jaguar creator`.
 
 ### Sodium Nights
 
@@ -558,7 +644,11 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
+| [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
+| [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
+| [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -767,6 +857,24 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 ZIEL DEMO --cdi
 
 Nach Änderungen: `make -C crazytaxi3/game creator`.
 
+### PureReality
+
+Macht eine Disc aus einem Level **deines eigenen Spiels mit der Unreal Engine 4**: mit seinem Ort, seinen Figuren und Bewegungen, und darin
+ein Tag von PureReality mit Arbeit, Laden, Schubladen, schnellen Tastenfolgen, Übungskampf, Tag und Nacht. Handlung und Regeln des Spiels
+kommen nicht mit. Wähle den Ordner des Spiels oder seine `.pak`-Datei und auf Wunsch ein Level.
+
+Nötig sind ein unverschlüsseltes Spiel (viele sind verschlüsselt, der Creator öffnet diese nicht), Unreal Engine 4.12 bis 4.27 und eine
+erwachsene Figur mit Bewegungen zum Stehen und Gehen. Ein großes Level dauert ein bis drei Minuten und braucht etwa 2 GB Speicher. Die
+Images enthalten Daten deines Spiels und sind nur für dich selbst. Nur in Flycast getestet, nicht auf einer echten Konsole.
+Steuerung und Grenzen: [purereality/README.md](../../purereality/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL --purereality ZIEL --gdi
+python tools/gdicreator/gdicreator.py SPIEL --purereality ZIEL --maps LEVEL --cdi
+```
+
+Nach Änderungen: `make -C purereality/dc creator`.
+
 ### Wolfenstein: Enemy Territory
 
 Das kostenlose Spiel mit **geteiltem Bildschirm für bis zu vier Spieler** an einer Konsole. Der Creator lädt Version 2.60b
@@ -911,6 +1019,54 @@ python tools/gdicreator/gdicreator.py --neogeo ZIEL --cdi
 
 Nach Änderungen: `make -C neogeo creator`.
 
+### PC Engine CD
+
+Ein Emulator für die PC Engine und das TurboGrafx-16 mit ihren CD-Laufwerken, **ohne BIOS und ohne System Card**. Er nimmt CDs (CUE mit BIN
+oder WAV, CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei) und HuCards (`.pce`, `.sgx`, auch in `.zip`). Gib ihm eine Datei oder einen Ordner mit
+beliebig vielen davon: Bei mehr als einem Spiel startet die Disc mit einer Liste, und im Creator wählst du, was auf die Disc kommt. Musikspuren bleiben
+Musikspuren der Dreamcast-Disc. Alle CDs zusammen dürfen 94 davon haben.
+
+**CD-Wechsel:** Das Menü (L + R + Start) legt im laufenden Spiel eine andere CD der Disc ein, für Spiele auf zwei CDs.
+
+**Ohne Spiel** entsteht eine Disc, die nach einer originalen CD der PC Engine fragt: Deckel auf, Disc wechseln, Deckel zu.
+Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**.
+
+Was probiert wurde und wie schnell es war, nur in Flycast, steht in [pcecd/README.md](../../pcecd/README.md).
+Gib nur Discs weiter, deren Spiele du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL.cue --pcecd ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER --pcecd ZIEL --cdi
+python tools/gdicreator/gdicreator.py --pcecd ZIEL --cdi
+```
+
+Nach Änderungen: `make -C pcecd creator`.
+
+### Mega Drive, Mega CD und 32X
+
+Ein Emulator für Module des Mega Drive und des 32X und für Discs des Mega CD (Sega CD) und des CD 32X, ohne BIOS oder Firmware der Konsolen.
+Gib ihm ein Spiel oder einen Ordner mit beliebig vielen: `.md`, `.gen`, `.bin`, `.smd`, `.32x`, auch in ZIP-Dateien, und Discs als CUE mit BIN
+oder WAV, CCD mit IMG oder ISO. Bei mehreren Spielen beginnt die Disc mit einer Liste. Musikspuren bleiben Musikspuren; wähle dafür die CUE
+oder die CCD.
+
+**Discs wechseln:** L + R + Start öffnet das Menü, „Disc wechseln“ zeigt die anderen Discs auf deiner Dreamcast-Disc. Das Spiel merkt einen
+offenen Deckel und danach die neue Disc, wie auf der Konsole. Lege dafür alle Discs eines Spiels in einen Ordner.
+
+**Spielstände an beliebiger Stelle:** „Stand sichern“ und „Stand laden“ im selben Menü, drei Plätze je Spiel, auf allen vier Systemen. Sie
+bleiben, bis du ausschaltest oder ein anderes Spiel startest. Kleine, wie sie die meisten Spiele des Mega Drive haben, kommen auch auf die Memory Card.
+
+Mega-Drive-Spiele laufen bis auf wenige Ausnahmen mit vollem Tempo. Für das **32X** ist die Dreamcast nicht in allem stark genug: Sie zeigt
+weniger Bilder, und danach bekommen die beiden SH-2 weniger zu tun als auf der Konsole. Was probiert wurde und wie schnell es war, nur in
+Flycast und nie auf einer echten Konsole, steht in [megadrive/README.md](../../megadrive/README.md). Gib nur Discs mit Spielen weiter, die du
+weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_SPIEL --megadrive ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --megadrive ZIEL --cdi --maps "MD/Titel 1,CD/Titel 2"
+```
+
+Nach Änderungen: `make -C megadrive creator`.
+
 ### Nintendon't
 
 Ein Emulator für Homebrew des N64, ohne BIOS. Gib ihm eine ROM (`.z64`, `.n64`, `.v64`), eine ZIP-Datei oder einen Ordner damit. Bei mehreren ROMs
@@ -925,6 +1081,23 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### Atari Jaguar
+
+Ein Emulator für Homebrew von Atari Jaguar und Jaguar CD, ohne BIOS. Gib ihm ein Modul oder Programm (`.j64`, `.jag`, `.rom`, `.bin`, `.cof`, `.abs`),
+eine ZIP-Datei damit, das Image einer CD (`.cue` mit `REM SESSION` oder `.cdi`) oder einen Ordner. Bei mehreren beginnt die Disc mit einer Liste.
+CDs lassen sich wechseln: im Menü (L + R + Start) oder mit einer anderen Disc bei offenem Deckel.
+Dasselbe Menü sichert und lädt Spielstände, einen je Spiel: im Speicher, und auf der Memory Card, wenn sie klein genug sind.
+
+Viele Programme laufen in vollem Tempo, andere nicht. Was gemessen wurde, nur in Flycast, steht in [jaguar/README.md](../../jaguar/README.md).
+Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_DATEI --jaguar ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --jaguar ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C jaguar creator`.
 
 ### Sodium Nights
 
