@@ -74,9 +74,9 @@ static int squeeze(void) {                          /* makes room: the first pie
 }
 static int take(u32 i) { if (!spares) return -1; int c = spare[--spares]; owner[c] = i; at_[i] = c; tough[i] = 0; mem_stats.free = spares; return c; }     /* a chunk for piece i */
 static void full(void) { fatal("The program needs more memory than there is"); }
-/* what lies on the disc for [a, a + n) comes into the chunk of its piece */
+/* what lies on the disc for [from, to) comes into the chunk of piece i, as far as it belongs there */
 static void fill(u32 i, u32 from, u32 to) {
-	u32 a = i * CHUNK;
+	u32 a = i * CHUNK; if (from < a) from = a; if (to > a + CHUNK) to = a + CHUNK;
 	for (int k = 0; k < roms; k++) { u32 b = rom[k].a > from ? rom[k].a : from, e = rom[k].a + rom[k].n < to ? rom[k].a + rom[k].n : to; if (b < e) disc_read(rom[k].at + (b - rom[k].a), real(at_[i]) + (b - a), e - b); }
 }
 static void bring(u32 i) {
@@ -128,8 +128,13 @@ static void later(irq_context_t *c, int what, u32 a) {
 	if (deep == 8) { dbgio_printf("XBOX too deep\n"); arch_exit(); }
 	aside[deep].c = *c; aside[deep].what = what; aside[deep++].address = a; c->pc = (u32)work; c->r[15] = (c->r[15] - 64) & ~15u; c->fpscr = usual_fpscr;
 }
+static void wrong(irq_t code, irq_context_t *c, void *d) {   /* anything else: never expected */
+	(void)d; dbgio_printf("XBOX exception %x at %08lx pr %08lx sp %08lx, program at %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)c->r[15], (unsigned long)cpu.eip);
+	for (int k = 0; k < 16; k++) dbgio_printf(" r%d %08lx", k, (unsigned long)c->r[k]); dbgio_printf("\nXBOX stack"); for (int k = 0; k < 24; k++) dbgio_printf(" %08lx", (unsigned long)((u32 *)(c->r[15] & ~3u))[k]); for (int k = 0; k < 100; k++) dbgio_printf("\n                                                                                "); arch_exit();
+}
 static void miss(irq_t code, irq_context_t *c, void *data) {
 	u32 a = *(volatile u32 *)0xFF00000C, i = a >> 16; (void)data;
+	if (c->pc < 0x80000000) { wrong(code, c, data); return; }                 /* code of the Xbox is no code of the SH-4 */
 	if (i < PIECES && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE || code == EXC_DTLB_PV_WRITE)) {
 		if (at_[i] >= 0) { awake(i); if (code != EXC_DTLB_MISS_READ) { if (table[i] & 32) return; table[i] |= 32; drop(i); } return; }
 		if (covered(i) || packed_[i].n || spares <= RESERVE) { later(c, BRING, a); return; }
@@ -171,6 +176,7 @@ int mem_init(u32 keep) {
 	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
 	windows = 1; static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE, EXC_INITIAL_PAGE_WRITE };
 	for (int i = 0; i < 7; i++) irq_set_handler(code[i], miss, NULL); irq_set_handler(EXC_TRAP | 0x70, back, NULL);
+	static const irq_t bad[] = { EXC_ILLEGAL_INSTR, EXC_SLOT_ILLEGAL_INSTR, EXC_GENERAL_FPU, EXC_SLOT_FPU, EXC_FPU }; for (u32 i = 0; i < sizeof bad / sizeof *bad; i++) irq_set_handler(bad[i], wrong, NULL);
 	guard = 1; (void)*(volatile u32 *)0x10; *(volatile u32 *)0x10 = 7; guard = !*(volatile u32 *)(zeros + 16); *(volatile u32 *)(zeros + 16) = 0; release(0); if (table[0]) { table[0] = 0; drop(0); } printf("XBOX writes are %s\n", guard ? "guarded" : "not guarded");
 	return 0;
 }

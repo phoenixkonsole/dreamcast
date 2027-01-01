@@ -375,7 +375,7 @@ static void *compile(u32 at) {
 	long_:	if (p - start > 220 && k + 1 < ops) { int t = 0; for (int q = k + 1; q < ops; q++) if (use_t[q]) { u32 r, m; t = 1; break; (void)r; (void)m; } u32 w = need[k + 1]; if (!t && !w) { k++; break; } if (p - start > 300) { /* flags would be lost: end in front of whoever makes them */ ops = k + 1; p = start; lit_n = 0; forget_near(); plain = 1 << ESP; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15; plan(); k = -1; } }
 	}
 	if (!closed) { fp_rest(); } if (!closed) exit_to(k < ops ? op_[k].at : op_[ops - 1].i.next);
-	pool(); { u16 *q = p; p += 6; u16 *e = p; p = q; exit_to(at); p = e; }     /* for jit_fault: a way to a better block */
+	pool(); if ((u32)p & 2) O(0x0009); { u16 *q = p; p += 6; u16 *e = p; p = q; exit_to(at); p = e; }     /* for jit_fault: a way to a better block */
 done:
 	if (p > space_end) die("no space for code");
 	{ u32 h = at * 2654435761u >> 17; while (all[h][1] && all[h][0] != at) h = (h + 1) % ALL; all[h][0] = at; all[h][1] = blocks + 1; }

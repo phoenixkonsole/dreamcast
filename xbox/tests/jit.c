@@ -36,7 +36,7 @@ static int tiny(u32 a, u32 b) { return !(a & 0x7F800000) && !(b & 0x7F800000); }
 int main(int n, char **v) {
 	long many = n > 1 ? atol(v[1]) : 20000, start = n > 2 ? atol(v[2]) : 1, bad = 0; int show = n > 3 && *v[3] != '-'; static u8 before[65536], after[65536];
 	if (mmap((void *)DATA, 0x20000, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)DATA) die("no memory");
-	jit_keep_empty = 1; catch_faults(); if (!jit_start(4 << 20)) die("no space"); u32 sum = 0; static u32 missed;
+	jit_keep_empty = 1; extern int jit_all_odd; jit_all_odd = n > 5; catch_faults(); if (!jit_start(4 << 20)) die("no space"); u32 sum = 0; static u32 missed;
 	for (long t = start; t < start + many && bad < 10; t++) {
 		d = 0; seed_ = t * 7919; rnd(); rnd(); jit_all_flags = rnd() & 1; int mode = n > 4 ? atoi(v[4]) : rnd() & 7, fpu = mode == 1, vec = mode == 2 || mode == 3; for (int i = 0; vec && i < 8; i++) { cpu.mm[i] = number() | (u64)number() << 32; for (int k = 0; k < 4; k++) { cpu.x[i].f[k] = (s32)rnd() / (float)(1 << rnd() % 30); if (!(rnd() & 7)) cpu.x[i].u[k] = number(); if (!(cpu.x[i].u[k] & 0x7F800000)) cpu.x[i].u[k] |= 0x3F000000; } } jit_all_odd = !(rnd() & 3); gen_shapes = 0; gen_align = rnd() & 7 ? 4 : 1;
 		u32 from = CODE + (rnd() & 0xFF0); at_ = (u8 *)from; int len = 1 + rnd() % 20; u8 *hole[4]; int holes = 0, undefined = 0; u32 loop = 0;
