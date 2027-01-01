@@ -42,9 +42,9 @@ $(OUT)/jit.elf: $(OBJS) $(OBJ)/jit.o $(OBJ)/jit68.o $(OBJ)/jitdsp.o
 	kos-cc -o $@ $^ -lm
 $(OBJ)/c68kexec.o: FLAGS += -O2
 $(OBJ)/jit.o $(OBJ)/jit68.o $(OBJ)/jitdsp.o: FLAGS += -DTESTS=$(or $(TESTS),3000) -DFIRST=$(or $(FIRST),0)
-$(OBJ)/c68k_ini.inc: $(Y)/c68k/gen68k.c
+$(OBJ)/c68k_ini.inc: $(Y)/c68k/gen68k.c $(Y)/c68k/gen68k.inc
 	mkdir -p $(OBJ)
-	cc -w -DC68K_GEN -I$(Y) -o $(OBJ)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
+	cc -w -DC68K_GEN -DC68K_FIXED -I$(Y) -o $(OBJ)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
 	cd $(OBJ) && ./gen68k >/dev/null
 $(OBJ)/%.o: %.c Makefile $(OBJ)/c68k_ini.inc
 	$(KOS_CC) $(FLAGS) -c $< -o $@

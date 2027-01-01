@@ -24,11 +24,12 @@
  *
  ********************************************************************************/
 
-/* corrected flags and shifts by 32, so far only for the Jaguar: the other emulators keep the code they were tested with */
-#ifdef C68K_JAGUAR
-#define JAG(corrected, before) corrected
+/* -DC68K_FIXED: corrected flags of addx.l, subx.l, negx.l, roxr.l and asl, and shifts by 32. Each emulator turns it on for itself,
+ * in the line that builds this program: the code changes, and its games have to be tested again */
+#ifdef C68K_FIXED
+#define FIXED(corrected, before) corrected
 #else
-#define JAG(corrected, before) before
+#define FIXED(corrected, before) before
 #endif
 #include <stdio.h>
 #ifdef __WIN32__
@@ -2620,7 +2621,7 @@ static void GenROXRk()
     {
         wf_op("\tCPU->flag_C = (u32)src << ((C68K_SR_C_SFT + 1) - sft);\n");
         wf_op("\tif (sft == 1) res = ((u32)src >> 1) | ((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + 1)));\n");
-        wf_op(JAG("\telse res = (sft < 32 ? (u32)src >> sft : 0) | ((u32)src << (33 - sft)) | ((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + sft)));\n",
+        wf_op(FIXED("\telse res = (sft < 32 ? (u32)src >> sft : 0) | ((u32)src << (33 - sft)) | ((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + sft)));\n",
 			"\telse res = ((u32)src >> sft) | ((u32)src << (33 - sft)) | ((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + sft)));\n"));
         wf_op("\tCPU->flag_X = CPU->flag_C;\n");
     }
@@ -2823,7 +2824,7 @@ static void GenROXLk()
     {
         wf_op("\tCPU->flag_C = (u32)src >> ((32 - C68K_SR_C_SFT) - sft);\n");
         wf_op("\tif (sft == 1) res = ((u32)src << 1) | ((CPU->flag_X & C68K_SR_X) >> ((C68K_SR_X_SFT + 1) - 1));\n");
-        wf_op(JAG("\telse res = (sft < 32 ? (u32)src << sft : 0) | ((u32)src >> (33 - sft)) | ((CPU->flag_X & C68K_SR_X) >> ((C68K_SR_X_SFT + 1) - sft));\n",
+        wf_op(FIXED("\telse res = (sft < 32 ? (u32)src << sft : 0) | ((u32)src >> (33 - sft)) | ((CPU->flag_X & C68K_SR_X) >> ((C68K_SR_X_SFT + 1) - sft));\n",
 			"\telse res = ((u32)src << sft) | ((u32)src >> (33 - sft)) | ((CPU->flag_X & C68K_SR_X) >> ((C68K_SR_X_SFT + 1) - sft));\n"));
         wf_op("\tCPU->flag_X = CPU->flag_C;\n");
     }
@@ -3078,9 +3079,9 @@ static void GenROXRD()
             wf_op("\t\tif (sft != 0)\n");
             wf_op("\t\t{\n");
             wf_op("\t\t\tif (sft == 1) res = ((u32)src >> 1) | ((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + 1)));\n");
-            wf_op(JAG("\t\t\telse res = (sft < 32 ? (u32)src >> sft : 0) | ((u32)src << (33 - sft)) | (((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + 1))) >> (sft - 1));\n",
+            wf_op(FIXED("\t\t\telse res = (sft < 32 ? (u32)src >> sft : 0) | ((u32)src << (33 - sft)) | (((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + 1))) >> (sft - 1));\n",
 			"\t\t\telse res = ((u32)src >> sft) | ((u32)src << (33 - sft)) | (((CPU->flag_X & C68K_SR_X) << (32 - (C68K_SR_X_SFT + 1))) >> (sft - 1));\n"));
-            wf_op(JAG("\t\t\tCPU->flag_X = ((u32)src >> (sft - 1)) << C68K_SR_X_SFT;\n",
+            wf_op(FIXED("\t\t\tCPU->flag_X = ((u32)src >> (sft - 1)) << C68K_SR_X_SFT;\n",
 			"\t\t\tCPU->flag_X = ((u32)src >> (32 - sft)) << C68K_SR_X_SFT;\n"));
             wf_op("\t\t}\n");
             wf_op("\t\telse res = (u32)src;\n");
@@ -3221,7 +3222,7 @@ static void GenASLD()
         wf_op("\n");
 
         // special case of shift >= size op
-        wf_op("\t\tif (sft == %d) CPU->flag_C = (u32)src << C68K_SR_C_SFT;\n", current_bits_mask + 1);
+        wf_op("\t\tif (sft == %d) CPU->flag_C = (u32)src << C68K_SR_C_SFT;\n", FIXED(current_sft_mask, current_bits_mask) + 1);
         wf_op("\t\telse CPU->flag_C = 0;\n");
         wf_op("\t\tCPU->flag_X = CPU->flag_C;\n");
         wf_op("\t\tif (src) CPU->flag_V = C68K_SR_V;\n");
@@ -3367,7 +3368,7 @@ static void GenROXLD()
             wf_op("\t\tif (sft != 0)\n");
             wf_op("\t\t{\n");
             wf_op("\t\t\tif (sft == 1) res = ((u32)src << 1) | ((CPU->flag_X >> ((C68K_SR_X_SFT + 1) - 1)) & 1);\n");
-            wf_op(JAG("\t\t\telse res = (sft < 32 ? (u32)src << sft : 0) | ((u32)src >> (33 - sft)) | (((CPU->flag_X >> ((C68K_SR_X_SFT + 1) - 1)) & 1) << (sft - 1));\n",
+            wf_op(FIXED("\t\t\telse res = (sft < 32 ? (u32)src << sft : 0) | ((u32)src >> (33 - sft)) | (((CPU->flag_X >> ((C68K_SR_X_SFT + 1) - 1)) & 1) << (sft - 1));\n",
 			"\t\t\telse res = ((u32)src << sft) | ((u32)src >> (33 - sft)) | (((CPU->flag_X >> ((C68K_SR_X_SFT + 1) - 1)) & 1) << (sft - 1));\n"));
             wf_op("\t\t\tCPU->flag_X = ((u32)src >> (32 - sft)) << C68K_SR_X_SFT;\n");
             wf_op("\t\t}\n");
