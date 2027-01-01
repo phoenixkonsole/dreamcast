@@ -20,6 +20,8 @@ u32 now(void) {
 	int t = turn == CPU68 ? turn_end - cpu_left() * 2 : turn_end - (turn == GPU ? gpu.left : dsp.left);
 	return t < 0 ? 0 : t >= LINE_CYCLES ? LINE_CYCLES - 1 : t;
 }
+void jag_sound_starts(void) { i2s_next = now() + i2s_period; }      /* the first interrupt comes a whole sample later: Fight for Life gets ready meanwhile */
+void jag_dsp_starts(void) { const int t = now() + 400; if (i2s_next < t) i2s_next = t; }          /* nor does one come while a program is getting ready, where only chance kept it away */
 void jag_sync(int who) { if (turn == CPU68 && cpu_running()) cpu_break(); }
 
 static void dsp_to(int end) {
@@ -51,12 +53,29 @@ static void gpu_to(int end) {
 /* the 68000 looks at the memory of one of the two: let that one catch up first, it may be about to answer */
 void jag_meet(int who) {
 	if (turn != CPU68 || !cpu_running()) return;
-	int t = now();
+	int t = now(), e = turn_end;
 	if (who == DSP) { if (!RUNS(&dsp) || dsp_pos + 50 > t) return; dsp_to(t); }
 	else { if (!RUNS(&gpu) || gpu_pos + 50 > t) return; gpu_to(t); }
-	turn = CPU68; turn_end = LINE_CYCLES;
+	turn = CPU68; turn_end = e;
 }
+/* the 68000 is about to write there: what ran before may have said that it is done, but not have stopped yet; and one that waits for a word
+ * looks at it at once, so the 68000 must not run far ahead with what it has on its stack */
+static int answer;
+void jag_tell(int who) {
+	if (turn != CPU68 || !cpu_running()) return;
+	jag_meet(who);
+	/* not into the middle of an interrupt routine of the DSP: it would put back what it has read before (Zoop! stays without music) */
+	if (who == DSP && RUNS(&dsp) && IN_IRQ(&dsp)) {
+		const int e = turn_end, t = now() + 200, to = t < LINE_CYCLES ? t : LINE_CYCLES;
+		while (dsp_pos < to && RUNS(&dsp) && IN_IRQ(&dsp)) dsp_to(dsp_pos + 20 < to ? dsp_pos + 20 : to);
+		turn = CPU68; turn_end = e;
+	}
+	if (RUNS(who == DSP ? &dsp : &gpu) && (who == DSP ? dsp.idle : gpu.idle)) { answer = 1; cpu_break(); }
+}
+int jag_vc_read;                         /* somebody has looked at the line counter */
+u32 jag_lines;                           /* all of them, for the blitter */
 static void line(void) {
+	jag_lines++;
 	cpu_pos -= LINE_CYCLES; if (cpu_pos < 0) cpu_pos = 0;
 	gpu_pos = 0; dsp_pos = 0; i2s_next -= LINE_CYCLES; if (i2s_next < 0) i2s_next = 0;
 	for (int turns = 0; cpu_pos < LINE_CYCLES; turns++) {
@@ -66,11 +85,13 @@ static void line(void) {
 			break;
 		}
 		int from = cpu_pos, want = (LINE_CYCLES - cpu_pos + 1) >> 1;
-		turn = CPU68; turn_end = LINE_CYCLES; cpu_waited = 0;
+		turn = CPU68; turn_end = LINE_CYCLES; cpu_waited = jag_vc_read = 0;
+		if (answer) { answer = 0; if (want > 30) { want = 30; turn_end = cpu_pos + 60; } }
 		if (cd_inside) { u32 pc = cpu_get(16); if (pc - 0x3000 < 0x80 && cd_call(pc)) { cpu_pos += 200; continue; } }
 		int ran = cpu_run(want);
 		cpu_pos += ran * 2;
 		if (cd_inside && cpu_waited && cpu_get(16) - 0x3000 < 0x80) { cpu_pos -= cpu_waited * 2; if (cpu_pos < from + 8) cpu_pos = from + 8; dsp_to(cpu_pos < LINE_CYCLES ? cpu_pos : LINE_CYCLES); gpu_to(cpu_pos < LINE_CYCLES ? cpu_pos : LINE_CYCLES); continue; }
+		if (cpu_waited && jag_vc_read && cpu_pos - cpu_waited * 2 < LINE_CYCLES / 2) { cpu_pos = LINE_CYCLES / 2 + 8; gpu_to(cpu_pos); dsp_to(cpu_pos); continue; }      /* perhaps for the second half of a line */
 		if (cpu_waited && RUNS(&gpu) && turns < 30) {
 			/* it waits, most likely for the GPU: go on where that one stops or waits itself */
 			int at = cpu_pos - cpu_waited * 2, start = gpu_pos; if (at < from) at = from;
@@ -205,6 +226,7 @@ static int load_any(u8 *f, u32 size, const char *name) {
 	u32 m = f[0] << 8 | f[1], load, run;
 	/* a module made with a tool that would copy it to address 0, where it does not belong */
 	if (size > 0x2100 && (f[0x2016] << 8 | f[0x2017]) == 0x43F9 && !be32(f + 0x2018) && (f[0x2022] << 8 | f[0x2023]) == 0x4EF9 && !be32(f + 0x2024)) return place(f, 0x2028, size - 0x2028, 0x802000, 0x802000, size);
+	if (size > 0x2600 && (size & 0x1FFF) == 0x200 && be32(f + 0x400) != 0x04040404 && be32(f + 0x600) == 0x04040404) { f += 0x200; size -= 0x200; }      /* the header of a copier */
 	if (size > 0x2600 && be32(f + 0x400) != 0x04040404 && be32(f + 0x2400) == 0x04040404 && !entry(be32(f + 0x404), size)) { f += 0x2000; size -= 0x2000; }      /* a header in front */
 	if (size >= 0x2000 && (be32(f + 0x400) == 0x04040404 || !(size & 0xFFFFF) || (rom && entry(be32(f + 0x404), size)))) {
 		run = be32(f + 0x404); if (!entry(run, size)) run = be32(f + 0x2000) && be32(f + 0x2000) != 0xFFFFFFFF ? 0x802000 : 0x800000;
@@ -252,6 +274,10 @@ static int load_any(u8 *f, u32 size, const char *name) {
 				hits += w == 0x4E75 || w == 0x4E73 || w == 0x4E71 || two == 0x4EF9 || (v > 4 && (f[v - 4] << 8 | f[v - 3]) == 0x6000) ? 4 : 0;
 				w = f[v] << 8 | f[v + 1]; hits += w == 0x48E7 || w == 0x2F00 || w == 0x4E56 || w == 0x41F9 || w == 0x33FC || w == 0x23FC || w == 0x207C;
 			}
+			for (u32 i = 0; i + 10 < size && i < 0x8000; i += 2) {             /* where it says that its interrupt is: a routine too */
+				const u32 v = be32(f + i + 2) - places[k];
+				if ((f[i] << 8 | f[i + 1]) == 0x23FC && be32(f + i + 6) == 0x100 && !(v & 1) && v > 2 && v + 2 < size && (f[v - 2] << 8 | f[v - 1]) == 0x4E75) hits += 4;
+			}
 			if (hits > most) { most = hits; best = k; }
 		}
 		return place(f, 0, size, places[best], places[best], size);
@@ -271,7 +297,7 @@ void risc_jit_reset(void);
 #endif
 static void risc_state(Risc *p) { state_io(p, offsetof(Risc, ram)); state_io(&p->dsp, offsetof(Risc, ran) - offsetof(Risc, dsp)); state_io(p->ram, p->mask + 1); }
 void machine_state(int load) {
-	KEEP(jag_pal); KEEP(jag_vc); KEEP(jag_line); KEEP(jag_frames); KEEP(run_address); KEEP(boot_waits); KEEP(jag_booted); KEEP(first_line); KEEP(cpu_pos); KEEP(gpu_pos); KEEP(dsp_pos); KEEP(i2s_next);
+	KEEP(jag_pal); KEEP(jag_vc); KEEP(jag_line); KEEP(jag_lines); KEEP(jag_frames); KEEP(run_address); KEEP(boot_waits); KEEP(jag_booted); KEEP(first_line); KEEP(cpu_pos); KEEP(gpu_pos); KEEP(dsp_pos); KEEP(i2s_next);
 	risc_state(&gpu); risc_state(&dsp);
 #ifdef JIT
 	if (load) risc_jit_reset();

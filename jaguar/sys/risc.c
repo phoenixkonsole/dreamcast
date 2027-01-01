@@ -39,6 +39,7 @@ void risc_irqs(Risc *p) {
 	int n = 31 - __builtin_clz(b);
 	p->flags |= IMASK; p->retire = p->recheck = 0; p->idle = 0; bank(p);
 	u32 back = p->slot ? (u32)p->target : p->pc;
+	if (!IN_IRQ(p)) p->under = p->r[31];
 	p->r[31] -= 4; const u32 sp = (p->r[31] & 0xFFFFFC) - p->base;
 	if (sp <= p->mask) { put32(p->ram, sp, back - 2); risc_code_changed(p, sp, 4); } else bus_w32(p->r[31] & ~3u, back - 2, p->dsp ? DSP : GPU);
 	p->r[30] = p->base + n * 16;
@@ -78,7 +79,7 @@ void risc_reg_write(Risc *p, u32 a, u32 v, int self) {
 		if (v & 2) { if (p->dsp) jerry_irq(1); else tom_irq(1); }
 		p->ctrl = (p->ctrl & keep) | (v & ~(keep | 6));
 		if (v & 4 && RUNS(p)) risc_irq(p, 0);
-		if (!was && RUNS(p)) { p->idle = 0; p->retire = 0; bank(p); if (!self) jag_sync(p->dsp); }
+		if (!was && RUNS(p)) { p->idle = 0; p->retire = 0; bank(p); if (!self) { if (p->dsp) { p->ctrl &= ~0x7C0u | (p->flags >> 4 & 31) << 6; jag_dsp_starts(); } jag_sync(p->dsp); } }
 		if (self && (!RUNS(p) || v & 4 || v & 2)) p->left = p->left > 0 ? p->left - 0x100000 : p->left;     /* look again */
 		break; }
 	case 0x18: if (p->dsp) p->mod = v; else p->hidata = v; break;

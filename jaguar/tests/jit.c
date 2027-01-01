@@ -17,7 +17,7 @@ void bus_w16(u32 a, u32 v, int w) { a = IN(a) & ~1u; if (a < RAM_SIZE) put16(jag
 void bus_w32(u32 a, u32 v, int w) { a = IN(a) & ~3u; if (a < RAM_SIZE) put32(jag_ram, a, v); else if (a - runs->base <= runs->mask) { put32(runs->ram, a - runs->base, v); risc_code_changed(runs, a - runs->base, 4); } else if (a - 0xF02200 < 0x7C && a != 0xF02238) { a = (a & 0xFF) >> 2; blreg[a >= 16 && a < 28 ? a ^ 1 : a] = v; } else if (a == 0xF00058) tom[0x2C] = v >> 16, tom[0x2D] = v; else seen = seen * 31 + a + v; }
 u32 outside(void) { u32 s = seen + tom[0x2C] * 3 + tom[0x2D] * 5; for (int i = 0; i < 0x28; i++) s = s * 31 + blreg[i]; memset(blreg, 0, 0xA0); tom[0x2C] = tom[0x2D] = 0; return s; }
 u32 tom_beam(void) { return odd(0xF00004); } u32 tom_blitter(void) { return odd(0xF02238); } u32 jerry_clock(void) { return odd(0xF1003C); }
-u16 jer[0x8000]; void tom_irq(int b) {} void jerry_irq(int b) {} void jag_sync(int w) {} u8 cpu_code[0x2000]; void cpu_code_changed(u32 a, u32 n) { if (!(cpu_code[(a & 0x1FFFFF) >> 8] & 2)) seen += 1; }
+u16 jer[0x8000]; void tom_irq(int b) {} void jerry_irq(int b) {} void jag_sync(int w) {} void jag_dsp_starts(void) {} u8 cpu_code[0x2000]; void cpu_code_changed(u32 a, u32 n) { if (!(cpu_code[(a & 0x1FFFFF) >> 8] & 2)) seen += 1; }
 static void set(Risc *p, u32 n, int bank) { for (int i = 0; i < 64; i++) p->r[i] = rnd() & 7 ? rnd() & 3 ? rnd() : (s32)rnd() >> (rnd() & 31) : (u32[]){ 0, 1, 0x80000000, 0x7FFFFFFF, 0xFFFFFFFF, 32, 255, 0xFFFF }[rnd() & 7]; }
 static u8 was_far[0x800];
 int main(int n, char **v) {
