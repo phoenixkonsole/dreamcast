@@ -83,10 +83,10 @@ static void copies_off(int p) { int i = IX(p); if ((unsigned)i < PAGES) { slot_o
 static void ages(void) { for (int i = 0; i < PAGES; i++) if (tlb_table[PG(i)]) { if (tlb_used[PG(i)]) pg[i].age = 0; else if (pg[i].age < 255) pg[i].age++; tlb_used[PG(i)] = 0; } entries_off(-1); }
 static void give(int p) { u8 *f = FRAME(p); tlb_table[p] = 0; frame[frames_free++] = f; }
 /* more places in the video memory. Also in the middle of an exception: nobody reaches for memory of the PSP while he is in pvr_mem_malloc */
-static u32 leave = LEAVE;
+static u32 leave = LEAVE, leave_sound = LEAVE_SOUND;
 static void slots_more(void) {
 	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > leave + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
-	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(0xA0800000 + m); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
+	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > leave_sound + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(0xA0800000 + m); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
 }
 static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
 static void piece_read(int s, u32 *to) { if (SOUND(s / PIECES)) { g2_read_block_32(to, (u32)PLACE(s), PIECE / 4); return; } const volatile u32 *from = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
@@ -134,8 +134,8 @@ again: best = most = -1;
 			else { pg[i].stuck = turn | 1; goto again; }
 		}
 		give(best); entries_off(best);
-	} else if (!pieces_free) {                      /* before the program has to stop: some of the room for textures */
-		leave = LEAVE_LEAST; slots_more(); leave = LEAVE; if ((room = pieces_free)) { for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; }
+	} else {                                        /* before the program has to stop: some of the room for textures and voices */
+		int had = pieces_free; leave = leave_sound = LEAVE_LEAST; slots_more(); leave = LEAVE; leave_sound = LEAVE_SOUND; if (pieces_free > had) { room = 1; for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; }
 	}
 	irq_restore(irq); return best >= 0;
 }
