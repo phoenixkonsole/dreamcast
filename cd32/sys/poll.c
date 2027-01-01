@@ -138,10 +138,12 @@ int poll_loop(uint32_t pc, uint32_t a)
     }
     return -1;
 }
+static struct { uint32_t pc; int n; } no[16];                   /* where no such loop is: asked again now and then, code changes */
+void poll_state(state_fn *f) { S_(no); }
 /* the instruction at pc has read one of these registers: how long nothing happens now, in CCK */
 uint32_t poll_wait(uint32_t pc, uint32_t a)
 {
-    static struct { uint32_t pc; int n; } no[16]; unsigned i = pc >> 1 & 15; int r;     /* where no such loop is: asked again now and then, code changes */
+    unsigned i = pc >> 1 & 15; int r;
     if (no[i].pc == pc && no[i].n > 0) { no[i].n--; return 0; }
     r = poll_loop(pc, a);
     if (r < 0) { no[i].pc = pc; no[i].n = 200; }

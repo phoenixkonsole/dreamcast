@@ -485,3 +485,7 @@ void chip_reset(void)
     lisa_reset();
     ev_set(EV_LINE, LINE_CCK);
 }
+void chip_state(state_fn *f)
+{
+    S_(dmacon); S_(intena); S_(intreq); S_(adkcon); S_(vpos); S_(lines); S_(lof); S_(line_at); S_(C); S_(L); S_(serper); S_(blt_busy); S_(blt_end); S_(cop);
+}

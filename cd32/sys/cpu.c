@@ -68,3 +68,10 @@ uint32_t cpu_at(void) { return m68k_get_reg(NULL, M68K_REG_PPC); }
 #endif
 uint32_t cpu_pc(void) { return cs.pc; }
 uint32_t cpu_reg(int i) { return cs.r[i]; }
+void cpu_state_(state_fn *f, int load)
+{
+    static uint8_t rest[1024]; uint32_t n = m68k_context_size();
+    if (n > sizeof rest) return;
+    S_(cs); m68k_get_context(rest); f(rest, n);
+    if (load == 2) { m68k_set_context(rest); cpu_drop(); }
+}

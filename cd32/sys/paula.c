@@ -133,3 +133,4 @@ void paula_w(uint32_t r, uint32_t v)
     }
 }
 void paula_reset(void) { memset(V, 0, sizeof V); rput = rget = mixed_to = frac = 0; }
+void paula_state(state_fn *f) { S_(V); S_(far_); S_(mixed_to); S_(frac); }

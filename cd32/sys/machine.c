@@ -142,3 +142,8 @@ void machine_reset(void)
     chip_reset(); paula_reset(); cia_reset(); floppy_reset(); akiko_reset();
     cpu_reset();
 }
+uint32_t machine_top(void) { return ram_top; }
+void machine_state(state_fn *f, int load)
+{
+    (void)load; S_(clk); S_(clk_end); S_(frames); S_(ev_at); S_(ev_on); S_(fast_on); S_(ntsc); S_(overlay_seen); S_(board_done); S_(ram_top);
+}

@@ -139,6 +139,25 @@ static void discs_frame(void) {
 	int n = drive_poll(); if (n) { akiko_media(n > 0); if (drive_now < 0) tell("%s", n > 0 ? T("The CD is there", "Die CD ist da") : T("The CD is out", "Die CD ist drau\xDF""en")); }
 }
 
+/* ---- a saved state, in memory until the console is switched off */
+static int state_disc; static void waiting(const char *s) { video_text(320 - video_text_width(s) / 2, 224, WHITE, s); video_show(1); }
+static void save(void) {
+	if (swap_to > -2) { tell("%s", T("Not while a disc is changed", "Nicht beim Wechseln der CD")); return; }
+	waiting(T("Saving the state ...", "Stand wird gesichert ...")); u64 t = timer_ms_gettime64(); uint32_t n = state_save(); state_disc = drive_now;
+	if (n) tell(T("State saved: %lu KB, until you switch off", "Stand gesichert: %lu KB, bis zum Ausschalten"), (unsigned long)n >> 10); else tell("%s", T("Not enough memory for a state", "Zu wenig Speicher f\xFCr einen Stand"));
+	printf("CD32 state: %lu KB in %lu ms\n", (unsigned long)n >> 10, (unsigned long)(timer_ms_gettime64() - t));
+}
+static int back(void) {                                 /* to the state, and to the disc that was in the drive */
+	if (!state_there()) { tell("%s", T("No state was saved", "Kein Stand gesichert")); return 0; }
+	waiting(T("Loading the state ...", "Stand wird geladen ...")); swap_to = -2;
+	if (drive_now != state_disc) {
+		drive_choose(state_disc); for (int i = 0; i < 500 && drive_state() == DRIVE_WAIT; i++) thd_sleep(10);
+		if (drive_state() != DRIVE_READY) { tell("%s", T("Its disc is not there", "Die CD dazu ist nicht da")); return 0; }
+		drive_poll();
+	}
+	u64 t = timer_ms_gettime64(); state_load(); tell("%s", T("State loaded", "Stand geladen")); printf("CD32 state loaded in %lu ms\n", (unsigned long)(timer_ms_gettime64() - t)); return 1;
+}
+
 /* ---- menus */
 static void from_disc(int i) { if (i < 0) { set.hands = 0; return; } set.hands = disc_list[i].hands; fast_on = disc_list[i].fast; ntsc = disc_list[i].tv == 1; }
 static int choose(const char *what, int at) {           /* a disc of the list; its last line is the real CD. -2: none */
@@ -156,17 +175,19 @@ static int choose(const char *what, int at) {           /* a disc of the list; i
 	wait_release(); return at < discs ? at : -1;
 }
 static void menu(void) {
-	enum { GO, SWAP, OTHER, HANDS, KEY, LOOK, DOTS, TV, MEMORY, SPEED, AGAIN, ITEMS };
+	enum { GO, SAVE, BACK, SWAP, OTHER, HANDS, KEY, LOOK, DOTS, TV, MEMORY, SPEED, AGAIN, ITEMS };
 	static const struct { const char *n; u8 k; } send[] = { { "Space", 0x40 }, { "Return", 0x44 }, { "Esc", 0x45 }, { "F1", 0x50 }, { "F2", 0x51 }, { "F3", 0x52 }, { "F4", 0x53 }, { "F5", 0x54 }, { "F6", 0x55 }, { "F7", 0x56 }, { "F8", 0x57 }, { "F9", 0x58 }, { "F10", 0x59 }, { "Help", 0x5F }, { "1", 1 }, { "2", 2 }, { "3", 3 }, { "4", 4 }, { "Y", 0x15 }, { "N", 0x36 }, { "P", 0x19 }, { "Q", 0x10 }, { "S", 0x21 } };
 	static const char *const hands[3][2] = { { "CD32 pad", "CD32-Pad" }, { "Joystick, stick: mouse", "Joystick, Stick: Maus" }, { "Mouse, A B: its buttons", "Maus, A B: ihre Tasten" } };
 	static int key; int at = 0, change = 0, leave = 0; const int keys = sizeof send / sizeof *send;
 	sound_pause(1); wait_release(); again_key();
 	while (!leave) {
 		video_text(60, 30, GOLD, "AMIGA CD32"); if (drive_now >= -1) { char t[40]; snprintf(t, sizeof t, "%.32s", disc_title(drive_now)); video_text(204, 30, GREY, t); }
-		for (int i = 0, y = 76; i < ITEMS; i++, y += 32) {
+		for (int i = 0, y = 68; i < ITEMS; i++, y += 28) {
 			const char *n = "", *v = ""; char b[40];
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
+			case SAVE: n = T("Save the state", "Stand sichern"); v = T("until you switch off", "bis zum Ausschalten"); break;
+			case BACK: n = T("Load the state", "Stand laden"); v = state_there() ? "" : T("none yet", "noch keiner"); break;
 			case SWAP: n = T("Change the disc", "CD wechseln"); v = T("the program goes on", "das Programm l\xE4uft weiter"); break;
 			case OTHER: n = T("Start another", "Andere starten"); break;
 			case HANDS: n = T("Controller", "Controller"); v = hands[set.hands][german]; break;
@@ -178,12 +199,13 @@ static void menu(void) {
 			case SPEED: n = T("Show the speed", "Tempo zeigen"); v = set.speed ? T("Yes", "Ja") : T("No", "Nein"); break;
 			case AGAIN: n = T("Start again", "Neu starten"); break;
 			}
-			if (i == at) video_box(48, y - 3, 544, 30, 0xFF304878); video_text(60, y, i == at ? WHITE : GREY, n); video_text(260, y, i == at ? GOLD : GREY, v);
+			if (i == at) video_box(48, y - 2, 544, 28, 0xFF304878); video_text(60, y, i == at ? WHITE : GREY, n); video_text(260, y, i == at ? GOLD : GREY, v);
 		}
 		show_note(); video_show(1); uint32_t b = again_key(); int side = b & CONT_DPAD_LEFT ? -1 : b & CONT_DPAD_RIGHT ? 1 : 0, a = b & CONT_A, ok = a || side;
 		if (b & CONT_DPAD_DOWN) at = (at + 1) % ITEMS; if (b & CONT_DPAD_UP) at = (at + ITEMS - 1) % ITEMS; if (b & (CONT_B | CONT_START)) leave = 1; if (!ok) continue;
 		switch (at) {
 		case GO: if (a) leave = 1; break;
+		case SAVE: if (a) { save(); leave = 1; } break; case BACK: if (a) leave = back(); break;
 		case SWAP: if (a) { int i = choose(T("Change the disc", "CD wechseln"), drive_now); if (i > -2) { swap(i); leave = 1; } again_key(); } break;
 		case OTHER: if (a) { int i = choose(T("Start a disc", "CD starten"), drive_now); if (i > -2) { from_disc(i); drive_choose(i); new_start = leave = 1; } again_key(); } break;
 		case HANDS: set.hands = (set.hands + (side < 0 ? 2 : 1)) % 3; change = 1; break;

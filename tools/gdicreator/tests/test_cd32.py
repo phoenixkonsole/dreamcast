@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import GdData, read_iso  # noqa: E402  (also sets the path)
 
-from creator import build, cd32, games, image, saturn  # noqa: E402
+from creator import build, cd32, games, image, lha, saturn  # noqa: E402
 
 PROGRAM = cd32.HUNK + struct.pack(">7I", 0, 1, 0, 0, 1, 0x3E9, 1) + b"\x4e\x75\x4e\x71" + struct.pack(">I", 0x3F2) + bytes(64)
 
@@ -125,3 +125,63 @@ def test_a_folder_spelled_in_two_ways_is_one(tmp_path):
     files = {"Game/Game": PROGRAM, "game/data/one": b"1", "GAME/Data/two": b"2", "Game.info": b"i", "game/GAME": PROGRAM * 2}
     assert cd32.same_case(files) == {"Game/Game": PROGRAM * 2, "Game/data/one": b"1", "Game/data/two": b"2", "Game.info": b"i"}
     assert cd32.make_disc(files, str(tmp_path / "x.iso"), "Game") == "Game/Game"
+
+
+def a_slave(version=17, kick="", table=False, name=b"Demo"):
+    """a slave as WHDLoad's include file describes it, in the one hunk of a program"""
+    head = bytearray(b"\x70\xff\x4e\x75WHDLOADS" + struct.pack(">HHIIHHH", version, 0, 0x80000, 0, 0, 52, 0) + b"\0\x59" + struct.pack(">i", 0x80000))
+    head += struct.pack(">HHH", 57, 0, 0)
+    texts = b"data\0" + name + b"\0"
+    at = 52 + len(texts)
+    head += struct.pack(">HIHH", (at + 20 if table else at) if kick else 0, 0, 0xFFFF if table else 0, 0) + texts + kick.encode() + b"\0"
+    if table:
+        head += bytes(at + 20 - len(head)) + struct.pack(">HH", 0x1234, at) + b"\0\0"
+    return cd32.HUNK + bytes(28) + bytes(head) + bytes(60)
+
+
+def an_icon(*lines):
+    return b"\xe3\x10" + bytes(76) + struct.pack(">I", 4 * len(lines) + 4) + b"".join(struct.pack(">I", len(t) + 1) + t.encode() + b"\0" for t in lines)
+
+
+def whdload_archive(path):
+    """an archive like WHDLoad's: one file, not packed"""
+    name, data = b"WHDLoad\\C\\WHDLoad", PROGRAM
+    head = b"-lh0-" + struct.pack("<IIIBBB", len(data), len(data), 0, 0x20, 0, len(name)) + name + struct.pack("<H", lha.crc16(data))
+    path.write_bytes(bytes([len(head), sum(head) & 255]) + head + data + b"\0")
+
+
+def test_slaves_of_whdload(tmp_path):
+    s = cd32.Slave(a_slave())
+    assert (s.version, s.chip, s.extra, s.folder, s.title, s.kickstart) == (17, 0x80000, 0x80000, "data", "Demo", "")
+    assert cd32.Slave(a_slave(kick="40068.a1200")).kickstart == cd32.Slave(a_slave(kick="40068.a1200", table=True)).kickstart == "40068.a1200"
+    assert cd32.Slave(a_slave(9) + b"34005.a500\0").kickstart == "34005.a500"
+    files = {"Demo/Demo.slave": a_slave(), "Demo/DemoAGA.Slave": a_slave(), "Demo/data/b.adf": b"2", "Demo/data/A.adf": b"1",
+             "Demo/Demo.info": an_icon("SLAVE=demo.slave", "(NTSC)", "Custom1=3", "Data=data", "ButtonWait", "ExecuteStartup=x"),
+             "Demo/AGA.info": an_icon("Slave=DemoAGA.Slave", "Novbrmove")}
+    assert cd32.whd_start(files) == ("Demo/Demo.slave", ["custom1=\"3\"", "data=\"data\"", "buttonwait"])
+    assert cd32.whd_start(files, "Demo/DemoAGA.Slave") == ("Demo/DemoAGA.Slave", ["novbrmove"])
+    assert cd32.whd_start({"x.slave": a_slave()}) == ("x.slave", [])
+    made = cd32.whd_disc(dict(files), b"tool")
+    assert (made["Demo/data/Disk.1"], made["Demo/data/Disk.2"], made["C/WHDLoad"]) == (b"1", b"2", b"tool")
+    assert b'C:WHDLoad "Demo.slave" PRELOAD SPLASHDELAY=50 SAVEPATH="RAM:Saves" custom1="3"' in made["S/Startup-Sequence"]
+    with pytest.raises(build.DataError, match="34005"):
+        cd32.whd_disc({"x.slave": a_slave(kick="34005.a500")}, b"tool")
+
+
+def test_a_disc_with_whdload(tmp_path, monkeypatch):
+    folder, out, lines = tmp_path / "in", tmp_path / "out", []
+    folder.mkdir()
+    for name, kick in (("Demo", ""), ("Old", "34005.a500")):
+        with zipfile.ZipFile(folder / f"{name}.zip", "w") as z:
+            z.writestr(f"{name}/{name}.slave", a_slave(kick=kick))
+            z.writestr(f"{name}/data/Disk.1", b"floppy")
+    monkeypatch.setattr(cd32.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("no network")))
+    with pytest.raises(build.DataError):
+        cd32.build(str(folder), str(out), ["gdi"], line=lines.append)
+    assert any("no network" in t for t in lines)
+    whdload_archive(folder / cd32.WHDLOAD)                          # beside the files: nothing is downloaded
+    assert [os.path.basename(p) for p in cd32.sources(str(folder))] == ["Demo.zip", "Old.zip"]
+    made, = cd32.build(str(folder), str(out), ["gdi"], line=lines.append)
+    assert [d[0] for d in listing(disc(made)["CD32.LST"][1])] == ["Demo"] and any("34005" in t for t in lines)
+    inner = {k.upper(): d for k, (_, d) in read_iso(disc(made)["D01.DAT"][1], 0).items()}
+    assert inner["C/WHDLOAD"] == PROGRAM and b'CD "SYS:Demo"' in inner["S/STARTUP-SEQUENCE"]

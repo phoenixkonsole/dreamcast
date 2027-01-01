@@ -112,3 +112,7 @@ void floppy_event(void)
     intreq_set(INT_DSKSYN); intreq_set(INT_DSKBLK);
 }
 uint32_t floppy_dskbytr(void) { return (busy ? 0x4000u : 0) | 0x9000u | (raw[(now() / 57) % TRACK]); }
+void floppy_state(state_fn *f)
+{
+    S_(dskpt); S_(dsksync); S_(cyl); S_(side); S_(motor); S_(selected); S_(changed); S_(last_prb); S_(dsklen); S_(busy); S_(idbits); S_(idpos); raw_track = -1;
+}

@@ -11,6 +11,7 @@ import re
 import shutil
 import struct
 import tempfile
+import urllib.request
 import wave
 import zipfile
 
@@ -150,14 +151,142 @@ def same_case(files: dict[str, bytes]) -> dict[str, bytes]:
     return out
 
 
+# ---- WHDLoad: games and demos of floppies, installed on a hard disk. A "slave" says how one is started, WHDLoad by Bert Jahn starts it
+WHDLOAD = "WHDLoad_usr.lha"                                 # nothing of it lies here: its author allows private use, not that others pass it on
+WHDLOAD_URL = "https://www.whdload.de/whdload/" + WHDLOAD
+WHDLOAD_SIZE = 1000, 8 << 20
+OPTIONS_WHD = {"data", "custom", "custom1", "custom2", "custom3", "custom4", "custom5", "buttonwait", "quitkey", "ntsc", "pal", "novbrmove", "nocache", "cache",
+               "branchcache", "dcache", "storebuffer", "superscalar", "chipnocache", "noautovec", "noresint", "nofilter", "expchip", "readdelay", "writedelay", "memconfig", "nowritecache"}
+
+
+class Slave:
+    """what stands at the beginning of a slave"""
+    def __init__(self, data: bytes):
+        at = data.find(b"WHDLOADS") - 4
+        if at < 0 or len(data) < at + 52:
+            raise DataError(tr("This is no slave of WHDLoad."))
+        head = data[at:] + bytes(64)
+        self.version, self.flags, self.chip, _, _, self.folder, _ = struct.unpack_from(">HHIIHHH", head, 12)
+        self.extra = struct.unpack_from(">i", head, 32)[0] if self.version >= 8 else 0
+
+        def text(offset):
+            return head[offset:head.index(b"\0", offset)].decode("latin-1").strip() if 0 < offset < len(head) - 64 else ""
+        self.folder = text(self.folder)
+        self.title = text(struct.unpack_from(">H", head, 36)[0]) if self.version >= 10 else ""
+        name, size, crc = struct.unpack_from(">HIH", head, 42) if self.version >= 16 else (0, 0, 0)
+        if crc == 0xFFFF and name:                          # several are possible: a table with their names
+            name = struct.unpack_from(">H", head, name + 2)[0]
+        self.kickstart = text(name)
+        if not self.kickstart:                              # older ones load it themselves
+            found = re.search(rb"\d{5}\.a\d{3,4}", data, re.I)
+            self.kickstart = found[0].decode() if found else ""
+
+
+def slaves(files: dict[str, bytes]) -> list[str]:
+    return sorted((p for p, d in files.items() if p.lower().endswith(".slave") and b"WHDLOADS" in d[:400]), key=lambda p: (p.count("/"), len(p), p))
+
+
+def tooltypes(icon: bytes) -> list[str]:
+    """the lines of an icon, each behind its length and with a zero at its end"""
+    out, i = [], 78
+    while i + 4 < len(icon):
+        n = struct.unpack_from(">I", icon, i)[0]
+        line = icon[i + 4:i + 4 + n]
+        if 2 <= n <= 200 and len(line) == n and line[-1] == 0 and all(32 <= c < 127 or c >= 160 for c in line[:-1]):
+            out.append(line[:-1].decode("latin-1").strip())
+            i += 4 + n
+        else:
+            i += 1
+    return out
+
+
+def whd_start(files: dict[str, bytes], start: str | None = None) -> tuple[str, list[str]]:
+    """the slave, and the options its icon gives"""
+    there = slaves(files)
+    wanted = [p for p in there if start and p.lower() == start.lower()]
+    best = None
+    for path in sorted(p for p in files if p.lower().endswith(".info")):
+        lines = tooltypes(files[path])
+        said = dict((k.strip().lower(), v.strip()) for k, _, v in (t.partition("=") for t in lines))
+        home = path.rpartition("/")[0]
+        slave = next((p for p in there if p.lower() == (home + "/" + said.get("slave", "?")).lstrip("/").lower()), None)
+        if slave and (not wanted or slave == wanted[0]):
+            options = [f'{k}={_dos(v)}' if v else k for k, v in said.items() if k in OPTIONS_WHD]
+            if best is None or slave == there[0]:
+                best = slave, options
+            if slave == there[0] or wanted:
+                break
+    return best or ((wanted or there)[0], [])
+
+
+def whd_disc(files: dict[str, bytes], tool: bytes, start: str | None = None) -> dict[str, bytes]:
+    """the files of a CD that starts a slave"""
+    path, options = whd_start(files, start)
+    home, _, file = path.rpartition("/")
+    slave = Slave(files[path])
+    if slave.kickstart:
+        raise DataError(tr("{} needs a Kickstart of Commodore ({}). Nothing free takes its place.", slave.title or file, slave.kickstart))
+    data = "/".join(x for x in (home, slave.folder.strip("/")) if x)
+    lower = {p.lower() for p in files}
+    if (data + "/disk.1").lstrip("/").lower() not in lower:  # floppies beside the slave, as they come: they get the names it looks for
+        images = sorted((p for p in files if p.lower().endswith(".adf") and p.rpartition("/")[0].lower() in (home.lower(), data.lower())), key=str.lower)
+        for n, p in enumerate(images, 1):
+            files[(data + f"/Disk.{n}").lstrip("/")] = files.pop(p)
+    lines = ["FailAt 30", 'MakeDir "RAM:T" "RAM:ENV" "RAM:Saves"', 'Assign "T:" "RAM:T"', 'Assign "ENV:" "RAM:ENV"', "Stack 100000", f"CD {_dos('SYS:' + home)}",
+             " ".join(["C:WHDLoad", _dos(file), "PRELOAD", "SPLASHDELAY=50", 'SAVEPATH="RAM:Saves"', *options])]
+    files["S/Startup-Sequence"] = ("\n".join(lines) + "\n").encode("latin-1", "replace")
+    files["S/WHDLoad.prefs"] = b""
+    files["C/WHDLoad"] = tool
+    return files
+
+
+def _whd_tool(data: bytes) -> bytes:
+    try:
+        return next(d for p, d in lha.unpack(data).items() if p.lower().endswith("c/whdload") and d[:4] == HUNK)
+    except (lha.LhaError, struct.error, StopIteration):
+        raise DataError(tr("{} cannot be read.", WHDLOAD)) from None
+
+
+def whdload(places: list[str], keep: str, line=print, cancelled=lambda: False) -> bytes:
+    """WHDLoad itself: of an archive that lies in one of these folders already, else of its author's page; it stays in the folder keep"""
+    for place in [*places, keep]:
+        path = os.path.join(place, WHDLOAD)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                return _whd_tool(f.read())
+    line(tr("WHDLoad by Bert Jahn starts this. It is free for private use and comes from {}", WHDLOAD_URL))
+    try:
+        from .demo import _context
+        request = urllib.request.Request(WHDLOAD_URL, headers={"User-Agent": "Doom3DC-Creator"})
+        with urllib.request.urlopen(request, timeout=30, context=_context()) as answer:
+            data = b""
+            while block := answer.read(1 << 16):
+                data += block
+                if cancelled():
+                    raise Cancelled()
+                if len(data) > WHDLOAD_SIZE[1]:
+                    raise ValueError(tr("the checksum is wrong"))
+    except (OSError, ValueError) as e:
+        raise DataError(tr("WHDLoad could not be downloaded: {}. Put {} beside your files.", getattr(e, "reason", "") or e, WHDLOAD)) from None
+    tool = _whd_tool(data)
+    with open(os.path.join(keep, WHDLOAD), "wb") as f:
+        f.write(data)
+    return tool
+
+
 def boots(files: dict[str, bytes]) -> bool:
     return any(p.lower() == "s/startup-sequence" for p in files)
 
 
-def make_disc(files: dict[str, bytes], target: str, name: str, start: str | None = None, workbench: bool = False) -> str:
-    """writes the CD; returns the program it starts"""
+def make_disc(files: dict[str, bytes], target: str, name: str, start: str | None = None, workbench: bool = False, tool=None) -> str:
+    """writes the CD; returns the program it starts. tool() gives WHDLoad when it is needed"""
     files = same_case({p.strip("/"): d for p, d in files.items() if p.strip("/") and ".." not in p.split("/")})
-    if not boots(files):
+    if not boots(files) and slaves(files) and tool and (not start or start.lower().endswith(".slave")):
+        start = whd_start(files, start)[0]
+        for p, d in system().items():
+            files.setdefault(p, d)
+        files = same_case(whd_disc(files, tool(), start))
+    elif not boots(files):
         start = start or program(files, name)
         if not start or start not in files:
             raise DataError(tr("{}: there is no Amiga program in it.", name))
@@ -274,7 +403,7 @@ def sources(path: str) -> list[str]:
                     continue
                 out.append(n)
                 taken |= {os.path.realpath(t.path) for t in tracks} | {os.path.realpath(n)}
-    out += [n for n in names if n.lower().endswith(ARCHIVES) and _packed(n)]
+    out += [n for n in names if n.lower().endswith(ARCHIVES) and os.path.basename(n).lower() != WHDLOAD.lower() and _packed(n)]
     if not out:
         for root, folders, files in os.walk(path):          # a folder with a program: not one of another system with thousands of files
             if root[len(path):].count(os.sep) > 4 or len(files) > 2000:
@@ -330,7 +459,7 @@ def wishes(folder: str) -> dict[str, dict]:
     return out
 
 
-def prepare(path: str, folder: str, options: dict | None = None) -> Disc:
+def prepare(path: str, folder: str, options: dict | None = None, tool=None) -> Disc:
     """A disc of an image, or of an archive or folder with an Amiga program. options: title, start, workbench, hands, fast, ntsc"""
     o = dict(options or {})
     title = o.get("title") or _title(path)
@@ -338,7 +467,7 @@ def prepare(path: str, folder: str, options: dict | None = None) -> Disc:
         return Disc(read(path), title, o.get("hands", PAD), o.get("fast", 3), o.get("ntsc", False))
     handle, target = tempfile.mkstemp(".iso", "amiga-", folder)
     os.close(handle)
-    make_disc(unpack(path), target, title, o.get("start"), o.get("workbench", False))
+    make_disc(unpack(path), target, title, o.get("start"), o.get("workbench", False), tool)
     return Disc(read(target), title, o.get("hands", MIXED), o.get("fast", 3), o.get("ntsc", False))
 
 
@@ -413,12 +542,18 @@ def build(source, target: str, formats=("gdi", "cdi"), maps=None, progress=lambd
         if cancelled():
             raise Cancelled()
         progress(min(part, 1), text)
+    places, got = [p if os.path.isdir(p) else os.path.dirname(os.path.abspath(p)) for p in paths], []
+
+    def tool():
+        if not got:
+            got.append(whdload(places, target, line, cancelled))
+        return got[0]
     try:
         discs, text = [], tr("Reading the CDs for the Amiga")
         for n, p in enumerate(paths):
             step(.2 * n / len(paths), text)
             try:
-                discs.append(prepare(p, work, options.get(p)))
+                discs.append(prepare(p, work, options.get(p), tool))
                 line(tr("CD: {}", discs[-1].title))
             except DataError as e:              # one that is none does not stop the others
                 if len(paths) == 1:

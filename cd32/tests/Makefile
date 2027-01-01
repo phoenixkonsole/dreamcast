@@ -2,7 +2,7 @@
 OUT  := ../../build/cd32$(NAME)
 MU   := ../../engine/musashi
 LZ   := -lz
-SYS  := machine poll chip lisa paula cia floppy akiko rawcd disc cpu
+SYS  := machine poll chip lisa paula cia floppy akiko rawcd disc cpu state
 CF   := $(EXTRA) -O2 -g -std=gnu11 -Wall -Wno-parentheses -Wno-misleading-indentation -MMD -MP -I../sys -I$(MU) -I$(OUT)/mu
 all: $(OUT)/host
 $(OUT)/mu/m68kops.h: $(MU)/m68kmake.c $(MU)/m68k_in.c

@@ -52,6 +52,11 @@ extern cpu_state cs;
 extern uint32_t ev_at[EV_N], ev_on;
 static inline uint32_t now(void) { return clk_end - (uint32_t)(cpu_left >> 2); }
 void ev_set(int ev, uint32_t at);
+/* ---- saved states (state.c): each part names what it must not forget; load: 0 count, 1 save, 2 load */
+typedef void state_fn(void *p, uint32_t n);
+#define S_(x) f(&(x), sizeof (x))
+void machine_state(state_fn *f, int load), chip_state(state_fn *f), lisa_state(state_fn *f), paula_state(state_fn *f), poll_state(state_fn *f), cia_state(state_fn *f), floppy_state(state_fn *f), akiko_state(state_fn *f, int load), cpu_state_(state_fn *f, int load);
+uint32_t machine_top(void), state_save(void); int state_there(void), state_load(void); void state_forget(void);
 static inline void ev_off(int ev) { ev_on &= ~(1u << ev); }
 void cpu_cut(void);                     /* the CPU stops at the end of its instruction or block */
 void machine_init(void);

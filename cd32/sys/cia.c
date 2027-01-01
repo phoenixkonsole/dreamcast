@@ -27,7 +27,8 @@ static void sync(int c)
         if (!(x->cr & 1)) { x->at = t; continue; }
         if (i && (x->cr & 0x60)) {                              /* counts the other one's underflows (or CNT: nothing does) */
             n = (x->cr & 0x60) >= 0x40 ? (uint32_t)under : 0; x->at = t;
-        } else { n = (t - x->at) / 5; x->at += n * 5; }
+        } else if (x->cr & 0x20) { x->at = t; continue; }       /* the first one counts CNT: nothing does */
+        else { n = (t - x->at) / 5; x->at += n * 5; }
         if (n <= x->count) { x->count = (uint16_t)(x->count - n); continue; }
         n -= x->count + 1u;
         if (!i) under = 1 + (int)(x->cr & 8 ? 0 : n / (x->latch + 1u));
@@ -41,7 +42,7 @@ static void plan(int c)                                         /* the next unde
     for (i = 0; i < 2; i++) {
         timer *x = &K[c].t[i];
         uint32_t at;
-        if (!(x->cr & 1) || (i && (x->cr & 0x60))) continue;
+        if (!(x->cr & 1) || (x->cr & (i ? 0x60 : 0x20))) continue;
         if (!(K[c].mask >> i & 1) && !(!i && (K[c].t[1].cr & 0x41) == 0x41 && (K[c].mask & 2)) && !(x->cr & 8)) continue;
         if (!(K[c].mask >> i & 1) && (x->cr & 8) && !(!i && (K[c].t[1].cr & 0x41) == 0x41)) continue;
         at = x->at + (x->count + 1u) * 5;
@@ -183,3 +184,4 @@ void cia_reset(void)
     for (c = 0; c < 2; c++) { K[c].t[0].latch = K[c].t[1].latch = K[c].t[0].count = K[c].t[1].count = 0xFFFF; K[c].tod_on = 1; K[c].prb = 0xFF; }
     K[1].pra = 0xFF; kput = kget = 0; kwait = 0; potgo = 0; shift[0] = shift[1] = 8;
 }
+void cia_state(state_fn *f) { S_(K); S_(potgo); S_(shift); S_(mouse_xy); S_(keys); S_(kput); S_(kget); S_(kwait); }

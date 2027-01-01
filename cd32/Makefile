@@ -11,7 +11,7 @@ MU   := ../engine/musashi
 GEN  := $(OUT)/mu
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(DISC),-DDISC=$(DISC)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(MENU),'-DMENU="$(MENU)"') $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-parentheses -Wno-unused-function -MMD -MP -DCD32_JIT -Isys -I$(MU) -I$(GEN)
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,machine poll chip lisa paula cia floppy akiko rawcd cpu dcdisc dcvideo dcsound dcmain m68kcpu m68kops))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,machine poll chip lisa paula cia floppy akiko rawcd cpu state dcdisc dcvideo dcsound dcmain m68kcpu m68kops))
 ELF  := $(OUT)/cd32$(NAME).elf
 # ALIGN=1 NAME=-align: finds what only the real console refuses, see ../saturn/sys/align.c
 ifdef ALIGN

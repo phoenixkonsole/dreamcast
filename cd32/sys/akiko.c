@@ -306,3 +306,10 @@ void akiko_reset(void)
     cd_stop();
     ev_set(EV_AKIKO, TICK);
 }
+/* not the 1 KB itself: what was saved there stays saved */
+void akiko_state(state_fn *f, int load)
+{
+    uint32_t at = 0; int p = cd_playing(&at);
+    S_(c2p_in); S_(c2p_out); S_(c2p_w); S_(c2p_r); S_(E); S_(D); S_(cd_read_sector); S_(cd_present); S_(p); S_(at);
+    if (load == 2) { cd_stop(); if (p) { cd_play(at, D.play_end); if (p == 2) cd_pause(1); } }
+}

@@ -525,3 +525,4 @@ static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
 }
 uint32_t lisa_clxdat(void) { uint32_t v = clx | 0x8000; clx = 0; clx_read = frames ? frames : 1; return v; }
 void lisa_frame(void) { video_frame(); fb_y0 = FB_H; fb_y1 = 0; fb_x0 = XN; fb_x1 = 0; }
+void lisa_state(state_fn *f) { S_(R); S_(clx); S_(clx_read); S_(vis); S_(nvis); S_(shown_to); }

@@ -1,6 +1,7 @@
 /* The CD32 on the PC: runs a disc without a screen, writes pictures and sound.
  *   host ROMDIR DISC.cue|.iso|- [-n frames] [-s 100,200] [-S every] [-o out] [-k "120:red 200-260:right"] [-a sound.wav] [-f disk.adf] [-F 0|1|2] [-N] [-v]
- * -F: without fast memory; -N: NTSC; -m: port 1 is a mouse; -c 500:other.cue changes the CD; -v tells where the CPU is */
+ * -F: without fast memory; -N: NTSC; -m: port 1 is a mouse; -c 500:other.cue changes the CD; -v tells where the CPU is;
+ * -r 500:800: keeps a state at 500, plays to 800, goes back and plays it again, which must give the same pictures and the same sound */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -12,7 +13,7 @@
 static uint8_t mem[RAM_SIZE + 64] __attribute__((aligned(64))), r0[ROM_SIZE], r1[ROM_SIZE];
 uint8_t *ram = mem, *rom = r0, *ext = r1;
 static uint16_t pic[FB_W * FB_H]; static uint8_t fb_wide[FB_H]; static uint32_t known[FB_H][2]; unsigned lines_same, lines_drawn;
-void video_line(int y, int r, const uint16_t *p) { memcpy(pic + y * FB_W, p, (size_t)r * 736); fb_wide[y] = (uint8_t)r; lines_drawn++; }
+void video_line(int y, int r, const uint16_t *p) { memset(pic + y * FB_W, 0, FB_W * 2); memcpy(pic + y * FB_W, p, (size_t)r * 736); fb_wide[y] = (uint8_t)r; lines_drawn++; }
 int video_known(int y, uint32_t a, uint32_t b) { if (!getenv("ALL") && known[y][0] == a && known[y][1] == b && b) { lines_same++; return 1; } known[y][0] = a; known[y][1] = b; return 0; }
 static const char *out = "."; static int shots[256], nshots, every;
 static struct { int from, to; uint32_t pad; int key, port, dx, dy; } K[256]; static int nk;
@@ -101,7 +102,7 @@ static void keys(char *s)
 }
 int main(int n, char **v)
 {
-    int i, last = 600, verbose = 0, swap_at = 0; FILE *snd = NULL; long total = 0; const char *other = NULL; clock_t t0;
+    int i, last = 600, verbose = 0, swap_at = 0, back_at = 0, back_to = 0, differ = 0, again = 0; static uint32_t was_pic[100000]; FILE *snd = NULL; long total = 0; const char *other = NULL; clock_t t0;
     static int16_t s[4096]; static uint8_t disk[901120];
     if (n < 3) { fprintf(stderr, "host ROMDIR DISC [-n frames] [-s 100,200] [-S every] [-o dir] [-k keys] [-a wav] [-f adf] [-F 0|1|2] [-N] [-m] [-c frame:disc]\n"); return 2; }
     for (i = 3; i < n; i++) switch (v[i][1]) {
@@ -117,6 +118,7 @@ int main(int n, char **v)
         case 'm': pad_is_mouse = 1; break;
         case 'c': swap_at = atoi(v[++i]); other = strchr(v[i], ':') + 1; break;
         case 'v': verbose = 1; break;
+        case 'r': sscanf(v[++i], "%d:%d", &back_at, &back_to); break;
     }
     if (!load(v[1], "aros-rom.bin", rom) || !load(v[1], "aros-ext.bin", ext)) return 1;
     if (strcmp(v[2], "-") && !disc_open(v[2])) { fprintf(stderr, "no disc %s\n", v[2]); return 1; }
@@ -134,7 +136,17 @@ int main(int n, char **v)
         if (other && (int)frames == swap_at) { disc_open(NULL); akiko_media(0); }
         if (other && (int)frames == swap_at + 100) { disc_open(other); akiko_media(1); }
         machine_frame();
-        while ((k = paula_out(s, 2048))) { total += k; if (snd) fwrite(s, 4, (size_t)k, snd); }
+        { uint32_t h = back_to ? 1 : 0, j; if (h) for (j = 0; j < sizeof pic / 4; j++) h = (h ^ ((uint32_t *)pic)[j]) * 16777619u;
+        while ((k = paula_out(s, 2048))) { total += k; if (h) for (j = 0; j < (uint32_t)k; j++) h = (h ^ ((uint32_t *)s)[j]) * 16777619u; if (snd) fwrite(s, 4, (size_t)k, snd); }
+        if (back_to && !again && (int)frames > back_at && (int)frames <= back_to) was_pic[frames] = h;
+        if (again && h != was_pic[frames] && !differ++) fprintf(stderr, "state: picture %u differs\n", frames);
+        }
+        if (back_to && !again && (int)frames == back_at) { clock_t c = clock(); uint32_t b = state_save(); fprintf(stderr, "state: %u KB in %.0f ms\n", b >> 10, (double)(clock() - c) * 1000 / CLOCKS_PER_SEC); }
+        if (back_to && (int)frames == back_to) {
+            if (again) { fprintf(stderr, "state: %d of %d pictures differ\n", differ, back_to - back_at); return differ != 0; }
+            memset(ram, 0x55, RAM_SIZE); if (!state_load()) return 1;
+            again = 1; frames = (uint32_t)back_at;                  /* the same keys at the same pictures */
+        }
         if (verbose && frames % 50 == 0) fprintf(stderr, "%5u pc %06x sp %06x dma %04x ena %04x cd %d unknown %u\n", frames, cpu_pc(), cpu_reg(15), dmacon, intena, cd_read_sector, bus_unknown);
     }
     if (snd) {
