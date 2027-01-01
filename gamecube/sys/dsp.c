@@ -5,7 +5,7 @@
 #include "gx.h"
 int aram_read(u32 at); void dsp_raise(void);
 enum { U_BOOT, U_ASND, U_AESND, U_OTHER };
-static struct { int ucode; u32 from, code, len; int have, want, data; u32 mail[8]; int mails; u32 pb; int irq, fresh; } d;
+static struct { int ucode; u32 from, code, len; int have, want, data; u32 mail[8]; int mails; u32 pb; int irq, fresh; int late; } d;
 static s32 mix[1024 * 2]; static int mix_n;
 static void say(u32 v, int irq) { if (d.mails < 8) d.mail[d.mails++] = v; if (irq) { d.irq = 1; ev_set(EV_DSP, NOW() + 4000); } }
 static void no_voices(void); void dsp_reset(void) { no_voices(); memset(&d, 0, sizeof d); d.fresh = 1; }
@@ -85,6 +85,7 @@ static void aesnd_voice(int first) {
 static void known_program(void) {                   /* which one is it? */
 	d.ucode = U_OTHER; u32 a = PHYS(d.code), n = d.len ? d.len : 4096; if (a >= RAM_SIZE - 16) return; if (n > 8192) n = 8192; if (n > RAM_SIZE - a) n = RAM_SIZE - a;
 	for (u32 i = 0; i + 2 < n; i += 2) { u32 w = RAM16(a + i); if (w == 0xFACE) { d.ucode = U_AESND; break; } if (w == 0xBB80) { d.ucode = U_ASND; break; } }
+	d.late = 0; for (u32 i = 0; i + 4 < n; i += 2) if ((RAM16(a + i) | 0x100) == 0x0380 && RAM16(a + i + 2) == 0x0200) d.late = 1;        /* the newer AESND knows one command more and says differently that it is done */
 	d.data = 0; say(0xDCD10000, 1);
 }
 void dsp_mail(u32 v) {
@@ -106,7 +107,7 @@ void dsp_mail(u32 v) {
 	}
 	if (d.ucode == U_AESND) {
 		if (v >> 16 == 0xDEAD) { say(0xDCD10003, 1); return; } if (v >> 16 != 0xFACE) return;
-		switch (v & 0xFFFF) { case 0x80: d.data = 1; return; case 0x10: aesnd_voice(1); say(0xDCD10004, 1); return; case 0x20: aesnd_voice(0); say(0xDCD10004, 1); return; case 0x100: if (d.pb) { u32 p = d.pb; mix_out(PHYS(W(0)), 96); } say(0xDCD10004, 1); return; }
+		switch (v & 0xFFFF) { case 0x80: d.data = 1; return; case 0x10: aesnd_voice(1); say(0xDCD10004, 1); return; case 0x20: aesnd_voice(0); say(0xDCD10004, 1); return; case 0x100: if (d.pb) { u32 p = d.pb; mix_out(PHYS(W(0)), 96); } say(d.late ? 0xDCD10002 : 0xDCD10004, 1); return; case 0x200: say(0xDCD10002, 1); return; }
 		return;
 	}
 	if (v >> 16 == 0xFEED || v >> 16 == 0xDEAD) say(0xDCD10003, 1);
