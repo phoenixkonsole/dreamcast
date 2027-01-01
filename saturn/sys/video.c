@@ -303,7 +303,9 @@ typedef struct {
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
-	u16 cleared; u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
+	u16 cleared; u32 reads[4], dots[512]; int turns, span, busy;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots. To forget what is not in use any more, all is looked through after so many turns (span); busy: many dots were new since then */
+	u32 filled;                               /* the last picture that needed all of this size */
+	u8 uses;                                  /* one big picture: which of its colours are in any square, as in Square */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
@@ -317,7 +319,7 @@ typedef struct {
 } Layer;
 
 static u32 frame_no;
-static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; }
+static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; g->uses = 0; }
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
 static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
 static int ring_shape(Ring *g, int lw, int lh, int numbers) {
@@ -627,17 +629,23 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
 	int old = !g->time;
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
-	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return 1;
+	if (!old && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) {
+		if (newest_color < g->time) return 1;
+		/* One big picture has one palette. Colours that change somewhere else are nothing to it (Shining Force III: 8192 squares were looked at each time) */
+		const int p = (i->paladdr + i->coloroffset) & 0x7FF;
+		if (i->isbitmap && i->colornumber < 2 && (i->colornumber ? newest_of(stamps, p, g->uses) : stamps[p >> 4]) < g->time) return 1;
+	}
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
 	/* Names that were right in the last picture have to be read again only when their place in the map was written since,
 	 * and then mostly say the same. When neither dots nor colours changed that is all there is to do, eight at a time.
 	 * A picture can be in bands, each of which asks for another part. */
 	const int since = i->isbitmap ? 0 : g->time;
-	if (g->picture != frame_no) { g->before = g->first; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
+	if (g->picture != frame_no) { g->before = g->first; g->first = now + 1; g->picture = frame_no; if (++g->turns >= g->span) { g->full = frame_no; g->turns = 0; g->span = g->busy ? 32 : g->span < 512 ? g->span * 2 : 512; g->busy = 0; } else if (g->full == frame_no) g->full = 0;
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; } }
-	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
+	if (!since) { g->turns = 0; g->span = 32; g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
 	const u16 before = g->before; u32 moved[8] = { 0 };
 	const int moves = g->full == frame_no ? 65 : i->isbitmap ? 0 : dots_moved(g->dots, before, bytes >> 5, moved), quiet = moves < 65;
+	if (!quiet && g->full != frame_no) g->busy = 1;
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
 	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors];
@@ -651,7 +659,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
 		u32 names = 0;                            /* where the names of these eight squares are */
-		for (int x = x0, next = x0, same = 0, seen = 0, known = 0; x <= x1; x++) {
+		for (int x = x0, next = x0, same = 0, seen = 0, known = 0, have = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
 				u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk, sum = 0, need; struct Names *c, *const all = g->names + ((y & my) << g->lw >> 3);
 				for (;;) {                        /* nearly all of them are as they were: these go by in here */
@@ -663,7 +671,11 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					a = x & 63 ? a + chunk : name_at(l, x & l->mapx, y & l->mapy) & -chunk;
 				}
 				if (x > x1) break;
-				names = a; elsewhere = c->at && c->at != (a | 1) && c->time >= before;
+				/* as they were, but the picture has moved and more of the eight are seen: those that were are right, only the new ones are looked at */
+				if (swift && c->at == (a | 1) && c->time >= before && vdp2_time[(a & 0x7FFFF) >> 5] < c->time && !(moves && (!c->cells || c->cells & moved_any)) && !(fresh && (!c->uses || c->uses & fresh))) {
+					have = c->mask; c->mask |= need; c->time = now + 1; c->uses = c->cells = 0; names = a; same = seen = known = elsewhere = 0; goto look;
+				}
+				have = 0; names = a; elsewhere = c->at && c->at != (a | 1) && c->time >= before;
 				same = since && c->at == (a | 1) && (c->mask & need) == need;
 				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
 					const u32 *w = (u32 *)(Vdp2Ram + (a & 0x7FFFF)); sum = 0x811C9DC5;
@@ -686,6 +698,8 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				if (skip) { x = next - 1; continue; }
 				c->uses = c->cells = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
+		look:;
+			if (have >> (x & 7) & 1) continue;
 			Square *q = row + (x & mx);
 			if (seen) {                               /* right in the last picture: then only its dots or its colours can have changed */
 				const u32 u = q->key;
@@ -741,7 +755,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			}
 			/* an empty one is written too when something else was there, strips run across it */
 			const int put = (kind | q->kind) & 3 || !q->key, holes = (q->kind & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
-			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
+			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors; g->uses |= used_colors;
 			if (!put) continue;
 			if (holes || elsewhere) last_one_done();
 			if (numbers) put_numbers(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 6), dots);
@@ -883,7 +897,11 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
-	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
+	/* A camera that goes near and far changes the size again and again, and each time all of it would be made anew: it stays big for a while */
+	const int numbers = numbers_for(l, g), fits = g->size && g->time && g->numbers == numbers && g->lw >= lw && g->lh >= lh;
+	if (fits && (g->lw > lw || g->lh > lh) && !i->isbitmap && frame_no - g->filled < 600) lw = g->lw, lh = g->lh;
+	else g->filled = frame_no;
+	if (!ring_shape(g, lw, lh, numbers)) return;
 	if (plain) {
 		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
 		for (int k = 0; k < see.n; k++) {
@@ -2603,7 +2621,7 @@ static int half_written(void) {
 	}
 	return held = 0;
 }
-static void i_end(void) { if (half_written()) return; if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
+static void i_end(void) { if (half_written()) { video_stats.same++; return; } if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,
