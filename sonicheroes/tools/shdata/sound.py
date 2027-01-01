@@ -260,48 +260,57 @@ def _slower(s, rate, most=16000):
     return np.diff(c) / (rate / most), most
 
 
-def pick(read, names, longest=65534, spoken=None, language="e", more=None):
-    """TEAM.SHS. read: content of a file, names: those there are, spoken: numbers of the voices, more: see said()"""
-    table, banks, head, body = {}, {}, [], b""
-    for n in sorted(names):
-        if n.startswith("se_") and n.endswith("_tbl.bin"):
-            data = read(n)
-            for at in range(0, len(data) // 12 * 12, 12):
-                number, bank, one, louder = struct.unpack_from(">H2Bb", data, at)
-                table.setdefault(number, (n, bank, one, louder))
-    for number in (*PICKED, *(spoken or [-1] * 3 * VOICES)):
-        n, bank, one, louder = table.get(number, ("", 0, 255, 0))
+class Heard:
+    """every sound of the game by its number, every voice by its place in the big file"""
+    def __init__(self, read, names, language="e"):
+        self.read, self.names, self.language, self.table, self.banks = read, names, language, {}, {}
+        for n in sorted(names):
+            if n.startswith("se_") and n.endswith("_tbl.bin"):
+                data = read(n)
+                for at in range(0, len(data) // 12 * 12, 12):
+                    number, bank, one, louder = struct.unpack_from(">H2Bb", data, at)
+                    self.table.setdefault(number, (n, bank, one, louder))
+        big = next((f for f in (f"bgm/sh_voice_{language}.afs", "bgm/sh_voice_e.afs") if f in names), None)
+        self.big = read(big) if big else b""
+        self.there = afs(self.big) if big else []
+
+    def sound(self, number):
+        """rate, values, loud; or None"""
+        n, bank, one, louder = self.table.get(number, ("", 0, 255, 0))
         stage = n[3:n.rfind("_")].lstrip("s") if bank == 5 else ""
         file = f"sound/bank{bank}{'_' + stage if stage else ''}.pac"
-        if bank == 3 and file not in names:             # voices, one file for each language
-            file = next((f for f in (f"sound/bank3{language}.pac", "sound/bank3e.pac") if f in names), file)
-        if one == 255 or file not in names:
+        if bank == 3 and file not in self.names:        # voices, one file for each language
+            file = next((f for f in (f"sound/bank3{self.language}.pac", "sound/bank3e.pac") if f in self.names), file)
+        if one == 255 or file not in self.names:
+            return None
+        if file not in self.banks:
+            self.banks[file] = {k: (rate, s) for k, rate, s, _ in sounds(self.read(file))}
+        if one not in self.banks[file]:
+            return None
+        rate, s = self.banks[file][one]
+        return rate, s.mean(1), max(0, min(255, round(200 * (1 + louder / 100))))
+
+    def voice(self, n):
+        if not 0 <= n < len(self.there) or self.there[n][1] < 32:
+            return None
+        at, size = self.there[n]
+        rate, s = adx(self.big[at:at + size])
+        s, rate = _slower(s.mean(1), rate)
+        return rate, s, 220
+
+
+def pick(read, names, longest=65534, spoken=None, language="e", more=None):
+    """TEAM.SHS. read: content of a file, names: those there are, spoken: numbers of the voices, more: see said()"""
+    heard, head, body = Heard(read, names, language), [], b""
+    rows = [heard.sound(n) for n in (*PICKED, *(spoken or [-1] * 3 * VOICES))]
+    rows += [heard.voice((more or {}).get((kind, who), -1)) for kind in SAID for who in range(3)]
+    for r in rows:
+        if r is None:
             head.append(bytes(16))
             continue
-        if file not in banks:
-            banks[file] = {k: (rate, s) for k, rate, s, _ in sounds(read(file))}
-        if one not in banks[file]:
-            head.append(bytes(16))
-            continue
-        rate, s = banks[file][one]
-        s = s.mean(1)[:longest // 2 * 2]
+        rate, s, loud = r
+        s = s[:longest // 2 * 2]
         code = adpcm(s)
-        head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, max(0, min(255, round(200 * (1 + louder / 100))))))
+        head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, loud))
         body += code + bytes(-len(code) % 32)
-    big = next((f for f in (f"bgm/sh_voice_{language}.afs", "bgm/sh_voice_e.afs") if f in names), None)
-    data = read(big) if big and more else b""
-    there = afs(data) if data else []
-    for kind in SAID:
-        for who in range(3):
-            n = (more or {}).get((kind, who), -1)
-            if not 0 <= n < len(there) or there[n][1] < 32:
-                head.append(bytes(16))
-                continue
-            at, size = there[n]
-            rate, s = adx(data[at:at + size])
-            s, rate = _slower(s.mean(1), rate)
-            s = s[:longest // 2 * 2]
-            code = adpcm(s)
-            head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, 220))
-            body += code + bytes(-len(code) % 32)
     return b"SHS1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body

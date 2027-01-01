@@ -11,6 +11,7 @@ static struct {
     char row[5][40][8]; int n[5]; int team, at, single; const char *now;     /* single: only this level */
     struct { char name[4]; int time, n[16]; } mark[40]; int marks;
     struct { char name[4]; int n[30]; } from[40]; int froms;       /* where the teams begin */
+    struct { char level[4], name[8]; int team; } scene[60]; int scenes;   /* scenes drawn in a level */
 } tale;
 static int has_level(const char *n);
 
@@ -31,7 +32,7 @@ static void open_tale(void) {
             strcpy(tale.from[tale.froms].name, w);
             for (int j; n < 30 && sscanf(p + k, "%d%n", &tale.from[tale.froms].n[n], &j) == 1; n++) k += j;
             tale.froms += n == 30;
-        }
+        } else if (tale.scenes < 60 && sscanf(p, "scene %d %3s %7s", &tale.scene[tale.scenes].team, tale.scene[tale.scenes].level, tale.scene[tale.scenes].name) == 3) tale.scenes++;
     }
     free(t);
 }

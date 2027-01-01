@@ -66,7 +66,7 @@ static Point point[4096] __attribute__((aligned(32)));
 static matrix_t view __attribute__((aligned(32))), place_ __attribute__((aligned(32)));
 static const float *who;                                 /* whom the enemies see: the eye, or the figure */
 static float now_;                                      /* seconds since the start */
-static float near_ = 8, eye[3], right[3], up[3], ahead[3], range = FAR, edge[2]; static const float zoom = 420;
+static float near_ = 8, eye[3], right[3], up[3], ahead[3], range = FAR, edge[2], zoom = 420;
 static int corners, lost, solid_ground, most = MOST;    /* most: so many corners may be there after what is drawn now */
 static pvr_poly_hdr_t plain[2] __attribute__((aligned(32))), text_head[LINES] __attribute__((aligned(32)));
 static pvr_ptr_t text_memory[LINES]; static char text_now[LINES][44];
@@ -195,6 +195,7 @@ static void open_bank(Bank *b, const char *n) {
 static inline void header(const pvr_poly_hdr_t *h);
 #include "screens.h"
 static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n), open_harm(void); static void close_play(void);       /* play.h */
+static void act_in(const char *level);
 
 static void open_file(const char *n) {
     uint32_t size, *h;
@@ -218,6 +219,7 @@ static void open_file(const char *n) {
         death.corners = h[1]; death.tris = h[2]; death.p = (const float *)(h + 4); death.t = (const GroundRec *)(death.p + 3 * death.corners);
         if (memcmp(h, "SHC1", 4) || 16 + 12 * death.corners + death.tris * sizeof(GroundRec) != size) stop("wrong file:", deep);
     }
+    act_in(n);                                        /* before there is anything else: it needs the room */
     strcpy(dot, ".SHO"); int own = 0;
     if (team_no) {                                      /* each team has things of its own, where the game has them */
         char n2[20]; snprintf(n2, sizeof n2, "%.*s_%d.SHO", (int)(dot - other), other, team_no);
@@ -1323,6 +1325,7 @@ static void song_for(const char *n, int letters) {
 }
 
 #include "film.h"
+#include "event.h"
 
 static int is_level(const char *n) { return n[0] == 'S' && n[1] >= '0' && n[1] <= '9' && n[2] >= '0' && n[2] <= '9' && n[3] == '.'; }
 
@@ -1335,6 +1338,7 @@ static void find(void) {
     while (d >= 0 && (e = fs_readdir(d))) {
         const char *dot = strrchr(e->name, '.');
         if (!dot || strlen(e->name) > 12) continue;
+        if ((e->name[0] | 32) == 'e' && dot - e->name == 5 && e->name[1] >= '0' && e->name[1] <= '9') continue;      /* a scene: see event.h */
         if (dot - e->name >= 4 && (e->name[0] | 32) == 's' && (e->name[3] | 32) == 'o' && !strcasecmp(dot, ".SHM")) continue;     /* comes with its level */
         char *to = !strcasecmp(dot, ".SHM") && names < MOST_NAMES ? name[names++] : !strcasecmp(dot, ".SHA") && strncasecmp(e->name, "BANK", 4) && songs < MOST_SONGS ? song[songs++] : NULL;
         if (to) for (int i = 0; (to[i] = e->name[i] >= 'a' && e->name[i] <= 'z' ? e->name[i] - 32 : e->name[i]); i++);
@@ -1456,8 +1460,10 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
         if (sscanf(p, " gauge %d%n", &team.gauge, &k) == 1 && k) { p += k; continue; }
         if (sscanf(p, " menu %d%n", &k2, &k) == 1 && k) { p += k; set_menu(k2); continue; }
         if (sscanf(p, " go %d%n", &k2, &k) == 1 && k) { p += k; wanted_go = k2; wait = 2; return 1; }
-        if (sscanf(p, " team %d%n", &k2, &k) == 1 && k) { p += k; tale.team = k2; tale.single = 1; for (tale.at = 0; tale.at < tale.n[k2] && tale.row[k2][tale.at][0] != 'S'; tale.at++); wanted_go = BEGIN_LEVEL; wait = 2; return 1; }      /* its first level */
+        int told = sscanf(p, " tell %d%n", &k2, &k) == 1 && k;                     /* with the scenes in it */
+        if (told || (sscanf(p, " team %d%n", &k2, &k) == 1 && k)) { p += k; tale.team = k2; tale.single = !told; for (tale.at = 0; tale.at < tale.n[k2] && tale.row[k2][tale.at][0] != 'S'; tale.at++); wanted_go = BEGIN_LEVEL; wait = 2; return 1; }      /* its first level */
         if (!strncmp(p + strspn(p, " \n"), "win", 3)) { p += strspn(p, " \n") + 3; team.won = 1; continue; }
+        if (sscanf(p, " scene %7s%n", n, &k) == 1 && k) { p += k; act(n); return 1; }
         if (sscanf(p, " film %7s%n", n, &k) == 1 && k) { p += k; put_away(); show_film(n); printf("[QUIT]\n"); thd_sleep(3000); none = 1; return 0; }
         if (sscanf(p, " level %d %d %d%n", &team.level[0], &team.level[1], &team.level[2], &k) == 3 && k) { p += k; continue; }
         if (sscanf(p, " snap %31s%n", n, &k) == 1) { p += k; printf("[SHOT] %s\n", n); thd_sleep(500); wait = 0; continue; }
