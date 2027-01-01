@@ -106,7 +106,8 @@ static void body(int n, int depth) {
 	for (int i = 0; i < n; i++) {
 		int k = rnd(12);
 		if (k < 8 || depth > 2) plain();
-		else if (k < 10) { int at = nc; branch(0); int b = nc - 2; body(rnd(5) + 1, depth + 1); if (rnd(4) == 0) { put(4u << 26 | 1); put(slot_()); if (code[nc - 1]) { } } code[b] = (code[b] & 0xFFFF0000) | (nc - b - 1); (void)at; }
+		else if (k < 10) { int at = nc; branch(0); int b = nc - 2; if (rnd(4)) body(rnd(5) + 1, depth + 1);      /* or none: a likely one is only for what is behind it */
+		 if (rnd(4) == 0) { put(4u << 26 | 1); put(slot_()); if (code[nc - 1]) { } } code[b] = (code[b] & 0xFFFF0000) | (nc - b - 1); (void)at; }
 		else if (k == 11 && depth == 0 && rnd(3) == 0) {     /* the data cache is cleaned: from 24 to 25 */
 			put(15u << 26 | 24 << 16 | 0x8010); put(9u << 26 | 24 << 21 | 25 << 16 | rnd(rnd(2) ? 0x7000 : 100)); put(9u << 26 | 24 << 21 | 24 << 16 | rnd(100));
 			put(4u << 26 | 1); put(0);              /* a block begins here */
@@ -169,10 +170,50 @@ static int divisions(void) {
 	P("divisions: %d wrong\n", bad); return bad;
 }
 #endif
+/* Loops that wait are left out, and those that only look like it are not. r1 points to data: a flag, a counter, random numbers */
+#define I(c, s, t, n) ((u32)(c) << 26 | (s) << 21 | (t) << 16 | ((n) & 0xFFFF))
+#define R(s, t, d, f) ((s) << 21 | (t) << 16 | (d) << 11 | (f))
+static int waiting(void) {
+	extern int jit_wait(u32); int bad = 0;
+	enum { LW = 35, SW = 43, SH = 41, LHU = 37, BEQ = 4, BNE = 5, ADDIU = 9, SLTIU = 11, ANDI = 12 };
+#define RANDOM I(LW, 1, 2, 8), I(13, 0, 3, 20077), R(2, 3, 0, 25), R(0, 0, 2, 18), I(ADDIU, 2, 2, 12345), I(SW, 1, 2, 8)
+#define AKI I(LW, 1, 4, 8), R(0, 4, 14, 2 << 6), I(ADDIU, 14, 15, 2), I(ADDIU, 14, 24, 3), R(15, 24, 0, 25), R(0, 0, 5, 18), R(0, 5, 2, 2 << 6 | 2), I(SW, 1, 2, 8)
+	static const struct { const char *what; int yes, counts; u32 first, code[16], back; } t[] = {
+		{ "a flag", 1, 0, 5, { I(LW, 1, 2, 0), I(BEQ, 2, 0, -2), 0 } },
+		{ "a flag, and it counts", 1, 1, 5, { I(LW, 1, 3, 4), I(ADDIU, 3, 3, 1), I(SW, 1, 3, 4), I(LW, 1, 2, 0), I(BEQ, 2, 0, -5), 0 } },
+		{ "counts to a limit", 0, 0, 5, { I(LW, 1, 3, 4), I(ADDIU, 3, 3, 1), I(SW, 1, 3, 4), I(SLTIU, 3, 2, 1000), I(BNE, 2, 0, -5), 0 } },
+		{ "counts to a limit that is read again", 0, 0, 5, { I(LW, 1, 3, 4), I(ADDIU, 3, 3, 1), I(SW, 1, 3, 4), I(LHU, 1, 3, 6), I(SLTIU, 3, 2, 1000), I(BNE, 2, 0, -6), 0 } },
+		{ "counts where the number points to", 0, 0, 0x80003000, { I(LW, 1, 3, 4), I(ADDIU, 3, 3, 1), I(SW, 1, 3, 4), I(LW, 3, 2, 3), I(BEQ, 0, 0, -5), 0 } },
+		{ "a counter of two words", 1, 1, 5, { I(LW, 1, 3, 4), I(LW, 1, 4, 12), I(ADDIU, 3, 3, 1), I(SLTIU, 3, 2, 1), R(4, 2, 5, 33), I(SW, 1, 5, 12), I(BEQ, 0, 0, -7), I(SW, 1, 3, 4) } },
+		{ "a counter of two words, soon full", 0, 0, 0xFFFFFFF0, { I(LW, 1, 3, 4), I(LW, 1, 4, 12), I(ADDIU, 3, 3, 1), I(SLTIU, 3, 2, 1), R(4, 2, 5, 33), I(SW, 1, 5, 12), I(BEQ, 0, 0, -7), I(SW, 1, 3, 4) } },
+		{ "random numbers", 1, 0, 5, { RANDOM, I(LW, 1, 5, 0), I(BEQ, 5, 0, -8), 0 } },
+		{ "random numbers, and they count", 0, 0, 5, { RANDOM, I(ANDI, 2, 5, 64), I(BEQ, 5, 0, -8), 0 } },
+		{ "random numbers, and the one before counts", 0, 0, 5, { R(2, 0, 6, 33), RANDOM, I(ANDI, 6, 5, 64), I(BEQ, 5, 0, -9), 0 } },
+		{ "other random numbers", 1, 0, 5, { AKI, I(BEQ, 0, 0, -9), 0 } },
+		{ "other random numbers, and they count", 0, 0, 5, { AKI, I(ANDI, 5, 5, 64), I(BEQ, 5, 0, -10), 0 } },
+		{ "for ever, a register counts", 1, 0, 5, { I(BEQ, 0, 0, -1), I(ADDIU, 4, 4, 1) } },
+		{ "a register counts to a limit", 0, 0, 5, { I(ADDIU, 4, 4, 1), I(BNE, 4, 7, -2), 0 } },
+		{ "for ever, and it fills memory", 0, 0, 5, { I(ADDIU, 4, 4, 4), I(SW, 4, 4, 0), I(BEQ, 0, 0, -3), 0 } },
+		{ "a function that is done twice", 0, 0, 5, { I(LW, 7, 5, 0), R(31, 0, 0, 8), 0, I(3, 0, 0, 0x1000 >> 2), 0, I(SW, 1, 7, 4), I(BEQ, 0, 0, -1), 0 }, 12 },
+		{ "a function for ever", 1, 0, 5, { I(LW, 1, 5, 0), R(31, 0, 0, 8), 0, I(3, 0, 0, 0x1000 >> 2), 0, I(BEQ, 0, 0, -3), 0 }, 20 },
+		{ "writes the same half", 1, 0, 5, { I(LW, 1, 2, 0), I(SH, 1, 2, 16), I(LHU, 1, 3, 16), I(BEQ, 3, 0, -4), 0 } },
+		{ "writes another half", 0, 0, 5, { I(LHU, 1, 3, 16), I(ADDIU, 3, 3, 1), I(SH, 1, 3, 16), I(LW, 1, 2, 0), I(BEQ, 2, 0, -5), 0 } },
+	};
+	for (int i = 0; i < (int)(sizeof t / sizeof *t); i++) {
+		const u32 top = 0x80001000 + i * 0x104; for (int k = 0; k < 16; k++) RAM32((top & 0x7FFFFF) + k * 4) = t[i].code[k] >> 26 == 3 ? 3u << 26 | (top & 0x0FFFFFFF) >> 2 : t[i].code[k];
+		memset(&cpu, 0, sizeof cpu); cpu.left = 20000; cpu.due = 20000; for (int k = 2; k < 32; k++) cpu.lo[k] = 0; cpu.lo[1] = 0x80002000; cpu.lo[4] = 0x80004000; cpu.lo[7] = 0x80004800; cpu.lo[31] = top + t[i].back; cpu.cop0[C0_STATUS] = ST_CU1; jit_table_set();
+		for (int k = 0; k < 8; k++) RAM32(0x2000 + k * 4) = 0; RAM32(0x2004) = t[i].first; RAM32(0x2008) = 77;
+		const int yes = jit_wait(top); const u32 n = RAM32(0x2004) - t[i].first;
+		if (yes != t[i].yes || (t[i].counts ? n < 500 || n > 10000 : n != 0) || (yes && cpu.left)) { P("waiting, %s: %d, counted %u\n", t[i].what, yes, n); bad++; }
+	}
+	P("waiting: %d wrong\n", bad); return bad;
+}
+#undef I
+#undef R
 int main(int argc, char **argv) { jit_scratch = 0;
 	int first = argc > 1 ? atoi(argv[1]) : 1, many = argc > 2 ? atoi(argv[2]) : 2000, bad = 0; talk = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
-	if (first == 1 && rounding()) return 1;
+	if (first == 1 && (rounding() || waiting())) return 1;
 #ifdef __SH4__
 	if (first == 1 && divisions()) return 1;
 #endif

@@ -1660,34 +1660,56 @@ static void forget_at(u32 at);
 /* The program is at top. A round is only thought through: if it comes back, has read nothing that it changed and has written nothing that
  * was not there, the next one is the same. (What nobody reads any more may be old in cpu.lo.) More rounds: the first ones may still
  * put their registers on the stack. There may be a small loop inside that comes by, too: then it is the same only after a few times.
- * sure: it must be the same as now, and nothing is written */
+ * sure: it must be the same as now, and nothing is written.
+ * Some count in memory meanwhile, or stir the random numbers: x = x * 1103515245 + 12345, or * 20077, or
+ * (4 * x + 2) * (4 * x + 3) / 4. That is no change as long as nobody
+ * looks at what comes of it. And a loop that no condition ends may count in registers */
+static struct { u32 at, by, add; } counts[4];       /* what is counted: x = x * by + add (by is 0: the other one), how many of these, and the instructions of a round */
+static int ncounts, round_;
+static u32 next_of(u32 x, u32 by, u32 add) { return by ? x * by + add : (4 * x + 2) * (4 * x + 3) >> 2; }
 static int circles(u32 top, int sure_) {
-	int came = 0, next = 1;
+	int came = 0, next = 1, again = 0, from = 0, endless = 1, has_lo = 0; u32 random = 0, lo = 0; ncounts = 0;      /* random: registers that come of it */
 	u32 r[32], was[32], pc = top, to = 0, need = 0, set = 0, ever = 0; int slot = 0, kept = 0, wrote = 0; struct { u32 at, v; } keep[8]; memcpy(r, cpu.lo, sizeof r); r[0] = 0; memcpy(was, r, sizeof r);
 	if (waits_float(top)) {
 		const u32 op = code_at(top), c = code_at(top + 4), at = r[op >> 21 & 31] + (s16)op, f = op >> 16 & 31, o = (c >> 11 & 31) == f ? c >> 16 & 31 : c >> 11 & 31;
 		if ((at & 0xC0000003) != 0x80000000 || (at & 0x1FFFFFFF) >= rdram_size || !(cpu.cop0[C0_STATUS] & 0x20000000)) return 0;
 		union { u32 u; float f; } x = { RAM32(at & 0x1FFFFFFF) }, y = { cpu_float(o) }; return x.f != y.f;
 	}
-	for (int i = 0; i < (sure_ ? 64 : 128); i++) {
+	for (int i = 0; i < (ncounts || !sure_ ? 240 : 128); i++) {
 		if (!is_code(pc)) return 0;
 		u32 op = code_at(pc); int c = op >> 26, f = op & 63, sa = op >> 6 & 31; u32 a = r[op >> 21 & 31], b = r[op >> 16 & 31], v, at; s32 im = (s16)op; int d = op >> 16 & 31, go = -1, likely = c >= 20 || (c == 1 && d > 1);
-		u32 asked = reads(op) & ~set & ~1u; need |= asked; set |= writes(op);
+		u32 asked = reads(op) & ~set & ~1u; need |= asked; set |= writes(op); const int of = (reads(op) & random) != 0; if (of && (c >= 32 ? c != 43 : c && c < 8)) return 0; if (c && c < 8 && c != 2 && c != 3 && !(c == 4 && !((op >> 21 ^ op >> 16) & 31))) endless = 0;
+		if (c >= 20 && c < 24) endless = 0;
+		if (of && !c && (f == 8 || f == 9)) return 0; random = of ? random | writes(op) : random & ~writes(op);
 		if (cpu.wide) EACH(k, asked & ~ever) if (cpu.hi[k] != (u32)((s32)cpu.lo[k] >> 31)) return 0;       /* a real number of 64 bits */
 		switch (c) {
 		case 2: case 3: if (slot) return 0; if (c == 3) r[31] = pc + 8; to = ((pc + 4) & 0xF0000000) | op << 6 >> 4; slot = 1; pc += 4; continue;
 		case 0: d = op >> 11 & 31; switch (f) {
-			case 8: case 9: if (slot) return 0; if (f == 9 && d) r[d] = pc + 8; to = a; slot = 1; pc += 4; continue;
-			case 0: v = b << sa; break; case 2: v = b >> sa; break; case 3: v = (u32)((s32)b >> sa); break; case 33: v = a + b; break; case 35: v = a - b; break; case 36: v = a & b; break; case 37: v = a | b; break;
+			case 8: case 9: if (slot) return 0; endless = 0;      /* a function that is done twice comes by here, too, and goes back to another place */
+				if (f == 9 && d) r[d] = pc + 8; to = a; slot = 1; pc += 4; continue;
+			case 0: v = b << sa; break; case 2: v = b >> sa; break; case 3: v = (u32)((s32)b >> sa); break; case 4: v = b << (a & 31); break; case 6: v = b >> (a & 31); break; case 7: v = (u32)((s32)b >> (a & 31)); break;
+			case 24: case 25: lo = a * b; has_lo = of ? 2 : 1; v = 0; d = 0; break; case 18: if (!has_lo) return 0; if (has_lo == 2) random |= BIT(d); v = lo; break; case 33: v = a + b; break; case 35: v = a - b; break; case 36: v = a & b; break; case 37: v = a | b; break;
 			case 38: v = a ^ b; break; case 39: v = ~(a | b); break; case 42: v = (s32)a < (s32)b; break; case 43: v = a < b; break; default: return 0; } break;
 		case 1: if (d > 3) return 0; go = d & 1 ? (s32)a >= 0 : (s32)a < 0; v = 0; d = 0; break;
 		case 4: case 20: go = a == b; v = 0; d = 0; break; case 5: case 21: go = a != b; v = 0; d = 0; break;
 		case 6: case 22: go = (s32)a <= 0; v = 0; d = 0; break; case 7: case 23: go = (s32)a > 0; v = 0; d = 0; break;
-		case 9: v = a + im; break; case 10: v = (s32)a < im; break; case 11: v = a < (u32)im; break; case 12: v = a & (u16)im; break; case 13: v = a | (u16)im; break; case 14: v = a ^ (u16)im; break; case 15: v = (u32)im << 16; break;
+		case 9: v = a + im; break; case 10: v = (s32)a < im; break; case 11: v = a < (u32)im; if (im == 1 && !v) random &= ~BIT(d); break;      /* an overflow of the number: there is none, see jit_wait() */ case 12: v = a & (u16)im; break; case 13: v = a | (u16)im; break; case 14: v = a ^ (u16)im; break; case 15: v = (u32)im << 16; break;
 		case 32: case 33: case 35: case 36: case 37: at = a + im; if ((at & 0xC0000000) != 0x80000000 || (at &= 0x1FFFFFFF) >= rdram_size || at & (c == 35 ? 3 : c & 1)) return 0;
+			for (int k = 0; k < ncounts; k++) if (counts[k].at == (at & ~3u)) random |= BIT(d);
 			v = RAM32(at & ~3u); for (int k = 0; k < kept; k++) if (keep[k].at == (at & ~3u)) v = keep[k].v;
 			if (c != 35) { v >>= (c & 1 ? 2 - (at & 2) : 3 - (at & 3)) * 8; v = c == 33 ? (u32)(s16)v : c == 37 ? (u16)v : c == 32 ? (u32)(s8)v : (u8)v; } break;
-		case 43: { at = a + im; d = 0; v = 0; if ((at & 0xC0000003) != 0x80000000 || (at &= 0x1FFFFFFF) >= rdram_size) return 0;
+		case 40: case 41: case 43: { at = a + im; d = 0; v = 0; if ((at & 0xC0000000) != 0x80000000 || (at &= 0x1FFFFFFF) >= rdram_size || at & (c == 43 ? 3 : c & 1)) return 0;
+			if (c != 43) {
+				const int by = (c == 41 ? 2 - (at & 2) : 3 - (at & 3)) * 8; const u32 part = (c == 41 ? 0xFFFFu : 0xFFu) << by; at &= ~3u;
+				u32 old = RAM32(at); for (int k = 0; k < kept; k++) if (keep[k].at == at) old = keep[k].v;
+				b = (old & ~part) | (b << by & part);
+			} else if (b != RAM32(at)) {
+				int held = 0; for (int k = 0; k < kept; k++) held |= keep[k].at == at;
+				const u32 was_ = RAM32(at), by = b == was_ * 20077u + 12345 ? 20077 : b == was_ * 1103515245u + 12345 ? 1103515245 : b == next_of(was_, 0, 0) ? 0 : 1, add = by ? b - was_ * by : 0; int k = 0; while (k < ncounts && counts[k].at != at) k++;
+				if (k < ncounts && (counts[k].by != by || counts[k].add != add)) return 0;
+				if (k < ncounts || ((by != 1 || add - 1 < 16) && k < 4 && !held)) { if (k == ncounts) { ncounts++; counts[k] = (__typeof__(counts[0])){ at, by, add }; again = 1; random |= BIT(op >> 16 & 31); } break; }
+			}
+			if (of) return 0; for (int k = 0; k < ncounts; k++) if (counts[k].at == at) return 0;
 			int k = 0; while (k < kept && keep[k].at != at) k++; if ((k < kept ? keep[k].v : RAM32(at)) == b) break;
 			if (sure_ || k == 8) return 0; keep[k].at = at; keep[k].v = b; if (k == kept) kept++; wrote = 1; } break;
 		default: return 0;
@@ -1696,8 +1718,9 @@ static int circles(u32 top, int sure_) {
 		if (go >= 0) { if (slot) return 0; if (!go) { pc += likely ? 8 : 4; continue; } to = pc + 4 + im * 4; slot = 1; pc += 4; continue; }
 		pc += 4; if (slot) { slot = 0; pc = to; }
 		if (pc == top) {
-			const u32 both = need & set & ~1u; int other = wrote; EACH(k, both) if (r[k] != was[k]) other = 1;      /* it may change what it needs, when that is the same again in the end */
-			if (!other) return 1; if (++came == (sure_ ? 4 : 8)) return 0;
+			round_ = i + 1 - from; from = i + 1; if (endless && !wrote && !again) return 1;
+			const u32 both = need & set & ~1u; int other = wrote; EACH(k, both) if (r[k] != was[k]) other = 1; if (again) { again = 0; other = 1; }      /* it may change what it needs, when that is the same again in the end */
+			if (!other) return 1; if (++came == (sure_ ? 12 : 17)) return 0;
 			if (!sure_ && came == next) { next *= 2; memcpy(was, r, sizeof r); ever |= set; need = set = 0; wrote = 0; }
 		}
 	}
@@ -1713,7 +1736,10 @@ static void look_where(void) {
 int jit_wait(u32 top) {
 	static struct { u32 pc, rest, vain; } not[16]; __typeof__(not[0]) *n = &not[top >> 2 & 15]; if (n->pc == top && n->rest & 63) { n->rest++; return 0; }
 	if (cpu.left <= 0) return 0;
-	if (circles(top, 1)) { n->pc = 0; n->vain = 0; cpu.left = 0; cpu.pc = top; cpu.npc = top + 4; return 1; }
+	if (circles(top, 1)) {
+		const u32 times = (u32)cpu.left / (u32)(round_ * cpi); for (int k = 0; k < ncounts; k++) if (counts[k].by == 1 && RAM32(counts[k].at) + times * counts[k].add < RAM32(counts[k].at)) return 0;
+		for (int k = 0; k < ncounts; k++) { u32 x = RAM32(counts[k].at); if (counts[k].by == 1) x += times * counts[k].add; else for (int j = (times & 31) + 1; j; j--) x = next_of(x, counts[k].by, counts[k].add); RAM32(counts[k].at) = x; }
+		n->pc = 0; n->vain = 0; cpu.left = 0; cpu.pc = top; cpu.npc = top + 4; return 1; }
 	if (n->pc != top) { n->pc = top; n->rest = 60; n->vain = 0; } n->rest++;
 	if (++n->vain > 40) { n->pc = 0; works[top >> 2 & 63] = top; forget_at(code_place(top)); return go_on_at(top - 4); }
 	return 0;
@@ -1729,7 +1755,7 @@ static void find_skips(void) {
 	njoins = 0; if (wide_mode || join_mode == 2) return;
 	for (int i = 0; i + 3 < nins; i++) {
 		u32 op = ins[i].op; int c = op >> 26, d = c == 2 ? (int)(((ins[i].pc + 4) & 0xF0000000) | op << 6 >> 4) - (int)(ins[i].pc + 4) : (s16)op * 4; if (d & 3) continue; d >>= 2;
-		if (!(ins[i].k == 1 || (ins[i].k == 2 && ins[i].ends && c != 3)) || d < 2 || d > SKIPS || (c == 1 && op >> 20 & 1)) continue;
+		if (!(ins[i].k == 1 || (ins[i].k == 2 && ins[i].ends && c != 3)) || d < (c >= 20 ? 1 : 2) || d > SKIPS || (c == 1 && op >> 20 & 1)) continue;
 		int to = i + 1 + d, k = i + 1; if (to >= nins || ins[to].slot) continue;
 		while (k < to && (ins[k].k < 2 || ins[k].ends) && ins[k].pc == ins[i].pc + (k - i) * 4) k++;
 		if (!(cpu.cop0[C0_STATUS] & ST_CU1)) for (int m = i + 1; m < to; m++) if (ins[m].is & I_FPU) k = 0;        /* what is left out needs no FPU */

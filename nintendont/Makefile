@@ -16,10 +16,12 @@ DEFS += -DALIGN -fsanitize=alignment
 OBJS += $(OBJ)/align.o
 WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
 endif
+# printf() and its like without %f, which nobody uses here: 22 KB less
+NO_FLOATS := $(foreach f,svf vf,-Wl,-u,__$(f)iprintf_r -Wl,--defsym=__$(f)printf_r=__$(f)iprintf_r)
 vpath %.c sys ../saturn/sys
 all: $(ELF)
 $(ELF): $(OBJS)
-	kos-cc -Wl,--wrap=mmu_set_sq_addr $(WRAP) -o $@ $^ -lm
+	kos-cc -Wl,--wrap=mmu_set_sq_addr $(WRAP) $(NO_FLOATS) -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 # what is hardly used is small: each KB is missing for the game
 $(OBJ)/interp.o $(OBJ)/pack.o $(OBJ)/main.o: DEFS += -Os
