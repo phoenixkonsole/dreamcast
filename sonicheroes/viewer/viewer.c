@@ -61,6 +61,7 @@ static struct { void *file; const SeenRec *r; uint32_t count; } seen_;
 #define MOST_NAMES 512                                  /* the whole game has a few hundred */
 #define MOST_SONGS 96
 static char name[MOST_NAMES][16], song[MOST_SONGS][16]; static int names, songs, now, playing = -1;
+static int team_no;                                     /* 0: TEAM, 1 to 3: TEAM1 ... */
 static Point point[4096] __attribute__((aligned(32)));
 static matrix_t view __attribute__((aligned(32))), place_ __attribute__((aligned(32)));
 static const float *who;                                 /* whom the enemies see: the eye, or the figure */
@@ -217,8 +218,12 @@ static void open_file(const char *n) {
         death.corners = h[1]; death.tris = h[2]; death.p = (const float *)(h + 4); death.t = (const GroundRec *)(death.p + 3 * death.corners);
         if (memcmp(h, "SHC1", 4) || 16 + 12 * death.corners + death.tris * sizeof(GroundRec) != size) stop("wrong file:", deep);
     }
-    strcpy(dot, ".SHO");
-    if ((things.file = h = load(other, &size, 0))) {
+    strcpy(dot, ".SHO"); int own = 0;
+    if (team_no) {                                      /* each team has things of its own, where the game has them */
+        char n2[20]; snprintf(n2, sizeof n2, "%.*s_%d.SHO", (int)(dot - other), other, team_no);
+        if ((h = things.file = load(n2, &size, 0))) own = 1;
+    }
+    if (own || (things.file = h = load(other, &size, 0))) {
         things.count = h[1]; things.parts = h[2]; things.lamps = h[3];
         live.count = h[4]; live.sprays = h[6]; live.springs = h[7];
         things.r = (const ThingRec *)(h + 8); things.part = (const PartRec *)(things.r + things.count); things.lamp = (const LampRec *)(things.part + things.parts);
@@ -229,14 +234,16 @@ static void open_file(const char *n) {
         if (!live.w || !live.jet) stop("not enough memory for", other);
         if (!(things.since = malloc(4 * things.parts + 4))) stop("not enough memory for", other);
         for (uint32_t i = 0; i < things.parts; i++) things.since[i] = -1;
-        strcpy(dot, "O.SHM");
+        if (own) sprintf(dot, "O%d.SHM", team_no); else strcpy(dot, "O.SHM");
         open_bank(&extra_bank, other);
         open_kept();
     }
     if (things.count) {
         open_team(); open_sounds();
         strcpy(dot, ".SHD"); open_screens(&stage_, other);
-        if (!over_.file) open_screens(&over_, "PLAY.SHD");
+        static int over_for; char n3[12] = "PLAY.SHD"; if (team_no) sprintf(n3, "PLAY%d.SHD", team_no);      /* their faces */
+        if (over_.file && over_for != team_no) close_screens(&over_);
+        if (!over_.file) { over_for = team_no; open_screens(&over_, n3); if (!over_.file && team_no) open_screens(&over_, "PLAY.SHD"); }
         strcpy(dot, ".SHW");
     }
     open_lead(things.count ? other : NULL);
@@ -821,10 +828,11 @@ static int face(Walk *w) {
     return abs(d) < 128;
 }
 
+static int unseen;                                      /* the team is not to be seen for them */
 static void walk(const ThingRec *t, const WalkRec *r, Walk *w, Jet *come) {
     static const float fast[] = { 1, 1, .8f, .5f, .6f, 1, 1 };
     float want = 0;
-    int sees = about(who[0] - r->p[0] - r->sx, who[2] - r->p[2] - r->sz) < r->scope, then = -1, edge_ = -1;
+    int sees = !unseen && about(who[0] - r->p[0] - r->sx, who[2] - r->p[2] - r->sz) < r->scope, then = -1, edge_ = -1;
     w->ticks++;
     if (w->state != STAND && w->state != HIDDEN && w->state != COMING) w->at += fast[w->motion] * (w->state == RISE ? 2 : 1) / 60;
     float length = r->motion[w->motion] ? extra_bank.motion[r->motion[w->motion] - 1].length : 0;
@@ -993,7 +1001,8 @@ static void rainbow(float t, float *c) {                /* the colour at t of a 
 
 /* everything that goes on by itself, n ticks of it */
 static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
-    int stands = team.on && team.blast;                 /* all wait for the attack of the whole team */
+    unseen = team.on && team.veil;
+    int stands = team.on && (team.blast || team.still);                 /* all wait for the attack of the whole team */
     if (team.on) for (int j = 0; j < n && team.on; j++) { play(held, j ? 0 : hit, jx, jy); if (team.won) break; }
     for (uint32_t i = 0; i < things.count; i++) {       /* those far away begin anew */
         const ThingRec *t = &things.r[i];
@@ -1001,7 +1010,7 @@ static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
         float d[3] = { t->p[0] - who[0], t->p[1] - who[1], t->p[2] - who[2] }, reach = t->reach + 200, far = dot3(d, d);
         if (things.part[t->first].way != PAWN) {        /* a searcher with a cannon: it waits, shoots, and all of that again; a shot needs 45 ticks to gather */
             float sees = short_in(t, 4);
-            if (t->list == 0x15 && !t->kind && t->data[3] == 2 && !stands && !(harm && harm[i].stun) && d[0] * d[0] + d[2] * d[2] < sees * sees) for (int j = 0; j < n; j++) if ((ticks + j + i * 37) % (uint32_t)fmaxf(short_in(t, 8) + short_in(t, 10) + 1, 46) == 0) {
+            if (t->list == 0x15 && !t->kind && t->data[3] == 2 && !stands && !team.veil && !(harm && harm[i].stun) && d[0] * d[0] + d[2] * d[2] < sees * sees) for (int j = 0; j < n; j++) if ((ticks + j + i * 37) % (uint32_t)fmaxf(short_in(t, 8) + short_in(t, 10) + 1, 46) == 0) {
                 float p[3] = { t->p[0], t->p[1] + 4, t->p[2] }, to[3] = { who[0], who[1] + (team.on ? 5 : 0), who[2] };
                 fire(p, to, fminf(fmaxf(number_in(t, 0x18), .5f), 8), 0);
             }
@@ -1326,7 +1335,7 @@ static void find(void) {
     while (d >= 0 && (e = fs_readdir(d))) {
         const char *dot = strrchr(e->name, '.');
         if (!dot || strlen(e->name) > 12) continue;
-        if (dot - e->name == 4 && (e->name[0] | 32) == 's' && (e->name[3] | 32) == 'o' && !strcasecmp(dot, ".SHM")) continue;     /* comes with its level */
+        if (dot - e->name >= 4 && (e->name[0] | 32) == 's' && (e->name[3] | 32) == 'o' && !strcasecmp(dot, ".SHM")) continue;     /* comes with its level */
         char *to = !strcasecmp(dot, ".SHM") && names < MOST_NAMES ? name[names++] : !strcasecmp(dot, ".SHA") && strncasecmp(e->name, "BANK", 4) && songs < MOST_SONGS ? song[songs++] : NULL;
         if (to) for (int i = 0; (to[i] = e->name[i] >= 'a' && e->name[i] <= 'z' ? e->name[i] - 32 : e->name[i]); i++);
     }
@@ -1447,6 +1456,7 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
         if (sscanf(p, " gauge %d%n", &team.gauge, &k) == 1 && k) { p += k; continue; }
         if (sscanf(p, " menu %d%n", &k2, &k) == 1 && k) { p += k; set_menu(k2); continue; }
         if (sscanf(p, " go %d%n", &k2, &k) == 1 && k) { p += k; wanted_go = k2; wait = 2; return 1; }
+        if (sscanf(p, " team %d%n", &k2, &k) == 1 && k) { p += k; tale.team = k2; tale.single = 1; for (tale.at = 0; tale.at < tale.n[k2] && tale.row[k2][tale.at][0] != 'S'; tale.at++); wanted_go = BEGIN_LEVEL; wait = 2; return 1; }      /* its first level */
         if (!strncmp(p + strspn(p, " \n"), "win", 3)) { p += strspn(p, " \n") + 3; team.won = 1; continue; }
         if (sscanf(p, " film %7s%n", n, &k) == 1 && k) { p += k; put_away(); show_film(n); printf("[QUIT]\n"); thd_sleep(3000); none = 1; return 0; }
         if (sscanf(p, " level %d %d %d%n", &team.level[0], &team.level[1], &team.level[2], &k) == 3 && k) { p += k; continue; }
@@ -1500,7 +1510,10 @@ int main(void) {
             near_ = level ? 8 : .5f;
             if (level) { if (!first_row(at, to)) stand(0, 24, at, to); yaw = atan2f(to[0] - at[0], to[2] - at[2]); }
             if (begins && level && rules.file && things.count) {
-                start_team(at, yaw); set_menu(CARD); char n[8]; snprintf(n, sizeof n, "STG%.2s", name[now] + 1); song_for(n, 5);
+                const int *w = begins_at(name[now]);
+                if (w) { for (int i = 0; i < 3; i++) at[i] = w[i]; yaw = w[3] * (F_PI / 32768); }
+                start_team(at, yaw); if (w && w[4] == 1) team.runs = w[5];
+                set_menu(CARD); char n[8]; snprintf(n, sizeof n, "STG%.2s", name[now] + 1); song_for(n, 5);
             }
             begins = 0; before = timer_ms_gettime64();
         }

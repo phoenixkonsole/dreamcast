@@ -10,6 +10,7 @@ static const uint32_t WHITE[4] = { ~0u, ~0u, ~0u, ~0u }, PALE[4] = { 0x60ffffff,
 static struct {
     char row[5][40][8]; int n[5]; int team, at, single; const char *now;     /* single: only this level */
     struct { char name[4]; int time, n[16]; } mark[40]; int marks;
+    struct { char name[4]; int n[30]; } from[40]; int froms;       /* where the teams begin */
 } tale;
 static int has_level(const char *n);
 
@@ -26,6 +27,10 @@ static void open_tale(void) {
             strcpy(tale.mark[tale.marks].name, w); tale.mark[tale.marks].time = *p == 't';
             for (int j; n < 16 && sscanf(p + k, "%d%n", &tale.mark[tale.marks].n[n], &j) == 1; n++) k += j;
             tale.marks += n == 16;
+        } else if (sscanf(p, "from %3s%n", w, &k) == 1 && tale.froms < 40) {
+            strcpy(tale.from[tale.froms].name, w);
+            for (int j; n < 30 && sscanf(p + k, "%d%n", &tale.from[tale.froms].n[n], &j) == 1; n++) k += j;
+            tale.froms += n == 30;
         }
     }
     free(t);
@@ -57,6 +62,12 @@ static void level_done(void) {
     menu.bonus = seconds <= 90 ? 50000 : seconds < 625 ? (625 - seconds) * 80 : 0;
     song_for("RNDCLR", 6);
     for (int i = 0; i < 3; i++) { team.b[i].act = I_WIN; menu.own[i] = team.own[i]; menu.up[i] = team.level[i]; }
+}
+
+/* where the team begins in the level it is in: x, y, z, turn, how, for how many ticks; NULL: not known */
+static const int *begins_at(const char *level_) {
+    for (int i = 0; i < tale.froms; i++) if (!strncmp(tale.from[i].name, level_, 3)) return tale.from[i].n + 6 * (tale.team == 4 ? 4 : team_no);
+    return NULL;
 }
 
 static int mark_of(void) {                              /* 0 to 4: A to E */

@@ -2,7 +2,7 @@
    Speeds, weight, the wait of what shoots, cameras, loops and sounds are those of the game (TEAM.SHP, TEAM.SHS, Snn.SHO, Snn.SHW), and so are reaches, points and how long things hold;
    how it all goes together is our own. All of it goes in ticks of 1/60 s */
 enum { HOLD = 0, TOP = 4, JUMP = 6, JOGS = 9, RUNS, RUSHES, CRASHES, DASH, MORE, QUICK, IN_AIR, SLOWER, BRAKE, WEIGHT = 30, MIDDLE = 32 };     /* play.py: NUMBERS */
-enum { I_IDLE, I_WALK, I_SLOW, I_MID, I_TOP, I_START, I_BALL, I_FALL, I_LAND, I_HURT, I_HOMING, I_ATTACK, I_SPRING, I_FLY, I_GLIDE, I_BRAKE, I_RAIL, I_WIN, MOVES };  /* play.py: MOTIONS */
+enum { I_IDLE, I_WALK, I_SLOW, I_MID, I_TOP, I_START, I_BALL, I_FALL, I_LAND, I_HURT, I_HOMING, I_ATTACK, I_SPRING, I_FLY, I_GLIDE, I_BRAKE, I_RAIL, I_WIN, I_SECOND, I_THIRD, I_KICK, MOVES };  /* play.py: MOTIONS */
 enum { RUNNING, AIR, HOMING, WHIRL, PUNCH, DUNK, FLYING, GLIDING, HURT };
 enum { S_JUMP, S_HOMING, S_WHIRL, S_THUNDER, S_PUNCH, S_DUNK, S_LANDS, S_FLY, S_TEAM, S_RING, S_RINGS, S_SPRING, S_THREE, S_PANEL, S_DASHRING, S_CHECK, S_BOX, S_BALLOON, S_LIFE,
        S_BARRIER, S_GOAL, S_LOOP, S_CAGE, S_RUIN, S_GONE, S_SHOT, S_GATHER, S_HURT, S_OTHER, S_LOAD, S_CANNON,
@@ -13,27 +13,29 @@ enum { BLAST_RINGS = 8, BLAST_OFF = 210, BLAST_FLASH = 240, BLAST_FLASH2 = 320, 
 #define BLAST_FAR 300                                   /* who stands nearer is hit, 30 times as hard as by a light blow */
 #define SWIRL_UP 50                                     /* a whirl grows, stays and shrinks */
 #define SWIRL_ON 120
-enum { FLAMES = 0x0a, LEAVES = 0x0b, SMOKE = 0x0c, PARTS = 0x0f, OPENED = 0x15, DUST = 0x16 };                                                /* numbers in cmn_ptcl.bin */
+enum { FLAMES = 0x0a, LEAVES = 0x0b, SMOKE = 0x0c, HEARTS = 0x0e, PARTS = 0x0f, OPENED = 0x15, DUST = 0x16 };                                                /* numbers in cmn_ptcl.bin */
 #define BEHIND 64
 typedef struct { float p[3], v[3], up[3], look[3]; int state, ticks, ground, act, was; float at; } Body;
 typedef struct { float p[3], look[3], up[3]; int act; } Step;
 typedef struct { float p[3], v[3], charge, grow, fade; int life, state, roll, mine; } Shot;
 typedef struct { float p[3], v[3]; int life, ground; float roll; } Loose;
 typedef struct { const Bank *b; int model, life, all, on, kind, light; float m[12], v[3], turn, spin, grow, fall; } Show;
+
 static struct { void *file; uint32_t colours, sprays, moves; const uint16_t *colour, *motion; const float (*n)[33]; const SprayRec *spray; } rules;
-static struct { int on, who, falls, cannon, loaded, way_back, rings, hits, score, gauge, blast, level[3], way, way_rest, punches, given, check, safe, lock, held, barrier, fast, sure, used, jumped, gift, gift_ticks, won, lives, drain, clock, hard, rail, talks[3], tell, free_, took[3], took_at, own[3], up_, up_who; float yaw, flash, blast_at[3], blast_look[3],  way_at, way_off[3], begin[3], begin_look[3], back[3], back_look[3]; Body b[3]; Step step[BEHIND]; uint32_t steps; const float *prey; float prey_at[3]; } team;
+static struct { int on, who, runs, still, drains, veil, falls, cannon, loaded, way_back, rings, hits, score, gauge, blast, level[3], way, way_rest, punches, given, check, safe, lock, held, barrier, fast, sure, used, jumped, gift, gift_ticks, won, lives, drain, clock, hard, rail, talks[3], tell, free_, took[3], took_at, own[3], up_, up_who; float yaw, flash, blast_at[3], blast_look[3],  way_at, way_off[3], begin[3], begin_look[3], back[3], back_look[3]; Body b[3]; Step step[BEHIND]; uint32_t steps; const float *prey; float prey_at[3]; } team;
 typedef struct { float p[3], turn, size; int ticks, hit; } Swirl;
 typedef struct { uint8_t harm; uint16_t stun; float low, deep; } Harm;     /* of a thing: how often it was hit, how long it can do nothing, how far it fell from where it flies */
 typedef struct { float p[3]; int wait, left; } Ember;
 static Swirl swirl[3]; static Harm *harm; static Ember ember[12];
 static Shot shot[32]; static Loose loose[32]; static Show shows[48];
+static int team_there = -1;                             /* whose files are in */
 static int team_model[5]; static float team_hand[2][3];
 typedef struct { uint16_t t; int16_t low, high; } Near;      /* a triangle of a cell, and how deep and high it reaches */
 static struct { uint32_t *first; Near *list; float x, z; int w, d; } grid;
 #define CELL 128.f
 #define GONE -9.f                                       /* things.since of what is no longer there */
 
-typedef struct { uint8_t mode, slot, who, shape, blend, through, zero[2]; float p[3], m[9], size[3], a[3], b[3], a2[3], b2[3], far, high, far2, high2; } CamRec;
+typedef struct { uint8_t mode, slot, who, shape, blend, through, teams, zero; float p[3], m[9], size[3], a[3], b[3], a2[3], b2[3], far, high, far2, high2; } CamRec;
 typedef struct { uint32_t first, count; float length, rail; } WayRec;
 typedef struct { float p[3], up[3], at; } WayPoint;
 static struct { void *file; uint32_t cams, ways; const CamRec *cam; const WayRec *way; const WayPoint *point; } lead_;
@@ -447,7 +449,7 @@ static const ThingRec *prey(const Body *b, float far, float flat, float wide, fl
 
 static void lead(int who_) {                            /* another one goes ahead */
     Body x = team.b[team.who];
-    team.who = who_;
+    team.who = who_; team.veil = 0;
     Body *b = &team.b[who_];
     play_sound(S_OTHER, NULL); speak(who_, V_LEADS);
     *b = x; b->state = x.ground ? RUNNING : AIR; b->act = x.ground ? I_IDLE : I_FALL;
@@ -460,7 +462,7 @@ static void place_team(const float *p, const float *look_) {
         Body *b = &team.b[i]; memset(b, 0, sizeof *b); memcpy(b->p, p, 12); b->up[1] = 1; memcpy(b->look, look_, 12); b->look[1] = 0; one_long(b->look); b->state = AIR; b->act = I_FALL; b->was = -1;
         int k = (i - team.who + 3) % 3; float side[3]; cross(side, b->look, b->up); add(b->p, side, k == 1 ? 15 : k ? -15 : 0);
     }
-    team.steps = 0; team.lock = team.used = team.way = team.blast = team.cannon = team.falls = 0; team.flash = 0; team.yaw = atan2f(look_[0], look_[2]);
+    team.steps = 0; team.still = team.veil = team.runs = 0; team.lock = team.used = team.way = team.blast = team.cannon = team.falls = 0; team.flash = 0; team.yaw = atan2f(look_[0], look_[2]);
     memcpy(team.back, p, 12); memcpy(team.back_look, team.b[0].look, 12);
     cam.fresh = 1;
 }
@@ -487,7 +489,7 @@ static void hurt(const float *from) {
     Body *b = &team.b[team.who];
     if (team.safe || team.blast) return;
     float d[3] = { b->p[0] - from[0], 0, b->p[2] - from[2] }; one_long(d);
-    team.safe = 150; team.way = 0; play_sound(S_HURT, NULL);
+    team.safe = 150; team.way = 0; team.veil = 0; play_sound(S_HURT, NULL);
     if (team.barrier) { team.barrier = 0; return; }
     if (!team.rings) { lost_(); return; }
     float p[3] = { b->p[0], b->p[1] + 6, b->p[2] };
@@ -527,6 +529,7 @@ static void shots(void) {
     float c[3] = { who[0], who[1] + 5, who[2] };
     for (int i = 0; i < 32; i++) {
         Shot *s = &shot[i]; if (!s->state) continue;
+        if (team.still && !s->mine) continue;
         s->roll += 0x800;
         if (s->state == 2) { if (s->grow < 25) s->grow++; else if ((s->fade -= .05f) <= 0) s->state = 0; continue; }
         if (s->charge > .5f) { s->charge *= .925f; if (s->charge <= .5f) play_sound(S_SHOT, s->p); continue; }       /* it gathers first: 15 becomes .5 in 45 ticks */
@@ -830,8 +833,14 @@ static void light(Body *f, const float *home, int t) {
     if (back_ > 1) { back_--; add(f->p, v, 1); v[1] -= rules.n[0][WEIGHT]; if (f->p[1] < home[1] && v[1] < 0) f->p[1] = home[1]; } else { memcpy(f->p, home, 12); f->act = I_IDLE; }
 }
 
+/* the others are still on their way back from where they were thrown */
+static int away(void) { for (int i = 0; i < 32; i++) if (shot[i].mine && shot[i].state) return 1; return 0; }
+
+#include "arms.h"
+
 /* the attack of all three */
 static void blast(Body *b) {
+    if (team_no) { other_blast(b); return; }
     static const float high[] = { 5, 7, 9.2f, 11.5f, 14.5f, 16.5f };
     int t = ++team.blast;
     if (t == 1) { memcpy(team.blast_at, b->p, 12); memcpy(team.blast_look, b->look, 12); play_sound(S_TEAM, NULL); start(8, b->p, 0); }
@@ -852,7 +861,7 @@ static void blast(Body *b) {
     }
     for (int i = 0; i < 3; i++) { memcpy(team.b[i].p, c, 12); memcpy(team.b[i].look, team.blast_look, 12); }
     b = &team.b[team.who]; b->state = b->ground ? RUNNING : AIR; b->act = b->ground ? I_IDLE : I_FALL; b->ticks = 0;
-    team.blast = 0; team.drain = BLAST_DRAIN; team.safe = 60;
+    team.blast = 0; team.drain = team.drains = BLAST_DRAIN; team.safe = 60;
 }
 
 /* columns of wind: they turn enemies over, and open what is closed; as wide and high and for as long as in the game */
@@ -910,8 +919,9 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
     if (!team.won) team.clock++;
     for (int i = 0; i < 3; i++) if (team.talks[i]) team.talks[i]--;
     if (team.up_) team.up_--;
-    if (team.drain) team.gauge = --team.drain * 100 / BLAST_DRAIN;
-    swirls();
+    if (team.drain) team.gauge = --team.drain * 100 / team.drains;
+    if (team.still) team.still--;
+    swirls(); arms_tick();
     if (hit & CONT_Z && team.gauge >= 100 && !team.drain && !team.blast && !team.way && !team.cannon && b->state != HURT) { team.blast = 0; blast(b); return; }
     if (team.blast) { blast(b); return; }
     if (hit & (CONT_B | CONT_Y) && !team.way && !team.cannon) { lead((team.who + (hit & CONT_Y ? 1 : 2)) % 3); b = &team.b[team.who]; n = rules.n[team.who]; start(8, b->p, 0); }
@@ -924,6 +934,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
     if (team.cannon) { in_cannon(b); return; }
     if (!team.way) enter_way(b, n);
     if (team.way) { if (team.rail) grind(b, n, held, hit); else led(b, n, hit, m); touch(b); bodies(&team.b[team.who]); return; }
+    if (team.runs > 0) { team.runs--; if (b->ground && m < .5f) { m = 1; d[0] = team.begin_look[0]; d[2] = team.begin_look[2]; } }      /* many levels begin with a run */
     if (team.lock > 0) { team.lock--; m = b->ground; memcpy(d, b->look, 12); }
     if (b->state == HURT || b->state == WHIRL || b->state == PUNCH) m = 0;
     if (b->up[1] < .75f && m > 0) {                     /* on a slope the way follows it; upside down it just goes on */
@@ -1004,15 +1015,17 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
             int k = 0; for (int i = 1; i < 3; i++) if (!swirl[i].hit || (swirl[k].hit && swirl[i].ticks > swirl[k].ticks)) k = i;
             if (!swirl[0].hit) k = 0;
             memset(&swirl[k], 0, sizeof *swirl); memcpy(swirl[k].p, b->p, 12); swirl[k].hit = 1; speak(0, V_ATTACK);
-            leaf = NULL; play_sound(S_WHIRL, NULL);
+            leaf = NULL; play_sound(S_WHIRL, NULL); team.veil = FIGURE(0) == ESPIO;      /* between his leaves nobody sees him */
+        } else if (team.who == 1 && b->ground && away()) {
+            alone(b); speak(1, V_ATTACK); b->act = I_ATTACK; b->ticks = 0; b->state = PUNCH; b->v[0] = b->v[1] = b->v[2] = 0;
         } else if (team.who == 1) {
             team.prey = prey(b, 50, 30, .5f, team.prey_at) ? team.prey_at : NULL;
             float from[3] = { b->p[0] + b->look[0] * 5, b->p[1] + 6, b->p[2] + b->look[2] * 5 }, to[3] = { from[0] + b->look[0] * 40, from[1], from[2] + b->look[2] * 40 };
             fire(from, team.prey ? team.prey_at : to, 6, 1); speak(1, V_ATTACK);
-            b->act = I_ATTACK; b->ticks = 0; if (b->ground) { b->state = PUNCH; b->v[0] = b->v[1] = b->v[2] = 0; }
+            b->act = I_KICK; b->ticks = 0; if (b->ground) { b->state = PUNCH; b->v[0] = b->v[1] = b->v[2] = 0; }
         } else if (b->ground) {
             float at[3];
-            b->state = PUNCH; b->ticks = 0; b->act = I_ATTACK; b->at = 0; team.punches++; play_sound(S_PUNCH, NULL); if (team.punches == 1) speak(2, V_ATTACK);
+            b->state = PUNCH; b->ticks = 0; b->at = 0; team.punches++; b->act = team.punches == 1 ? I_ATTACK : team.punches == 2 ? I_SECOND : I_THIRD; play_sound(S_PUNCH, NULL); if (team.punches == 1) speak(2, V_ATTACK);
             if (prey(b, team.punches > 1 ? 64 : 32, 0, .707f, at)) { b->look[0] = at[0] - b->p[0]; b->look[1] = 0; b->look[2] = at[2] - b->p[2]; one_long(b->look); }     /* it turns to what is near */
         }
         else {
@@ -1020,17 +1033,20 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
         }
     }
     if (b->state == WHIRL) {
-        burn(&leaf, LEAVES, b->p, b->look);
+        if (FIGURE(0) == ESPIO || FIGURE(0) == AMY) burn(&leaf, FIGURE(0) == AMY ? HEARTS : LEAVES, b->p, b->look);
+        if (b->ticks == 8 && FIGURE(0) == AMY) { float c[3] = { b->p[0], b->p[1] + 5, b->p[2] }; strike(c, 12, 2); }     /* her hammer goes around with her */
         if (b->ticks > 40) { b->state = b->ground ? RUNNING : AIR; b->act = I_FALL; team.jumped = 0; }
     }
-    if (b->state == PUNCH) {
-        if (team.who == 2) {
-            float c[3] = { b->p[0] + b->look[0] * 8, b->p[1] + 5, b->p[2] + b->look[2] * 8 };
-            burn(&left_[0], FLAMES, team_hand[0], b->look); burn(&left_[1], SMOKE, team_hand[0], b->look); burn(&right_[0], FLAMES, team_hand[1], b->look); burn(&right_[1], SMOKE, team_hand[1], b->look);
+    int still_on = b->state == PUNCH && team.who == 2 && team.punches == 3 && breathe(b, b->ticks);
+    if (b->state == PUNCH && !still_on) {
+        int big = FIGURE(2) == BIG;                     /* his rod goes around, the fists go ahead */
+        if (team.who == 2 && !(team.punches == 3 && (FIGURE(2) == OMEGA || FIGURE(2) == VECTOR))) {
+            float c[3] = { b->p[0] + b->look[0] * (big ? 0 : 8), b->p[1] + 5, b->p[2] + b->look[2] * (big ? 0 : 8) };
+            if (!team_no) { burn(&left_[0], FLAMES, team_hand[0], b->look); burn(&left_[1], SMOKE, team_hand[0], b->look); burn(&right_[0], FLAMES, team_hand[1], b->look); burn(&right_[1], SMOKE, team_hand[1], b->look); }
             if (b->ticks == 5) { for (int i = 0; i < 3; i++) b->v[i] = b->look[i] * 1.6f; }
             static const uint8_t third[] = { 1, 3, 6, 6 };      /* only the last blow gets harder with the levels */
             if (b->ticks == 5) team.hard = 0;
-            if (b->ticks > 4 && !team.hard && strike(c, 6, team.punches == 3 ? third[team.level[2]] : 3)) { team.hard = 1; start(8, c, 0); }
+            if (b->ticks > 4 && !team.hard && strike(c, big ? 18 : 6, team.punches == 3 ? third[team.level[2]] : 3)) { team.hard = 1; start(8, c, 0); }
         }
         if (b->ticks > (team.who == 2 ? 20 : 36) || !b->ground) { b->state = b->ground ? RUNNING : AIR; if (!b->ground) b->act = I_FALL; team.jumped = 0; }
     }
@@ -1142,7 +1158,7 @@ static void camera(int n, float round, float *at, float *to) {
         n = 0;
     }
     const CamRec *now = NULL; memcpy(p, b->p, 12); p[1] += 5;
-    for (uint32_t i = 0; i < lead_.cams && !now; i++) if (lead_.cam[i].who >> team.who & 1 && in_space(&lead_.cam[i], p)) now = &lead_.cam[i];      /* what counts more comes first */
+    for (uint32_t i = 0; i < lead_.cams && !now; i++) if (lead_.cam[i].who >> team.who & 1 && (!lead_.cam[i].teams || lead_.cam[i].teams >> team_no & 1) && in_space(&lead_.cam[i], p)) now = &lead_.cam[i];      /* what counts more comes first */
     if (team.free_) now = NULL;
     if (now != cam.now) { if (!now || now->mode == 8) { cam.high = cam.eye[1] - last[1]; if (fabsf(cam.high) > 50) cam.high = 0; } cam.now = now; cam.ramp = 0; }
     if (cam.ramp >= 30 && fabsf(cam.high) > 0 && (!now || now->mode == 8)) cam.high *= .97f;
@@ -1170,6 +1186,7 @@ static void camera(int n, float round, float *at, float *to) {
 static int moving(int who_, int act, float *at, const MeshRec *mesh) {           /* number of the motion, and the time in it */
     static const uint8_t once[] = { [I_START] = 1, [I_LAND] = 1, [I_HURT] = 1, [I_ATTACK] = 2, [I_WIN] = 1 };
     int k = rules.motion[who_ * rules.moves + act];
+    if (!k && (act == I_SECOND || act == I_THIRD || act == I_KICK)) k = rules.motion[who_ * rules.moves + I_ATTACK];
     if (!k && who_ == 3) k = rules.motion[3 * rules.moves + I_IDLE];
     if (!k || !fits(mesh, &team_bank.motion[k - 1])) return -1;
     float length = team_bank.motion[k - 1].length;
@@ -1203,6 +1220,11 @@ static void draw_team(int list) {
     }
     How how = { NULL, 1, NULL, NULL, &things.lamp[things.lamps > 4 ? 4 : 0], 1, 1, 0, NULL, 0, 0, 0 };
     if (!(team.safe && !team.sure && ticks / 3 & 1)) for (int i = 0; i < 3; i++) {
+        how.alpha = team.veil && i == team.who ? .35f : 1;
+        for (int k = 0; k < 2 && i == team.who && ok[i]; k++) {
+            int arm_ = held_arm(i, &team.b[i], k); float w[12], at_[12];
+            if (arm_ >= 0 && bone_whole(&team_bank, &team_bank.mesh[team_model[i]], 5 + k, w)) { mix(at_, w, m[i]); draw_model(arm_, at_, list, 1, 1); }
+        }
         how.m = m[i]; how.bone = ok[i] ? (const float (*)[12])bones[i] : NULL; draw_mesh(&team_bank, &team_bank.mesh[team_model[i]], list, &how);
         if (i == 1 && ok_tails) { how.m = hang; how.bone = (const float (*)[12])tails; draw_mesh(&team_bank, &team_bank.mesh[team_model[3]], list, &how); }
     }
@@ -1229,7 +1251,7 @@ static void draw_team(int list) {
 static void draw_hits(int list) {                       /* shots, scattered rings, pieces; they are there without the team too */
     float m[12];
     How how = { m, 1, NULL, NULL, &things.lamp[things.lamps > 4 ? 4 : 0], 1, 1, 0, NULL, 0, 0, 0 };
-    static int ball = -2, muzzle_, ring, bolt; if (ball == -2) { ball = model_of(&team_bank, "en_ef_canshot"); muzzle_ = model_of(&team_bank, "en_ef_canfire"); ring = model_of(&team_bank, "obj_ring"); bolt = model_of(&team_bank, "ef_tshoot_main"); }
+    static int of = -2, ball, muzzle_, ring, bolt; if (of != team_there) { of = team_there; ball = model_of(&team_bank, "en_ef_canshot"); muzzle_ = model_of(&team_bank, "en_ef_canfire"); ring = model_of(&team_bank, "obj_ring"); bolt = model_of(&team_bank, "ef_tshoot_main"); }
     for (int i = 0; i < 32; i++) {
         const Shot *s = &shot[i]; if (!s->state) continue;
         float l[3]; memcpy(l, s->v, 12); one_long(l);
@@ -1245,7 +1267,8 @@ static void draw_hits(int list) {                       /* shots, scattered ring
         how.grow = s->charge > .5f ? 1.1f - s->charge / 15 : s->grow * (s->mine ? .7f : 1); memcpy(m, o, 48); for (int j = 0; j < 9; j++) m[j] *= how.grow;
         draw_mesh(&team_bank, &team_bank.mesh[k], list, &how);
     }
-    static int wind[2] = { -2 }; if (wind[0] == -2) { wind[0] = model_of(&team_bank, "ef_tornade"); wind[1] = model_of(&team_bank, "ef_tornadeb"); }
+    draw_arms(list);
+    static int wind[2], of2 = -2; if (of2 != team_there) { of2 = team_there; wind[0] = model_of(&team_bank, "ef_tornade"); wind[1] = model_of(&team_bank, "ef_tornadeb"); }
     for (int i = 0; i < 3 && wind[0] >= 0; i++) {       /* the column: rings of wind one over the other, wider to the top */
         const Swirl *w = &swirl[i]; if (!w->hit) continue;
         for (int k = 0; k < 10; k++) {
@@ -1276,7 +1299,6 @@ static void draw_gift(void) {                           /* what was in the box, 
 }
 
 /* the files of the team; without them there is only flying */
-static int team_no, team_there = -1;                    /* 0: TEAM, 1 to 3: TEAM1 ... */
 static void team_file(char *to, const char *kind) { if (team_no) sprintf(to, "TEAM%d.%s", team_no, kind); else sprintf(to, "TEAM.%s", kind); }
 
 static void close_team(void) { if (rules.file) { unload_bank(&team_bank); free(rules.file); memset(&rules, 0, sizeof rules); } }       /* the title needs the room */
@@ -1293,6 +1315,7 @@ static void open_team(void) {
     team_file(n, "SHM"); open_bank(&team_bank, n);
     static const char *const body[] = { "sonic_locator", "tails_locator", "knuckles_locator", "ta_sippo", "shade" };
     for (int i = 0; i < 5; i++) if ((team_model[i] = model_of(&team_bank, body[i])) < 0 && i < 3) stop("missing in TEAM.SHM:", body[i]);
+    open_arms();
 }
 
 static void open_lead(const char *n) {                 /* cameras and loops of the level */
@@ -1323,7 +1346,7 @@ static void open_harm(void) { harm = things.count ? calloc(things.count, sizeof 
 
 static void close_play(void) {                          /* another level */
     free(harm); harm = NULL; memset(swirl, 0, sizeof swirl); memset(ember, 0, sizeof ember);
-    memset(&team, 0, sizeof team); memset(shot, 0, sizeof shot); memset(loose, 0, sizeof loose); memset(shows, 0, sizeof shows);
+    memset(&team, 0, sizeof team); memset(shot, 0, sizeof shot); memset(arm, 0, sizeof arm); memset(loose, 0, sizeof loose); memset(shows, 0, sizeof shows);
     team.lives = 3; who = eye;
 }
 

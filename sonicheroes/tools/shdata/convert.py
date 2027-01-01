@@ -210,10 +210,10 @@ def spark(pic, how):
     return [bank.Part(corner, corner[:, :2] + .5, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), pic, (bank.CLEAR, bank.LIGHT, bank.DARK)[how])], []
 
 
-def things(files, key, pictures, run=map, limit=256):
-    """what stands in a level: the list, its models, its motions, pictures that are missing, kinds that are not known"""
+def things(files, key, pictures, run=map, limit=256, team=0):
+    """what stands in a level for a team: the list, its models, its motions, pictures that are missing, kinds that are not known"""
     names = set(files.names())
-    all_ = [t for i, n in objects.files(names, key) for t in objects.read(files.read(n), i)]
+    all_ = [t for i, n in objects.files(names, key, team) for t in objects.read(files.read(n), i)]
     objects.show(all_, objects.number_of(key))
     if objects.SHADOW in names and f"collisions/{key}.cl" in names:
         find = below(files.read(f"collisions/{key}.cl"))
@@ -324,7 +324,7 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
     if movies and not film.tool():
         line(f"{len(movies)} films are left out: FFmpeg is not on this computer")
         movies = {}
-    total, done = len(keys) * 8 + 3 + 4 * len(teams) + len(movies) + len(sets) + len(moving) + len(songs) + len(banks), 0
+    total, done = len(keys) * (8 + 3 * len({*teams} - {0})) + 3 + 5 * len(teams) + len(movies) + len(sets) + len(moving) + len(songs) + len(banks), 0
     submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
 
     def song(n):
@@ -354,17 +354,23 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
             yield out(k.upper() + ".SHW", *led(files, k))
         if objects.files(names, k):
             pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
-            what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
-            yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
-            yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
-            yield out(k.upper() + "O.SHN", moves)
+            for t in range(4):
+                if t and (t not in teams or f"{k}_p{t + 1}.bin" not in names):
+                    continue
+                what, own, moves, missing, unknown = things(files, k, pictures, run, limit, t)
+                yield out(k.upper() + (f"_{t}" if t else "") + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
+                yield out(disc_name(f"{k}o{t or ''}", ".SHM", used), own, note(missing))
+                yield out(f"{k.upper()}O{t or ''}.SHN", moves)
         name = screens.stage(files, archive.one, k, language, run)
         if name:
             yield out(k.upper() + ".SHD", name)
-    for name, make in ("TITLE.SHD", screens.title), ("PLAY.SHD", screens.over):
-        data = make(files, archive.one, language, run)
+    data = screens.title(files, archive.one, language, run)
+    if data:
+        yield out("TITLE.SHD", data)
+    for t in {0, *teams}:
+        data = screens.over(files, archive.one, language, run, play.CAST[t] if t else ())
         if data:
-            yield out(name, data)
+            yield out(f"PLAY{t or ''}.SHD", data)
     spoken = next((v for v in map(sound.voices, files.programs()) if v), None)
     for t in teams:
         three, name = team(files, shared, run, limit, t), f"TEAM{t or ''}"

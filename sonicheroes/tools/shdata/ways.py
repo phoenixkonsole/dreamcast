@@ -6,7 +6,7 @@ Loops: in the program: i16 1, u16 points, f32 length, u32 place of the points, u
 Lists of their places, one for each level, end with 0. Rails are kept in the same way, but something else goes on them.
 
 Snn.SHW, little end first: SHW1, u32 cameras, ways, points; then
-  cameras  u8 mode, slot, who leads (bits: fast, flying, strong), shape (1 ball, 3 box, 4 cylinder), u8 blend, through walls, 2 x 0; f32 x 3 place, x 9 the axes of the space, x 3 size,
+  cameras  u8 mode, slot, who leads (bits: fast, flying, strong), shape (1 ball, 3 box, 4 cylinder), u8 blend, through walls, which teams (bits, 0: all), 0; f32 x 3 place, x 9 the axes of the space, x 3 size,
            x 3 A, B, A2, B2, x 4 distance, height, distance2, height2
   ways     u32 first point, points, f32 length, f32 1: a rail, 0: a loop
   points   f32 x 3 place, x 3 up, way from the first one"""
@@ -23,7 +23,7 @@ LIMIT = 0x1000000
 
 
 def cameras(data):
-    """for the first team, those that count more come first"""
+    """those that count more come first"""
     if len(data) % SIZE:
         raise ValueError("not a file of cameras")
     out = []
@@ -31,13 +31,13 @@ def cameras(data):
         w, f = struct.unpack_from(">39I", data, at), struct.unpack_from(">39f", data, at)
         i = struct.unpack_from(">39i", data, at)
         mode, blend, whom, slot, shape = w[:5]
-        if not mode or not whom & 7 or (whom >> 8 & 31 and not whom >> 8 & 1) or shape not in (1, 3, 4):
+        if not mode or not whom & 7 or shape not in (1, 3, 4):
             continue
         if not all(math.isfinite(f[k]) for k in (5, 6, 7, 11, 12, 13, *range(14, 17), *range(20, 26), *range(26, 29), *range(31, 35))):
             continue
         m = objects.rz(i[10]) @ objects.rx(i[8]) @ objects.ry(i[9])
         who = whom & 1 | (whom >> 2 & 1) << 1 | (whom >> 1 & 1) << 2
-        out.append((slot, struct.pack("<6B2x", mode, min(slot, 255), who, shape, min(blend, 255), bool(w[29])) + struct.pack("<31f", *f[5:8], *m[:3, :3].ravel(), *f[11:14], *f[14:17], *f[20:23], *f[23:26], *f[26:29], *f[31:35])))
+        out.append((slot, struct.pack("<7Bx", mode, min(slot, 255), who, shape, min(blend, 255), bool(w[29]), whom >> 8 & 31) + struct.pack("<31f", *f[5:8], *m[:3, :3].ravel(), *f[11:14], *f[14:17], *f[20:23], *f[23:26], *f[26:29], *f[31:35])))
     return [r for _, r in sorted(out, key=lambda x: -x[0])]
 
 

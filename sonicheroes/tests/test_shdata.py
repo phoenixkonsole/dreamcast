@@ -340,7 +340,7 @@ def camera(mode=11, whom=7, slot=3, shape=3, **more):
 def test_cameras():
     data = camera(slot=1) + camera(slot=9, turn=16384) + camera(mode=0) + camera(whom=7 | 2 << 8) + camera(shape=2) + camera(whom=2)
     got = ways.cameras(data)
-    assert [(r[1], r[2]) for r in got] == [(9, 7), (3, 4), (1, 7)]             # more important ones first; the strong one is the third here
+    assert [(r[1], r[2], r[6]) for r in got] == [(9, 7, 0), (3, 7, 2), (3, 4, 0), (1, 7, 0)]             # more important ones first; the strong one is the third here
     assert {len(r) for r in got} == {132}
     place, axes = np.frombuffer(got[0], "<f4", 3, 8), np.frombuffer(got[0], "<f4", 9, 20).reshape(3, 3)
     assert place.tolist() == [1, 2, 3] and np.allclose(axes @ axes.T, np.eye(3), atol=1e-6) and abs(axes[0, 0]) < 1e-6
@@ -461,6 +461,25 @@ def test_teams_of_which_all_is_there():
     assert all(len(set(who)) == 3 for who in play.CAST) and len({k for who in play.CAST for k in who}) == 12
     own = ["xx_" + m for m in ("run", "jump")]
     assert play.motion_of(own, 0, "run") == "xx_run" and play.motion_of(own, 0, "no such one") is None
+
+
+def test_where_the_teams_begin():
+    """a table of 36 numbers a row, known by its build"""
+    row = lambda n, turn=0x8000: struct.pack("<I", n) + b"".join(struct.pack("<3f4i", 10 * n, t, -5, turn, 0, t % 3, 30 * t) for t in range(5))
+    program = bytes(500) + struct.pack("<I", 2) * 3 + b"".join(map(row, range(2, 20))) + bytes(300)
+    found = story.starts(program)
+    assert list(found)[:2] == ["S01", "S02"] and len(found) == 18 and found["S02"][4] == (30, 4, -5, 0x8000, 1, 120)
+    assert story.starts(b"".join(map(row, range(2, 9)))) == {} and story.starts(b"".join(row(n, 1 << 20) for n in range(2, 20))) == {}
+    told = story.write([program], ["s01"], set(), [0])[0].decode()
+    assert "\nfrom S01 20 0 -5 32768 0 0 20 1 -5 32768 1 30 " in told and "from S02" not in told
+
+
+def test_each_team_has_things_and_motions_of_its_own():
+    names = {f"s01_{n}.bin" for n in objects.FILES}
+    assert [objects.files(names, "s01", t)[2][1] for t in range(4)] == [f"s01_p{t + 1}.bin" for t in range(4)] and {len(objects.files(names, "s01", t)) for t in range(4)} == {3}
+    own = ["om_atc_a", "om_dash_push", "om_atc_gun", "om_atc_01"]
+    assert [play.motion_of(own, 2, m, "om") for m in ("atc", "atc_2", "atc_3")] == own[:3] and play.motion_of(own, 2, "atc") == own[3]
+    assert set(play.EXACT) < set(play.MODEL) and all(set(x) <= set(play.MOTIONS) for x in play.EXACT.values())
 
 
 def test_films():

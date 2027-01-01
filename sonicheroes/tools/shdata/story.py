@@ -3,6 +3,7 @@
 GAME.TXT, a line for each thing:
   team 0 E0000 S01 S02 S20 ...        what comes one after the other: films (Exxxx.SHF) and levels (Sxx.SHM), as far as they are there; team 4: the last story
   rank S01 450 500 550 600 ...        points / 100 for the marks D, C, B, A, for each of the four teams
+  from S01 0 20 2960 32768 1 370 ...  where each of five teams begins: place, turn (65536: once around), 1: it runs on by itself, 2: it comes flying, and for how many ticks; the fifth: the last story
   time S20 240 180 120 60 ...         the same for a boss: seconds, as short as that or shorter
 Both are read from the program of the player's own game, never kept here. Where it cannot be read the levels come in the order of their numbers, and the viewer has marks of its own."""
 import struct
@@ -68,13 +69,40 @@ def marks(program):
     return rows(2, lambda v: 20 <= v[0] < v[1] < v[2] < v[3] < 5000, points), rows(16, lambda v: 0 < v[3] < v[2] < v[1] < v[0] < 3600, seconds)
 
 
+def starts(program):
+    """{level: five rows of x, y, z, turn, how, ticks}: a table of rows of 36 numbers, the first one is the level, those of the levels one after the other"""
+    def row(at):
+        out = []
+        for k in range(5):
+            x, y, z, turn, zero, how, ticks = struct.unpack_from("<3f4i", program, at + 4 + 28 * k)
+            if not all(v == v and abs(v) < 1e6 for v in (x, y, z)) or abs(turn) > 65536 or zero or not 0 <= how <= 2 or not 0 <= ticks < 2000:
+                return None
+            out.append((round(x), round(y), round(z), turn & 0xffff, how, ticks))
+        return out
+    at = program.find(struct.pack("<I", 2))
+    while at >= 0:
+        k, out = at, {}
+        while k + 144 <= len(program):
+            number, = struct.unpack_from("<I", program, k)
+            r = level(number) and number == 2 + len(out) and row(k)
+            if not r:
+                break
+            out[level(number)] = r
+            k += 144
+        if len(out) >= 14:
+            return out
+        at = program.find(struct.pack("<I", 2), at + 1)
+    return {}
+
+
 def write(programs, levels, films, teams):
     """GAME.TXT; None of the programs can be read: in the order of the numbers"""
-    told, points, times = None, {}, {}
+    told, points, times, places = None, {}, {}, {}
     for p in programs:
         told = told or order(p)
         if not points:
             points, times = marks(p)
+        places = places or starts(p)
     levels, out = [n.upper() for n in levels], []
     for t in range(5):
         if (t if t < 4 else 0) not in teams:            # the last story is for more than one team; here the first one runs it
@@ -86,4 +114,5 @@ def write(programs, levels, films, teams):
             out.append(f"team {t} " + " ".join(row))
     for what, table in ("rank", points), ("time", times):
         out += [f"{what} {n} " + " ".join(map(str, v)) for n, v in sorted(table.items()) if n in levels]
+    out += [f"from {n} " + " ".join(str(x) for r in v for x in r) for n, v in sorted(places.items()) if n in levels]
     return ("\n".join(out) + "\n").encode(), told is not None and bool(points)
