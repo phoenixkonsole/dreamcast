@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")    # several pictures are worked out side by side instead
 import sys
 from collections import Counter
 

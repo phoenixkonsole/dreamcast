@@ -4,12 +4,15 @@ pictures that cross each other. The ground gets the shadow of everything that st
 from __future__ import annotations
 
 import os
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 
 from flat import flattened
+from lean import Lean, Shapes, far
 
 SKY, SUN = np.array((.28, .32, .38), np.float32), np.array((1.58, 1.36, 1.06), np.float32)      # light from everywhere and from the sun, for a surface that faces it
 
@@ -18,6 +21,17 @@ def tone(v):
     """Light as it comes to the screen, 0 to 1: as it is, only the brightest places fade softly instead of being cut off"""
     v = np.maximum(v, 0)
     return np.clip(np.where(v < .6, v, 1 - .4 * np.exp(-(v - .6) / .4)), 0, 1) ** (1 / 2.2)
+
+
+HOURS = np.arange(9) * 1.5 + 6.5                # for these the shadows are worked out; the console goes from one to the next
+
+
+def sun_at(noon, hour):
+    """Where the sun shines to at an hour, if that is its direction at 12. stage.c has the same"""
+    flat = float(np.hypot(noon[0], noon[1]))
+    high, way = np.arctan2(-noon[2], flat), np.arctan2(noon[1], noon[0]) + (hour - 12) * .24
+    high = max(high * np.sin(np.pi * (hour - 5) / 14), .07)
+    return np.array((np.cos(way) * np.cos(high), np.sin(way) * np.cos(high), -np.sin(high)))
 
 
 def coarse(px, wide, step):
@@ -101,22 +115,27 @@ def scatter(m, matrix, step, paint, side=None, most=1_500_000, veil=None):
 class Shade:
     """Where the sun gets to. dark(places) after everything was put in with add()"""
 
-    def __init__(self, sun, low, high, step=10.0, most=4096):
+    def __init__(self, sun, low, high, step=10.0, most=2048):
         z = np.asarray(sun, float) / np.linalg.norm(sun)
         x = np.cross(z, (0, 1, 0) if abs(z[1]) < .9 else (1, 0, 0))
         x /= np.linalg.norm(x)
         self.axes = np.stack([x, np.cross(z, x), z]).astype(np.float32)
         c = np.array([[a, b, d] for a in (low[0], high[0]) for b in (low[1], high[1]) for d in (low[2], high[2])]) @ self.axes.T
-        self.low = c.min(0)
+        self.low = c.min(0).astype(np.float32)
         self.step = max(step, float((c.max(0) - self.low)[:2].max()) / most)
         self.size = tuple(np.ceil((c.max(0) - self.low)[:2] / self.step).astype(int) + 1)
         self.near = np.full(self.size[0] * self.size[1], 1e30, np.float32)
 
     def add(self, p):
-        q = (p @ self.axes.T - self.low).astype(np.float32)
-        i = np.floor(q[:, :2] / self.step).astype(np.int64)
-        ok = (i >= 0).all(1) & (i[:, 0] < self.size[0]) & (i[:, 1] < self.size[1])
-        np.minimum.at(self.near, i[ok, 0] * self.size[1] + i[ok, 1], q[ok, 2])
+        x, y, z = self.axes.tolist()
+        for part in np.array_split(p, len(p) // 60_000 + 1):         # so few that they stay close to the processor
+            a, b, c = part.T
+            i = ((a * x[0] + b * x[1] + c * x[2] - self.low[0]) / self.step).astype(np.int32)
+            j = ((a * y[0] + b * y[1] + c * y[2] - self.low[1]) / self.step).astype(np.int32)
+            d = (a * z[0] + b * z[1] + c * z[2] - self.low[2]).astype(np.float32)
+            k = i * self.size[1] + j
+            ok = (i >= 0) & (i < self.size[0]) & (j >= 0) & (j < self.size[1]) & (d < self.near.take(k, mode="clip"))
+            np.minimum.at(self.near, k[ok], d[ok])
 
     def light(self, p, off=14.0, soft=1):
         """How much of the sun gets to these places, 0 to 1, with soft edges"""
@@ -213,6 +232,9 @@ def developed(v: View, sun, shade: Shade | None, ground=None, leaves=False):
     if on.any():
         y, x = np.nonzero(on)
         p = v.origin + (x[:, None] + .5) * v.step * v.across + (y[:, None] + .5) * v.step * v.down + v.deep[on][:, None] * v.into
+    if on.any() and sun is None:                # the console lights it, only what lies deeper or turned away is darker
+        lit[on] = np.minimum(v.colour[on], .8) * (SKY + SUN) * ((.4 + .6 * corners(v)[on]) * (.7 + .3 * np.abs(v.look[on] @ v.into)))[:, None] + .012
+    elif on.any():
         n, s = v.look[on], -np.asarray(sun, np.float32) / np.linalg.norm(sun)
         n = np.where((n @ v.into)[:, None] > .2, -n, n)           # seen from behind
         face = np.maximum(n @ s, 0) if not leaves else .18 + .5 * np.maximum(n @ s, 0)
@@ -221,7 +243,7 @@ def developed(v: View, sun, shade: Shade | None, ground=None, leaves=False):
         open_ = corners(v)[on]
         if leaves:                              # the crown lies in its own shadow: less light from its top to its foot
             h_ = np.clip((p[:, 2] - p[:, 2].min()) / max(np.ptp(p[:, 2]), 1e-3), 0, 1)
-            open_, face = np.clip(open_, .2, 1) ** 1.6 * (.45 + .55 * h_), face * (.25 + .75 * h_)
+            open_, face = .8 * np.clip(open_, .2, 1) ** 2 * (.45 + .55 * h_), 1.25 * face * (.25 + .75 * h_)
         sky = (.62 + .38 * n[:, 2]) * open_
         if ground is not None:                  # light that comes back from the ground, and the dark line where it stands on it
             high = p[:, 2] - ground
@@ -368,6 +390,7 @@ def relief(v: View, cell, most, apart=35.0, wall=170.0, finer=1):
 
 
 # ------------------------------------------------------------------ what becomes of a level
+NEAR, BEHIND = 2200.0, 50.0                     # from here on the pieces of a house itself are shown, and how far behind them its picture stands then, so that there are no holes
 FAR = 60000.0                                   # how far away houses are still shown
 
 
@@ -405,11 +428,12 @@ class Rebuilt:
     """Takes what it can make better out of the things of a level and puts it into the scene"""
 
     def __init__(self, scene, things, centre, radius):
-        self.scene, self.centre, self.radius, self.seen, self.paints, self.flats, self.patches, self.solid = scene, np.asarray(centre, float), radius, {}, {}, {}, {}, []
+        self.scene, self.centre, self.radius, self.seen, self.paints, self.flats, self.patches, self.pieces, self.around, self.shapes, self.dark, self.solid = scene, np.asarray(centre, float), radius, {}, {}, {}, {}, {}, {}, Shapes(), [], []
         light = np.asarray(scene.light[0], float)
         self.sun = light / np.linalg.norm(light)
         if self.sun[2] > -.25:                  # no sun, or one that only grazes the ground
             self.sun = np.array((.55, .25, -.8)) / np.linalg.norm((.55, .25, -.8))
+        scene.light = (self.sun, *scene.light[1:])
         self.things = [t for t in things if max(t.high - t.low) < 2 * FAR]       # a ball with the sky on it: the console draws its own
         for t in self.things:
             t.away = float(np.linalg.norm(np.maximum(np.maximum(t.low[:2] - self.centre[:2], self.centre[:2] - t.high[:2]), 0))) - radius
@@ -461,26 +485,36 @@ class Rebuilt:
     def run(self):
         """Gives back what is left for the usual way"""
         near = [t for t in self.things if t.away < 2500]
-        self.shade = None
+        self.hours, self.dome = [], []
         if near:
             low, high = np.min([t.low for t in near], 0), np.max([t.high for t in near], 0)
             edge = self.radius + 2500
             low[:2], high[:2] = np.maximum(low[:2], self.centre[:2] - edge), np.minimum(high[:2], self.centre[:2] + edge)
-            self.shade = Shade(self.sun, low, high, 9.0)
-            whole, plain = {}, lambda i: (np.zeros((1, 1, 3), np.float32), np.ones((1, 1, 1), np.float32))
+            self.hours = [Shade(sun_at(self.sun, h), low, high, 9.0) for h in HOURS]
+            around = [(np.cos(a) * np.cos(h), np.sin(a) * np.cos(h), np.sin(h)) for h, n, b in ((.3, 5, 0), (.85, 4, .6), (np.pi / 2, 1, 0)) for a in np.arange(n) * 2 * np.pi / n + b]
+            self.dome = [(np.float32(d), Shade(-np.array(d), low, high, 22.0, 1024)) for d in around]
+            whole, plain, bits = {}, lambda i: (np.zeros((1, 1, 3), np.float32), np.ones((1, 1, 1), np.float32)), []
+            pool = ThreadPoolExecutor(min(4, os.cpu_count() or 1))
+
+            def shadows(most):                  # a few at a time, so that the memory holds
+                if sum(map(len, bits)) > most:
+                    list(pool.map(lambda x: [x.add(p) for p in bits], self.hours + [x for _, x in self.dome]))
+                    bits.clear()
             for t in near:
+                shadows(1_500_000)
                 if t.kind == "ground" or np.linalg.norm(t.high - t.low) < 90:
                     continue
                 m, ref = self.dressed(t) if t.kind == "tree" else (next((x for x in t.levels if size_of(x) < 30000), t.levels[-1]), t.ref)
                 if t.kind == "house":
-                    for p, _, _ in scatter(m, t.t.matrix, 8.0, plain, -self.sun):
-                        self.shade.add(p)
+                    bits += [p for p, _, _ in scatter(m, t.t.matrix, 18.0, plain)]
                     continue
                 size = round(2 * np.log2(max(np.linalg.norm(t.t.matrix[:3, 0]), 1e-3)))          # the same one many times
                 if (ref, size) not in whole:
-                    whole[ref, size] = np.concatenate([p for p, _, _ in scatter(m, np.eye(4), 8 / 2 ** (size / 2), self.paint(m, ref) if t.kind == "tree" else plain)] or [np.zeros((0, 3), np.float32)])
-                self.shade.add(whole[ref, size] @ t.t.matrix[:3, :3].T.astype(np.float32) + t.t.matrix[:3, 3].astype(np.float32))
-            del whole
+                    whole[ref, size] = np.concatenate([p for p, _, _ in scatter(m, np.eye(4), 9 / 2 ** (size / 2), self.paint(m, ref) if t.kind == "tree" else plain)] or [np.zeros((0, 3), np.float32)])
+                bits.append(whole[ref, size] @ t.t.matrix[:3, :3].T.astype(np.float32) + t.t.matrix[:3, 3].astype(np.float32))
+            shadows(0)
+            pool.shutdown()
+            del whole, bits
         left, houses, self.far = [], [], []
         for t in self.things:
             if t.kind == "ground" and t.away < 9000:
@@ -497,8 +531,8 @@ class Rebuilt:
                     self.solid.append((t.levels[-1], t.t.matrix))
             elif t.kind == "tree" and t.away < 12000:
                 self.tree(t)
-            elif t.kind == "car" and self.car(t):
-                pass
+            elif t.kind == "car":
+                self.car(t)
             elif t.away <= 0:
                 left.append(t)
             elif t.kind == "ground" and t.away < 9000:          # the streets go on
@@ -514,7 +548,7 @@ class Rebuilt:
             for n, x in enumerate(pool.map(self.house, groups)):
                 made += [x] if x else []
                 if self.scene.heard:
-                    self.scene.heard((n + 1) / len(groups))
+                    self.scene.heard(.5 * (n + 1) / len(groups))
         made = self.in_sight(made)
         small = {}
         for i, (_, sides, _) in enumerate(made):
@@ -533,8 +567,138 @@ class Rebuilt:
                     made[i][1][j] = (("sheet", size, k), sheet, *((p, (uv * (size - 2) + 1 + (x, y)) / 256, t) for p, uv, t in bodies))
         for key, sides, step in made:
             self.stand(key, sides, step)
+        self.built([t for t in houses if t.away < NEAR])
+        for t in left:
+            if t.kind != "ground":
+                own, m = t.t.materials or [], t.levels[0]
+                t.t.materials = [self.sunny(own[i] if i < len(own) and own[i] else r, (1, 1), street=False) for i, r in enumerate(m.materials)]
+                t.t.lit = None
         self.ground([t for t in left if t.kind == "ground"])
         return left + self.far
+
+    def look(self, key, px, kind, size=0, bumps=None, dark=None, both=True, gloss=False):
+        """A picture as a material that is shown just as it is, only with the light of the hour"""
+        s = self.scene
+        px = np.concatenate([tone(px[..., :3]) * 255 + .5, px[..., 3:] * 255 + .5], 2).clip(0, 255).astype(np.uint8)
+        data = struct.pack("<hHI", s.painted(("photo", *key), px, kind, size, bumps, dark), {"opaque": 0, "masked": 2, "alpha": 4}[kind] | 32 * both | 64 * gloss, 0xFFFFFF)
+        s.materials["photo", *key] = next((v for v in s.materials.values() if v[1] == data), (len({v[0] for v in s.materials.values()}), data))
+        return s.materials["photo", *key][0]
+
+    def put(self, key, parts, far, seen, matrix=None, solid=False):
+        """parts: for each version [(points, uv, triangles, material)]. solid: the light falls on it from where it comes"""
+        from assets import Mesh
+        s, made = self.scene, []
+        for k, version in enumerate(parts):
+            if k and version is parts[k - 1]:
+                made.append(made[-1])
+                continue
+            n, pts, uv, tris = 0, [], [], []
+            for i, (p, u, t, _) in enumerate(version):
+                pts.append(p)
+                uv.append(u)
+                tris.append((i, t + n))
+                n += len(p)
+            pts = np.concatenate(pts).astype(np.float32)
+            m = Mesh(str(key), pts, np.broadcast_to(np.array((0, 0, 1), np.float32), pts.shape).copy(), np.concatenate(uv).astype(np.float32), tris, [None] * len(version))
+            if solid:
+                for _, t in tris:
+                    way = np.cross(pts[t[:, 1]] - pts[t[:, 0]], pts[t[:, 2]] - pts[t[:, 0]])
+                    m.normals[t] = (way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9))[:, None]
+            if ("photo", key, k) not in s.meshes:
+                s.meshes["photo", key, k] = (len({id(v) for v in s.meshes.values()}), *s.surface(m), m)
+            made.append((s.meshes["photo", key, k][0], [x[3] for x in version]))
+        if solid:
+            self.light_of(len(s.placed), 14 + 1.5 * BEHIND)
+        s.placed.append((made[0][0], made[1][0], made[2][0], far, seen, np.eye(4) if matrix is None else matrix, made[0][1], made[1][1], made[2][1]))
+
+    def watched(self, at, of, many, eyes, wide=720, tall=288, give=150.0):
+        """Which of many pieces can be seen, and from how near. at, of: places on them and the number of each; eyes: from where"""
+        near, hits = np.full(many, 1e9), np.zeros(many, np.int32)        # half a degree each
+
+        def one(e):
+            d = at - np.float32(e)
+            away = np.hypot(d[:, 0], d[:, 1])
+            u = ((np.arctan2(d[:, 1], d[:, 0]) / (2 * np.pi) + .5) * wide).astype(np.int32) % wide
+            v = ((np.arctan2(d[:, 2], away) / np.pi * 2 + .6) / 1.6 * tall).astype(np.int32)
+            ok = np.nonzero((v >= 0) & (v < tall))[0]
+            k, z = v[ok] * wide + u[ok], away[ok]
+            first = np.full(wide * tall, 1e9, np.float32)
+            np.minimum.at(first, k, z)
+            first = first.reshape(tall, wide)
+            q = np.stack([np.roll(first, s, 1) for s in (-2, -1, 1, 2)])      # a single gap between points is none
+            first = np.minimum(first, np.maximum(q[:2].min(0), q[2:].min(0))).ravel()
+            seen = z < first[k] * 1.03 + give
+            return of[ok[seen]], np.sqrt(z[seen] ** 2 + d[ok[seen], 2] ** 2)
+        with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+            for o, z in pool.map(one, eyes):
+                np.minimum.at(near, o, z)
+                hits += np.bincount(o, minlength=many).astype(np.int32)
+        return near, hits
+
+    def eyes(self, apart):
+        """Places where one can stand, as high as the eyes of the camera"""
+        flat = [t for t in self.things if t.kind == "ground" and t.away <= 0]
+        walls = [t for t in self.things if t.kind == "house" and t.away <= 0]
+        out, r = [], self.radius
+        for x in np.arange(-r + 300, r, apart):
+            for y in np.arange(-r + 300, r, apart):
+                e = self.centre[:2] + (x, y)
+                under = [t.high[2] for t in flat if (t.low[:2] <= e).all() and (t.high[:2] >= e).all()]
+                if np.hypot(x, y) > r or not under or any((t.low[:2] < e).all() and (t.high[:2] > e).all() for t in walls):
+                    continue
+                out.append((*e, max(under) + 170))
+        return out
+
+    def leaned(self, t):
+        """The pieces of a model"""
+        least = 8000
+        i = next((i for i in range(len(t.levels) - 1, -1, -1) if size_of(t.levels[i]) >= least), 0)
+        if (t.ref, i) not in self.pieces:
+            looks = [(k, r, self.scene.looks(r)) for k, r in enumerate(t.levels[i].materials)] if t.kind == "car" else []
+            self.pieces[t.ref, i] = Lean(t.levels[i], self.shapes, {k for k, r, x in looks if x and (x.gloss or x.blend == "alpha" and "glass" in r[1].lower())})
+        return self.pieces[t.ref, i]
+
+    def built(self, houses, most=1100):
+        """Houses out of their own pieces: only those that can be seen from the streets, and each as simple as it may be from there"""
+        from assets import Mesh
+        all_, at, of, n = [], [], [], 0
+        for k, t in enumerate(houses):
+            l = self.leaned(t)
+            p = l.m.points @ t.t.matrix[:3, :3].T + t.t.matrix[:3, 3]
+            q, w = l.spots(p, 40.0)
+            at.append(q.astype(np.float32))
+            of.append(w + n)
+            all_.append((t, l, p, n))
+            n += len(l.pieces)
+        if not n:
+            return
+        near, hits = self.watched(np.concatenate(at), np.concatenate(of), n, self.eyes(800))
+        parts_, tris_ = 0, 0
+        for j, (t, l, p, first) in enumerate(all_):
+            if self.scene.heard:
+                self.scene.heard(.5 + .5 * (j + 1) / len(all_))
+            z, on = near[first:first + len(l.pieces)], hits[first:first + len(l.pieces)] > 0
+            lo, hi = np.array([p[w].min(0) for _, w, _ in l.pieces]), np.array([p[w].max(0) for _, w, _ in l.pieces])
+            box, scale = {}, float(np.linalg.norm(t.t.matrix[:3, :3], axis=0).max())
+            for i in np.nonzero(on & (z < NEAR + 1200))[0].tolist():
+                box.setdefault(tuple(np.floor((lo[i] + hi[i]) / 2 / 900).astype(int)), []).append(i)
+            m, _ = self.dressed(t)
+            nrm = l.m.normals @ np.linalg.inv(t.t.matrix[:3, :3])
+            nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+            flip = np.linalg.det(t.t.matrix[:3, :3]) < 0
+            for c, v in box.items():
+                seen = far(np.maximum(z[v], 500) / scale)
+                for worth in (12, 16, 22, 30, 40, 55, 75, 100, 140, 200):        # points of the screen each triangle has to be good for
+                    if self.shapes.count(l.kinds[v], seen, worth) <= most:
+                        break
+                parts = l.chosen(v, seen, worth)
+                if not parts:
+                    continue
+                low, high = lo[v].min(0), hi[v].max(0)
+                empty = Mesh(m.name, np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])], np.float32), np.float32([(0, 0, 1)] * 8), np.zeros((8, 2), np.float32), [(0, np.zeros((0, 3), np.int64))], [None])
+                parts_, tris_ = parts_ + 1, tris_ + sum(len(x) for _, x in parts)
+                self.place(("house", id(t), c), [Mesh(m.name, p, nrm, l.m.uv, [(k, x[:, ::-1] if flip else x) for k, x in parts], m.materials), empty], NEAR, NEAR * 1.3, stream=True)
+        self.scene.note(f"houses: {parts_} parts for near by with {tris_} triangles")
 
     def grouped(self, houses):
         of = list(range(len(houses)))
@@ -552,36 +716,6 @@ class Rebuilt:
             out.setdefault(root(i), []).append(t)
         return list(out.values())
 
-    def look(self, key, px, kind, size=0, bumps=None, dark=None):
-        """A picture as a material that is shown just as it is, only with the light of the hour"""
-        import struct
-        s = self.scene
-        px = np.concatenate([tone(px[..., :3]) * 255 + .5, px[..., 3:] * 255 + .5], 2).clip(0, 255).astype(np.uint8)
-        data = struct.pack("<hHI", s.painted(("photo", *key), px, kind, size, bumps, dark), {"opaque": 32, "masked": 2 | 32, "alpha": 4 | 32}[kind], 0xFFFFFF)
-        s.materials["photo", *key] = next((v for v in s.materials.values() if v[1] == data), (len({v[0] for v in s.materials.values()}), data))
-        return s.materials["photo", *key][0]
-
-    def put(self, key, parts, far, seen, matrix=None):
-        """parts: for each version [(points, uv, triangles, material)]"""
-        from assets import Mesh
-        s, made = self.scene, []
-        for k, version in enumerate(parts):
-            if k and version is parts[k - 1]:
-                made.append(made[-1])
-                continue
-            n, pts, uv, tris = 0, [], [], []
-            for i, (p, u, t, _) in enumerate(version):
-                pts.append(p)
-                uv.append(u)
-                tris.append((i, t + n))
-                n += len(p)
-            pts = np.concatenate(pts).astype(np.float32)
-            m = Mesh(str(key), pts, np.broadcast_to(np.array((0, 0, 1), np.float32), pts.shape).copy(), np.concatenate(uv).astype(np.float32), tris, [None] * len(version))
-            if ("photo", key, k) not in s.meshes:
-                s.meshes["photo", key, k] = (len({id(v) for v in s.meshes.values()}), *s.surface(m), m)
-            made.append((s.meshes["photo", key, k][0], [x[3] for x in version]))
-        s.placed.append((made[0][0], made[1][0], made[2][0], far, seen, np.eye(4) if matrix is None else matrix, made[0][1], made[1][1], made[2][1]))
-
     def in_sight(self, made):
         """What of the houses can be seen from where one walks, and how large. The others hide the rest, which needs no memory"""
         from assets import Mesh
@@ -597,34 +731,7 @@ class Rebuilt:
         if not at:
             return made
         at, of = np.concatenate(at), np.concatenate(of)
-        flat = [t for t in self.things if t.kind == "ground" and t.away <= 0]
-        walls = [t for t in self.things if t.kind == "house" and t.away <= 0]
-        r, c = self.radius, self.centre
-        near, best = np.full(len(names), 1e9), np.zeros(len(names))
-        wide, tall = 720, 180                   # half a degree each
-        for x in np.arange(-r + 300, r, 1100):
-            for y in np.arange(-r + 300, r, 1100):
-                e = c[:2] + (x, y)
-                if np.hypot(x, y) > r or any((t.low[:2] < e).all() and (t.high[:2] > e).all() for t in walls):
-                    continue
-                under = [t.high[2] for t in flat if (t.low[:2] <= e).all() and (t.high[:2] >= e).all()]
-                if not under:
-                    continue
-                d = at - np.float32((*e, max(under) + 170))
-                flat_, k = np.hypot(d[:, 0], d[:, 1]), None
-                u = ((np.arctan2(d[:, 1], d[:, 0]) / (2 * np.pi) + .5) * wide).astype(int) % wide
-                v = ((np.arctan2(d[:, 2], flat_) / np.pi * 2 + .12) * tall).astype(int)
-                ok = (v >= 0) & (v < tall)
-                k, z = v[ok] * wide + u[ok], flat_[ok]
-                first = np.full(wide * tall, 1e9, np.float32)
-                np.minimum.at(first, k, z)
-                first = first.reshape(tall, wide)
-                q = np.stack([np.roll(first, s, 1) for s in (-2, -1, 1, 2)])      # a single gap between points is none
-                first = np.minimum(first, np.maximum(q[:2].min(0), q[2:].min(0))).ravel()
-                seen = z < first[k] * 1.03 + 150
-                n = np.bincount(np.unique(np.c_[of[ok][seen], k[seen]], axis=0)[:, 0], minlength=len(names))
-                best = np.maximum(best, n)
-                np.minimum.at(near, of[ok][seen], z[seen])
+        near, best = self.watched(at, of, len(names), self.eyes(1100))
         keep = {names[i]: float(near[i]) for i in range(len(names)) if best[i] >= 10}
         self.scene.note(f"houses: {len(made)}, {len(keep)} of their {len(names)} sides can be seen")
         out = []
@@ -632,7 +739,7 @@ class Rebuilt:
             left = []
             for n, im, body, plain_ in sides:
                 if (i, n) in keep:
-                    point = max(keep[i, n], 500) * (1.1 + 1.3 * min(keep[i, n] / 4000, 1)) / 417      # one point of the screen, two in the distance: that leaves room for what is near
+                    point = max(keep[i, n], NEAR) * (1.1 + 1.3 * min(keep[i, n] / 4000, 1)) / 417      # one point of the screen, two in the distance: that leaves room for what is near
                     size = 2 ** int(np.clip(np.round(np.log2(max(np.ptp(body[0], 0)) / point)), 5, 9))
                     left.append((n, self.fit(im, size) if size < len(im) else im, body, plain_))
             if left:
@@ -648,7 +755,7 @@ class Rebuilt:
         if sides:
             if all(body[0] is plain[0] for _, _, body, plain in sides):
                 versions[0] = versions[1]
-            self.put(key, [versions[0], versions[1], versions[1]], 5000.0 + 2 * step * 100, FAR * 1.2)
+            self.put(key, [versions[0], versions[1], versions[1]], 5000.0 + 2 * step * 100, FAR * 1.2, solid=True)
 
     def house(self, group):
         """How a house looks from each side it can be seen from, and the body for it"""
@@ -665,7 +772,7 @@ class Rebuilt:
         tall = float(np.ptp(world[:, 2]))
         if tall < (away + self.radius * .5) * .035:
             return
-        step = max(7.0, (away + 1500) / 417)
+        step = max(10.0, (away + 2200) / 300)
         sides, key = [], (group[0].t.level, group[0].t.actor, id(group[0]))
         for n, into in enumerate((x, -x, y, -y, np.array((0, 0, -1.0)))):
             down = np.array((0, 0, -1.0)) if n < 4 else -y
@@ -686,10 +793,10 @@ class Rebuilt:
                     from dataclasses import replace
                     z = m if not i else replace(t.levels[i], materials=m.materials)
                     yield from scatter(z, t.t.matrix, e, self.paint(m, ref), side, veil=veil)
-            v = view(points, into, low, high, fine, down, rough=40.0 if fine < 15 else 0.0)
+            v = view(points, into, low, high, fine, down, rough=0.0)
             if not (v.deep < 1e29).any():
                 continue
-            px = filled(developed(v, self.sun, self.shade if away < 1500 else None, float(world[:, 2].min())))
+            px = filled(developed(v, None, None))
             body = relief(v, max(50.0, 2 * fine, away / 70), 5 if away < 6000 else 3)
             plain = relief(v, max(150.0, 4 * fine, away / 40), 3, 90, 400)
             if body is None:
@@ -699,90 +806,104 @@ class Rebuilt:
             im = np.stack([np.asarray(Image.fromarray(px[..., c]).resize((side, side), Image.BICUBIC if side > max(px.shape[:2]) else Image.BOX)) for c in range(4)], 2)
             im[..., 3] = 1
             plain = plain or body
+            turned = []
+            for q, uv, t in (body, plain):
+                way = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]) @ into
+                t = t[:, ::-1] if way[np.abs(way).argmax()] > 0 else t                # all look outwards
+                turned.append((q + np.float32(into) * (BEHIND if away < NEAR else 0), uv, t))
+            body, plain = turned if plain is not body else (turned[0], turned[0])
             sides.append((n, im, body if away < 2500 else plain, plain))
         return key, sides, step
 
-    def car(self, t):
-        """Something closed, wrapped in a skin of rings along its length, with its picture from five sides on it"""
-        from assets import Mesh
-        m, ref = self.dressed(t)
-        x = t.t.matrix[:3, 0] * (1, 1, 0)
-        x = x / max(np.linalg.norm(x), 1e-9)
-        y, up = np.array((-x[1], x[0], 0)), np.array((0, 0, 1.0))
-        p = np.concatenate([q for q, _, _ in scatter(m, t.t.matrix, 4.0, lambda i: (np.zeros((1, 1, 3), np.float32), np.ones((1, 1, 1), np.float32)))])
-        q = p @ np.stack([x, y, up]).T
-        if np.ptp(q[:, 1]) > np.ptp(q[:, 0]):
-            x, y = y, -x
-            q = np.c_[q[:, 1], -q[:, 0], q[:, 2]]
-        low, high = np.percentile(q, .05, axis=0), np.percentile(q, 99.95, axis=0)
-        size = high - low
-        sheet, rows = np.zeros((256, 256, 4), np.float32), ((0, 0, 256, 76), (0, 76, 256, 76), (0, 152, 256, 52), (0, 204, 128, 52), (128, 204, 128, 52))
-        sheet[..., 3] = 1
-        frames = []
-        for (u, v_, w, h), into in zip(rows, (y, -y, -up, x, -x)):
-            down = -up if abs(into[2]) < .5 else -y
-            across = np.cross(into, -down)
-            k = p @ np.stack([across, down, into]).T
-            lo, hi = k.min(0), k.max(0)
-            v = view(lambda e, side, veil: scatter(m, t.t.matrix, e, self.paint(m, ref), side, veil=veil), into, lo, hi, max(hi[:2] - lo[:2]) / 256, down)
-            px = filled(developed(v, self.sun, self.shade, float(t.low[2])))
-            from PIL import Image
-            sheet[v_:v_ + h, u:u + w, :3] = np.stack([np.asarray(Image.fromarray(px[..., c]).resize((w, h), Image.BILINEAR)) for c in range(3)], 2)
-            frames.append((across, down, into, lo, hi))
-        look = self.look(("car", id(t)), sheet, "opaque", 128)
+    def light_of(self, number, off=14.0):
+        """Later: what light gets to all versions of something that stands in the scene"""
+        if self.hours:
+            self.dark.append((number, off))
 
-        def skin(n, k):
-            """n rings of k corners"""
-            at = low[0] + size[0] * (.5 - .5 * np.cos(np.linspace(0, np.pi, n)) * .55 - .45 * (.5 - np.linspace(0, 1, n)) * 1.0)
-            at = (at - at[0]) / (at[-1] - at[0]) * size[0] * .99 + low[0] + size[0] * .005
-            angles = np.linspace(0, 2 * np.pi, k, endpoint=False) + np.pi / k
-            rays = np.stack([np.cos(angles) * size[1] / 2, np.sin(angles) * size[2] / 2], 1)
-            rays /= np.abs(rays / (size[1:] / 2)).max(1, keepdims=True)           # towards the edge of the box around it
-            rings = []
-            for a in at:
-                s = q[np.abs(q[:, 0] - a) < size[0] * .03][:, 1:]
-                mid = np.array(((low[1] + high[1]) / 2, low[2] + size[2] * .36))
-                d = (s - mid) / (size[1:] / 2)
-                ring = []
-                for r in rays:
-                    e = r / (size[1:] / 2)
-                    e = e / np.linalg.norm(e)
-                    near = np.abs(d[:, 0] * e[1] - d[:, 1] * e[0]) < .09
-                    far = (d[near] @ e).max(initial=.05)
-                    ring.append(mid + e * far * size[1:] / 2)
-                rings.append(np.c_[np.full(k, a), ring])
-            ends = [np.r_[rings[i][:, :1].mean(), rings[i][:, 1:].mean(0)] for i in (0, -1)]
-            c = np.concatenate([*rings, [ends[0]], [ends[1]]])
-            tris = []
-            for i in range(n - 1):
-                for j in range(k):
-                    a, b = i * k + j, i * k + (j + 1) % k
-                    tris += [(a, b, b + k), (a, b + k, a + k)]
-            for j in range(k):
-                tris += [(n * k, (j + 1) % k, j), (n * k + 1, (n - 1) * k + j, (n - 1) * k + (j + 1) % k)]
-            c, tris = c @ np.stack([x, y, up]), np.array(tris)
-            way = np.cross(c[tris[:, 1]] - c[tris[:, 0]], c[tris[:, 2]] - c[tris[:, 0]])
-            out = (way * (c[tris].mean(1) - c.mean(0))).sum(1) < 0
-            tris[out] = tris[out][:, ::-1]      # all look outwards
-            way[out] *= -1
-            way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
-            best = np.stack([way @ -f[2] * (1.25 if i == 2 else 1) for i, f in enumerate(frames)], 1).argmax(1)
-            pts, uv, new = [], [], []
-            for i, (across, down, _, lo, hi) in enumerate(frames):
-                mine = tris[best == i]
-                if len(mine):
-                    on, of = np.unique(mine, return_inverse=True)
-                    z = np.stack([(c[on] @ across - lo[0]) / (hi[0] - lo[0]), (c[on] @ down - lo[1]) / (hi[1] - lo[1])], 1).clip(.02, .98)
-                    u, v_, w, h = rows[i]
-                    new.append(of.reshape(-1, 3) + sum(map(len, pts)))
-                    pts.append(c[on])
-                    uv.append((z * (w, h) + (u, v_)) / 256)
-            new = np.concatenate(new)
-            return np.concatenate(pts).astype(np.float32), np.concatenate(uv).astype(np.float32), new[:, ::-1], look        # the way round that relief has too
-        near, less = skin(15, 14), skin(8, 8)
-        self.put(("car", id(t)), [[near], [less], [less]], 2500.0, 16000.0)
-        self.solid.append((Mesh("car", less[0], less[0], less[1], [(0, less[2])], []), np.eye(4)))
-        return True
+    def enlighten(self):
+        """For every point how open it is to the sky, as steps of the console, and for each of HOURS a bit that says whether the sun shines on it. All at once, that is much quicker"""
+        s, known, at, ways, where = self.scene, {v[0]: v[3] for v in self.scene.meshes.values()}, [], [], []
+        for i, off in self.dark:
+            matrix = s.placed[i][5]
+            turn = np.linalg.inv(matrix[:3, :3])
+            versions = [*s.placed[i][:3], *([s.near[i][0]] if i in s.near else [])]
+            for n in dict.fromkeys(versions):
+                way = known[n].normals @ turn
+                ways.append((way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)).astype(np.float32))
+                at.append((known[n].points @ matrix[:3, :3].T + matrix[:3, 3] + ways[-1] * off).astype(np.float32))
+                where.append((i, n, versions))
+        self.dark = []
+        if not at:
+            return
+        cut = np.cumsum([len(x) for x in at])[:-1]
+        q, n = np.concatenate(at), np.concatenate(ways)
+        with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+            sun = list(pool.map(lambda shade: shade.light(q, 16) > .5, self.hours))
+            ways = [np.maximum(n @ d, 0) for d, _ in self.dome]
+            got = sum(w * x for w, x in zip(ways, pool.map(lambda x: x[1].light(q, 16), self.dome)))
+        all_ = sum(ways)
+        sky = .35 + .65 * np.where(all_ > .1, got / np.maximum(all_, .1), 1)
+        sky, bits = np.clip(np.round((sky ** (1 / 2.2) - .3) * 10), 0, 7).astype(np.uint8), sum(x.astype(np.uint16) << k for k, x in enumerate(sun))
+        for (i, n, versions), a, b in zip(where, np.split(sky, cut), np.split(bits, cut)):
+            out = s.open.setdefault(i, [None] * 3)
+            for k, v in enumerate(versions[:3]):
+                if v == n:
+                    out[k] = a, b
+            if len(versions) > 3 and versions[3] == n:
+                s.near[i] = *s.near[i][:2], (a, b)
+
+    def place(self, key, versions, far, seen, matrix=None, stream=False):
+        """Puts a model in up to three versions of its own points into the scene"""
+        s, made = self.scene, []
+        for k, m in enumerate(versions):
+            if k and sum(len(x) for _, x in m.parts) == sum(len(x) for _, x in versions[k - 1].parts):
+                made.append(made[-1])
+                continue
+            if ("own", key, k) not in s.meshes:
+                from dataclasses import replace
+                if not sum(len(x) for _, x in m.parts):
+                    s.meshes["own", key, k] = (len({id(v) for v in s.meshes.values()}), *s.surface(m), m)
+                    made.append((s.meshes["own", key, k][0], [self.lit(m.materials[0])]))
+                    continue
+                on, new = np.unique(np.concatenate([x.ravel() for _, x in m.parts]), return_inverse=True)
+                cut = np.cumsum([x.size for _, x in m.parts])[:-1]
+                m = s.weld(replace(m, points=m.points[on].astype(np.float32), normals=m.normals[on], uv=m.uv[on], parts=[(k, x.reshape(-1, 3)) for (k, _), x in zip(m.parts, np.split(new.ravel(), cut))], light=None, colours=None))
+                s.meshes["own", key, k] = (len({id(v) for v in s.meshes.values()}), *s.surface(m), m)
+            n, _, use, _ = s.meshes["own", key, k]
+            made.append((n, [self.lit(m.materials[i] if i < len(m.materials) else None) for i in use]))
+        made += [made[-1]] * (3 - len(made))
+        matrix = np.eye(4) if matrix is None else matrix
+        number = len(s.placed)
+        self.light_of(number)
+        if stream and made[0][0] != made[1][0]:  # the finest one is only read when somebody is near
+            s.near[number] = made[0]
+            made[0] = made[1]
+        s.placed.append((made[0][0], made[1][0], made[2][0], far, seen, matrix, made[0][1], made[1][1], made[2][1]))
+
+    def car(self, t):
+        """Something closed with a lot inside: only what shows from around it"""
+        m, _ = self.dressed(t)
+        l = self.leaned(t)
+        if t.ref not in self.around:
+            p = l.m.points
+            at, of = l.spots(p, 4.0)
+            mid, r = (p.min(0) + p.max(0)) / 2, float(np.linalg.norm(np.ptp(p, axis=0))) / 2
+            eyes = [(*(mid[:2] + np.array((np.cos(a), np.sin(a))) * (r + e)), p[:, 2].min() + h) for a in np.arange(0, 6.28, .4) for e, h in ((150, 180), (500, 260))]
+            _, hits = self.watched(at.astype(np.float32), of, len(l.pieces), eyes, give=6.0)
+            self.around[t.ref] = np.nonzero(hits > 1)[0].tolist()
+        v, size = self.around[t.ref], float(np.linalg.norm(t.high - t.low))
+        from dataclasses import replace
+        made = []
+        for least, most in ((.4, 9500), (2.2, 2600), (6, 800)):               # as good as it can be with so many triangles
+            for off in least * 1.15 ** np.arange(28):
+                parts = l.within(v, off)
+                if sum(len(x) for _, x in parts) <= most:
+                    break
+            made.append(replace(l.m, parts=parts, materials=m.materials))
+        if ("own", ("car", t.ref), 0) not in self.scene.meshes:
+            self.scene.note(f"car {t.ref[1]}: " + ", ".join(str(sum(len(x) for _, x in m.parts)) for m in made) + " triangles")
+        self.place(("car", t.ref), made, 1100.0, size * 30 + 3000, t.t.matrix)
+        self.solid.append((t.levels[-1], t.t.matrix))
 
     def tree(self, t):
         s, (m, ref) = self.scene, self.dressed(t)
@@ -868,18 +989,18 @@ class Rebuilt:
         gap = np.linalg.norm(mids[:, None] - mids[None], axis=2) + np.eye(len(mids)) * 1e9
         r = float(np.median(gap.min(1))) * .95
         many = (np.linalg.norm(few[:, None] - mids[None], axis=2) < r * .8).sum(0)
-        sheet, paint = np.zeros((256, 256, 4), np.float32), self.paint(m, ref)
+        sheet, paint = np.zeros((512, 512, 4), np.float32), self.paint(m, ref)
         for n, k in enumerate(np.argsort(-many)[[0, min(3, len(mids) - 1)]]):      # two of the thickest ones are looked at
             c = mids[k]
             part = replace(m, parts=[(i, x) for i, q in m.parts if len(x := q[np.linalg.norm(m.points[q].mean(1) - c, axis=1) < r * .8])])
             into, down = np.array((.8, .6, 0)) if n else np.array((0, 1.0, 0)), np.array((0, 0, -1.0))
             q = np.array((c @ np.cross(into, -down), c @ down, c @ into))
             v = view(lambda e, side, _: scatter(part, np.eye(4), e, paint), into, q - r, q + r, 2 * r / 256, down)
-            px = self.fit(filled(developed(v, sun, None, leaves=True)), 128)
+            px = self.fit(filled(developed(v, sun, None, leaves=True)), 256)
             px[..., 3] = np.clip(px[..., 3] * 1.5, 0, 1)
             px[0, :, 3] = px[-1, :, 3] = px[:, 0, 3] = px[:, -1, 3] = 0
             for j, light in enumerate((1.5, .62)):
-                sheet[n * 128:n * 128 + 128, j * 128:j * 128 + 128] = px * (light, light, light, 1)
+                sheet[n * 256:n * 256 + 256, j * 256:j * 256 + 256] = px * (light, light, light, 1)
         look = self.look((*map(str, (ref,)), "twigs"), sheet, "masked", 256)
         mid, half = (mids.min(0) + mids.max(0)) / 2, np.maximum(np.ptp(mids, axis=0) / 2, 1)
         pts, uv, out = [], [], []
@@ -935,27 +1056,45 @@ class Rebuilt:
         ref = m.materials[wood[0][0]] if wood[0][0] < len(m.materials) else None
         return np.array(pts, np.float32), np.array(uv, np.float32), np.array(tris), self.scene.materials[key][0] if (key := self.sunny(ref, .34)) != ref else self.scene.material(ref)
 
-    def sunny(self, ref, part=1.0):
+    def lit(self, ref):
+        """The material of a thing that stands in the sun, as bright as it is where all of its light gets to"""
+        key = self.sunny(ref, (1, 1), street=False)
+        return self.scene.materials[key][0] if key != ref else self.scene.material(ref)
+
+    def sunny(self, ref, part=1.0, street=True):
         """What lies on the ground with the light of the sun worked in, as a material of its own"""
         from assets import PakError, texture
         s, m = self.scene, self.scene.looks(ref)
         key = ("photo", "sunny", part, *ref) if ref else None
-        if not m or m.blend not in ("opaque", "masked") or m.unlit:
+        glass = not street and m and m.blend == "alpha" and "glass" in ref[1].lower() and not (m.texture and m.texture[0])
+        if not m or m.unlit or m.blend not in ("opaque", "masked") and not glass:
             return ref
         if key not in s.materials:
-            px = None
-            if m.texture and m.texture[0]:
+            px, size = None, 512 if street else 1024
+            if m.texture and m.texture[0] and not s.covers(m):
                 try:
-                    px = np.asarray(texture(s.loader, *m.texture).image(512)).astype(np.float32) / 255
+                    px = np.asarray(texture(s.loader, *m.texture, most=size).image(size)).astype(np.float32) / 255
                 except PakError:
                     return ref
                 px = np.concatenate([px[..., :3] ** 2.2, px[..., 3:] if px.shape[2] > 3 and m.blend == "masked" else np.ones_like(px[..., :1])], 2)
                 if m.colour and np.ptp(px[..., :3].mean((0, 1))) < .08:
                     px[..., :3] *= np.array(m.colour[:3], np.float32)
-            elif m.colour:
+            elif m.colour and street:
                 px = np.ones((8, 8, 4), np.float32) * np.float32((*m.colour[:3], 1))
-            else:
+            elif not street:
+                c, thick = s.paint(SimpleNamespace(materials=[ref]), 0)
+                px = np.concatenate([np.broadcast_to(c, (max(len(c), len(thick)), max(c.shape[1], thick.shape[1]), 3)), np.broadcast_to(thick, (max(len(c), len(thick)), max(c.shape[1], thick.shape[1]), 1))], 2).astype(np.float32) if c.shape[:2] == thick.shape[:2] or 1 in (len(c), len(thick)) else None
+            if px is None:
                 return ref
+            if not street:
+                px[..., :3] = np.minimum(px[..., :3], .8) * (SKY + SUN) + .012
+                if np.ptp(px, axis=(0, 1)).max() < .01:          # the same everywhere: no picture needed
+                    c = (tone(px[0, 0, :3]) * 255 + .5).clip(0, 255).astype(int)
+                    data = struct.pack("<hHI", -1, (32 if m.both else 0) | (64 if m.gloss or glass else 0), int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]))
+                    s.materials[key] = next((v for v in s.materials.values() if v[1] == data), (len({v[0] for v in s.materials.values()}), data))
+                    return key
+                self.look(key[1:], px, m.blend, 0, m.bumps, m.dark, both=m.both, gloss=m.gloss)
+                return key
             px[..., :3] = np.minimum(px[..., :3], .62) * (SKY + SUN * max(float(-self.sun[2]), 0)) + .035 * SUN      # nothing on a street is whiter than worn paint, and all of it shines a little
             px[..., :3] *= part                 # of the light that comes there
             self.look(key[1:], px, m.blend, 0, m.bumps if min(px.shape[:2]) > 8 else None, m.dark if min(px.shape[:2]) > 8 else None)
@@ -1009,7 +1148,7 @@ class Rebuilt:
 
     def ground(self, flat):
         """The shadows that lie on the ground, as a dark picture over it"""
-        if not flat or self.shade is None:
+        if not flat or not self.hours:
             return
         from assets import Mesh, stickers
         r, c = self.radius, self.centre
@@ -1027,16 +1166,23 @@ class Rebuilt:
                 on = v.deep < 1e29
                 if not on.any():
                     continue
-                a = np.zeros(on.shape, np.float32)
                 yy, xx = np.nonzero(on)
                 p = v.origin + (xx[:, None] + .5) * v.step * v.across + (yy[:, None] + .5) * v.step * v.down + v.deep[on][:, None] * v.into
-                a[on] = 1 - self.shade.light(p + (0, 0, 4), 10)
-                a = np.minimum(a, 1)[..., None] * .62
-                dirt = self.stuck(v, p, on, stuck)      # below the shadow
-                both = 1 - (1 - a) * (1 - dirt[..., 3:])
-                px = np.concatenate([(np.where(dirt[..., :3].max(2, keepdims=True) < .03, 0, dirt[..., :3]) * dirt[..., 3:] * (1 - a)) / np.maximum(both, 1e-4), both], 2).astype(np.float32)
-                look = self.look(("shadow", i, j), px, "alpha", 512)
-                seen = px[..., 3] > .03
+                dirt, day, seen = self.stuck(v, p, on, stuck), [], np.zeros(on.shape, bool)      # below the shadow
+                free = sum(float(d[2]) * shade.light(p + (0, 0, 5), 12) for d, shade in self.dome) / sum(float(d[2]) for d, _ in self.dome)       # how much of the sky gets there
+                for shade in self.hours:
+                    a = np.zeros(on.shape, np.float32)
+                    a[on] = 1 - .6 * shade.light(p + (0, 0, 4), 10) - .4 * np.minimum(free * 1.15, 1)
+                    a = np.clip(a, 0, .9)[..., None]
+                    both = 1 - (1 - a) * (1 - dirt[..., 3:])
+                    px = np.concatenate([(np.where(dirt[..., :3].max(2, keepdims=True) < .03, 0, dirt[..., :3]) * dirt[..., 3:] * (1 - a)) / np.maximum(both, 1e-4), both], 2).astype(np.float32)
+                    seen |= px[..., 3] > .03
+                    day.append(np.concatenate([tone(px[..., :3]) * 255 + .5, px[..., 3:] * 255 + .5], 2).clip(0, 255).astype(np.uint8))
+                looks = []
+                for k in (0, 1):                # two pictures at once, one fades into the other: this one for every second hour
+                    looks.append(self.look(("shadow", i, j, k), px, "alpha", 512))
+                    t = self.scene.textures["made", "photo", "shadow", i, j, k, 1]
+                    t.day, t.turn, t.px, t.least = day, k, day[4 - k], 512
                 for t, (pts, uv, tri) in here:
                     a, b = np.floor(uv[tri].min(1) * seen.shape[::-1]).astype(int), np.ceil(uv[tri].max(1) * seen.shape[::-1]).astype(int) + 1
                     tri = tri[[seen[y0_:y1_, x0_:x1_].any() for (x0_, y0_), (x1_, y1_) in zip(np.maximum(a - 1, 0), b)]]      # where nothing lies nothing is drawn
@@ -1044,7 +1190,8 @@ class Rebuilt:
                         continue
                     on, tri = np.unique(tri, return_inverse=True)
                     got = pts[on], uv[on], tri.reshape(-1, 3)
-                    self.put(("shadow", i, j, id(t)), [[(*got, look)]] * 3, 1e5, 9000 + float(np.linalg.norm(t.high - t.low)))
+                    for look in looks:
+                        self.put(("shadow", i, j, id(t)), [[(*got, look)]] * 3, 1e5, 9000 + float(np.linalg.norm(t.high - t.low)))
 
     def covered(self, t, x0, y0, e):
         """The triangles of a piece of ground cut at a square, with their places on its picture"""

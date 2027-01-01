@@ -19,6 +19,7 @@ static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h
 static float (*pos)[3], (*nrm)[3]; static uint32_t *lit; static pvr_poly_hdr_t h_glow, h_box, h_beam; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static int dim; static const Box *box; static int nbox;
 static float eye[3], ax[3], ay[3], az[3]; static float zoom = 520, slope[2] = { 612, 574 }; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
 static int nearer(const void *a, const void *b) { float d = away[*(const int16_t *)a] - away[*(const int16_t *)b]; return (d > 0) - (d < 0); }
+static float reach_[4] = { 0, 1, 1, 1 }, noon[3]; static int hour_; static uint8_t *idle;      /* how much of the sun gets to a point: what it is at this hour and at the next, and how far it is between them. idle: materials that show nothing now */
 static float FAR = 9000; static float sky_c[5][3]; static const float sky_day[5][3] = { { .50f, .57f, .62f }, { .68f, .77f, .84f }, { .46f, .62f, .80f }, { .20f, .36f, .66f }, { .11f, .23f, .52f } };
 
 static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -51,22 +52,82 @@ static void clipped(const T *const *p, const float (*uv)[2], const uint16_t *i) 
     }
     static const int order[2][4] = { { 0, 1, 2, 0 }, { 0, 1, 3, 2 } }; for (int k = 0; k < m; k++) { float *a = q[order[m == 4][k]], w = 1 / a[2]; put(320 + a[0] * w, 240 - a[1] * w, w, a[3], a[4], c, k == m - 1); }
 }
-/* the points are in t, their brightness as a step in c. Bands end with ffff */
-static void bands(const Mesh *m, const uint32_t *use, int list, int cut, int mirrored) {
+/* what shines shows what is around it: the sky of this hour, a dark line where trees and houses would be, and the street. In steps from straight down to straight up */
+static uint32_t around[65][3]; static float shine_out[3][3]; static float shine_at[3], shine_up[3], shine_sun[3];
+static void surroundings(void) {
+    for (int i = 0; i < 65; i++) for (int k = 0; k < 3; k++) {
+        float u = (i - 32) / 32.f, c; if (u < 0) c = sky_c[1][k] * (.22f - .08f * u); else if (u < .22f) c = sky_c[1][k] * .30f; else if (u < .34f) c = sky_c[1][k] * (.30f + (u - .22f) / .12f * .75f); else { float f = (u - .34f) / .66f; c = sky_c[1][k] * 1.05f * (1 - f) + sky_c[3][k] * f; }
+        around[i][k] = (uint32_t)(c * 255);
+    }
+}
+static void shine(const float (*k)[4]) {                /* eye, sun and up as the model sees them */
+    for (int j = 0; j < 3; j++) { float c[3] = { k[0][j], k[1][j], k[2][j] }, d[3] = { eye[0] - k[0][3], eye[1] - k[1][3], eye[2] - k[2][3] }, l = dot(c, c), i = l > 0 ? 1 / sqrtf(l) : 0; shine_at[j] = dot(c, d) * i * i; shine_up[j] = c[2] * i; shine_sun[j] = -dot(c, s->light) * i; for (int n = 0; n < 3; n++) shine_out[n][j] = c[n] * i; }
+}
+/* uv: with a texture the chip adds what is mirrored */
+static void shining(const T *t, const Mesh *m, const float (*uv)[2], const uint32_t *l, const uint16_t *w) {
+    for (uint32_t i = *w; i != 0xffff;) {
+        const T *p = &t[i]; const int8_t *q = m->nrm[i]; uint32_t next = *++w; pvr_vertex_t *v = sq; sq = (pvr_vertex_t *)((uint32_t)v ^ 32);
+        float n[3] = { q[0] * (1 / 127.f), q[1] * (1 / 127.f), q[2] * (1 / 127.f) }, e[3] = { shine_at[0] - m->pos[i][0], shine_at[1] - m->pos[i][1], shine_at[2] - m->pos[i][2] }, d = 1 / sqrtf(dot(e, e) + 1); e[0] *= d; e[1] *= d; e[2] *= d;
+        float c = dot(e, n), r[3] = { 2 * c * n[0] - e[0], 2 * c * n[1] - e[1], 2 * c * n[2] - e[2] }, a = 1 - fabsf(c), f = a < 0 ? 0 : a * a, sun = dot(r, shine_sun); f = .15f + .75f * f * f; int u = 32 + (int)(dot(r, shine_up) * 32), g = (int)(f * 256); const uint32_t *o = around[u < 0 ? 0 : u > 64 ? 64 : u];
+        uint32_t x = l[p->c], h = 0; if (sun > .9f && dark < .5f && p->c % STEPS > STEPS / 2) h = (uint32_t)((sun - .9f) * 1900);
+        uint32_t y = uv ? 0 : x; uint32_t R = (y >> 16 & 255) + (o[0] * g >> 8) + h, G = (y >> 8 & 255) + (o[1] * g >> 8) + h, B = (y & 255) + (o[2] * g >> 8) + h; R = R > 255 ? 255 : R; G = G > 255 ? 255 : G; B = B > 255 ? 255 : B;
+        v->flags = next == 0xffff ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; v->x = p->x; v->y = p->y; v->z = p->w; y = R << 16 | G << 8 | B; if (uv) { v->u = uv[i][0]; v->v = uv[i][1]; v->argb = x; v->oargb = y; } else { v->u = v->v = 0; v->argb = (x & 0xff000000) | y; v->oargb = 0; } sq_flush(v); i = next; stage_vertices++;
+    }
+}
+/* From near a second pass lays a picture of the surroundings over what shines: the sky, a row of houses and trees, the street. It is made here, as seen from above
+   in a round mirror: the middle is straight up, the edge looks down to the ground. The chip adds it, the more the flatter one looks at the surface */
+enum { MIRROR = 128 }; static pvr_poly_hdr_t h_mirror[3]; static int mirror_now; static float mirror_tint[3]; static const float WIDE = 1.6f;
+static float bumpy(int i) { uint32_t r = i * 2654435761u; r ^= r >> 15; r *= 2246822519u; return (r >> 16) / 65536.f; }
+static const char *mirror_init(void) {
+    uint16_t *b = memalign(32, MIRROR * MIRROR * 2); float (*big)[3] = malloc(2 * MIRROR * MIRROR * sizeof *big); pvr_ptr_t x = pvr_mem_malloc(MIRROR * MIRROR * 2); if (!b || !big || !x) return "out of memory";
+    for (int j = 0; j < MIRROR; j++) for (int i = 0; i < MIRROR; i++) {
+        float u = ((i + .5f) / MIRROR * 2 - 1) * WIDE, v = ((j + .5f) / MIRROR * 2 - 1) * WIDE, q = u * u + v * v, z = (1 - q) / (1 + q), a = (atan2f(v, u) / PI + 1) * 11, o[3]; int k = (int)a; float e = a - k;
+        float top = .16f + .34f * bumpy(k % 22) * (bumpy(k % 22 + 40) > .2f), low = bumpy(k % 22 + 90); if (e < .06f || e > .94f) top *= .55f;
+        if (z > top) { float f = (z - top) / (1 - top), c = .5f + .5f * sinf(u * 5 + 2 * sinf(v * 4)) * sinf(v * 6 + 1.5f * sinf(u * 3)); f = sqrtf(f); c = c * c * .35f; o[0] = .95f - .62f * f; o[1] = .98f - .46f * f; o[2] = 1 - .22f * f; for (int n = 0; n < 3; n++) o[n] += (1 - o[n]) * c; }
+        else if (z > 0) { int dark_ = ((int)(e * 7) & 1) && ((int)(z * 34) & 1); float c = (.20f + .22f * low) * (dark_ ? .45f : 1); o[0] = c * 1.1f; o[1] = c; o[2] = c * .9f; }
+        else { float c = .30f + .5f * z; if (c < .08f) c = .08f; o[0] = o[1] = c; o[2] = c * .97f; }
+        memcpy(big[j * MIRROR + i], o, 12);
+    }
+    enum { SOFT = 1 }; float (*from)[3] = big, (*to)[3] = big + MIRROR * MIRROR;         /* large triangles bend a sharp line into teeth: a soft one looks like paint */
+    for (int pass = 0; pass < 4; pass++) { int step = pass & 1 ? MIRROR : 1; for (int j = 0; j < MIRROR; j++) for (int i = 0; i < MIRROR; i++) for (int n = 0; n < 3; n++) {
+        int at = pass & 1 ? j : i; float sum = 0; for (int d = -SOFT; d <= SOFT; d++) { int k = at + d < 0 ? 0 : at + d >= MIRROR ? MIRROR - 1 : at + d; sum += from[j * MIRROR + i + (k - at) * step][n]; } to[j * MIRROR + i][n] = sum / (2 * SOFT + 1); } float (*h)[3] = from; from = to; to = h; }
+    for (int j = 0; j < MIRROR; j++) for (int i = 0; i < MIRROR; i++) { const float *o = from[j * MIRROR + i]; int at = 0; for (int n = 0; n < 7; n++) at |= (i >> n & 1) << (2 * n + 1) | (j >> n & 1) << 2 * n; b[at] = (int)(o[0] * 31) << 11 | (int)(o[1] * 63) << 5 | (int)(o[2] * 31);
+    }
+    pvr_txr_load(b, x, MIRROR * MIRROR * 2); free(b); free(big); pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, MIRROR, MIRROR, x, PVR_FILTER_BILINEAR);
+    c.blend.src = c.blend.dst = PVR_BLEND_ONE; c.txr.env = PVR_TXRENV_MODULATE; c.txr.uv_clamp = PVR_UVCLAMP_UV; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.comparison = PVR_DEPTHCMP_GEQUAL; c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    for (int k = 0; k < 3; k++) { c.gen.culling = k == 2 ? PVR_CULLING_NONE : k ? PVR_CULLING_CCW : PVR_CULLING_CW; pvr_poly_compile(&h_mirror[k], &c); } return NULL;
+}
+static void mirrors(const T *t, const Mesh *m, const uint16_t *w) {
+    for (uint32_t i = *w; i != 0xffff;) {
+        const T *p = &t[i]; const int8_t *q = m->nrm[i]; uint32_t next = *++w; pvr_vertex_t *v = sq; sq = (pvr_vertex_t *)((uint32_t)v ^ 32);
+        float n[3] = { q[0] * (1 / 127.f), q[1] * (1 / 127.f), q[2] * (1 / 127.f) }, e[3] = { shine_at[0] - m->pos[i][0], shine_at[1] - m->pos[i][1], shine_at[2] - m->pos[i][2] }, d = 1 / sqrtf(dot(e, e) + 1); e[0] *= d; e[1] *= d; e[2] *= d;
+        float c = dot(e, n), r[3] = { 2 * c * n[0] - e[0], 2 * c * n[1] - e[1], 2 * c * n[2] - e[2] }, a = 1 - fabsf(c), f = a < 0 ? 0 : a * a; f = (.20f + .75f * f * f) * 255;
+        float x = dot(shine_out[0], r), y = dot(shine_out[1], r), z = 1 + dot(shine_out[2], r); if (z < .5f) { float l = .8660254f / sqrtf(x * x + y * y + 1e-6f); x *= l; y *= l; z = .5f; } z = .5f / (WIDE * z);
+        v->flags = next == 0xffff ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; v->x = p->x; v->y = p->y; v->z = p->w; v->u = .5f + x * z; v->v = .5f + y * z; v->argb = 0xff000000 | (int)(f * mirror_tint[0]) << 16 | (int)(f * mirror_tint[1]) << 8 | (int)(f * mirror_tint[2]); v->oargb = 0; sq_flush(v); i = next; stage_vertices++;
+    }
+}
+/* the points are in t, their brightness as a step in c. Bands end with ffff. at: where the model stands, if it may shine */
+enum { LEAVES = 170 };          /* leaves and fences nearer than this would hide everything: they are left out, like twigs one pushes aside */
+static void bands(const Mesh *m, const uint32_t *use, int list, int cut, int mirrored, const float (*at)[4]) {
+    int ready = 0;
     for (uint32_t k = 0; k < m->nparts; k++) {
-        int f = s->material[use[k]].flags; if ((f & (ALPHA | ADD) ? 2 : f & MASKED ? 1 : 0) != list) continue;
+        int f = s->material[use[k]].flags; if (list == 2 && mirror_now && !cut && at && (f & (SHINY | ALPHA | ADD)) == SHINY) {
+            if (!ready) { shine(at); ready = 1; } header(&h_mirror[f & BOTH ? 2 : mirrored]); for (const uint16_t *w = m->part[k].w, *end = w + m->part[k].n; w < end;) { mirrors(t, m, w); while (*w++ != 0xffff); } continue;
+        }
+        if (idle[use[k]] || (f & (ALPHA | ADD) ? 2 : f & MASKED ? 1 : 0) != list) continue;
         const uint32_t *l = lit + (use[k] * (dim + BURN) + dim) * STEPS; const uint16_t *w = m->part[k].w, *end = w + m->part[k].n; const float (*uv)[2] = m->uv; header(&hdr[mirrored][use[k]]);
-        if (!cut) { while (w < end) { band(t, uv, l, w); while (*w++ != 0xffff); } continue; }
+        int glossy = at && f & SHINY && (!mirror_now || cut); if (glossy && !ready) { shine(at); ready = 1; }
+        if (!cut) { while (w < end) { if (glossy) shining(t, m, s->material[use[k]].texture < 0 ? NULL : uv, l, w); else band(t, uv, l, w); while (*w++ != 0xffff); } continue; }
         while (w < end) {
-            const uint16_t *e = w, *from = w; int whole = 1; while (*e != 0xffff) whole &= t[*e++].z >= NEAR;
-            if (whole) band(t, uv, l, w);
-            else for (; w + 2 < e; w++) { T q[3] = { t[w[0]], t[w[1]], t[w[2]] }; const T *p[3] = { q, q + 1, q + 2 }; const uint16_t *o = w; uint16_t back[3] = { w[1], w[0], w[2] }; if ((w - from) & 1) { T x = q[0]; q[0] = q[1]; q[1] = x; o = back; } int n = 0; for (int i = 0; i < 3; i++) { n += q[i].z >= NEAR; q[i].c = l[q[i].c]; } if (n == 3) for (int i = 0; i < 3; i++) put(q[i].x, q[i].y, q[i].w, uv[o[i]][0], uv[o[i]][1], q[i].c, i == 2); else if (n) clipped(p, uv, o); }
+            const uint16_t *e = w, *from = w; int whole = 1, gaps = at && f & MASKED; const float from_ = gaps ? LEAVES : NEAR; while (*e != 0xffff) whole &= t[*e++].z >= from_;
+            if (whole && glossy) shining(t, m, s->material[use[k]].texture < 0 ? NULL : uv, l, w); else if (whole) band(t, uv, l, w);
+            else for (; w + 2 < e; w++) { T q[3] = { t[w[0]], t[w[1]], t[w[2]] }; const T *p[3] = { q, q + 1, q + 2 }; const uint16_t *o = w; uint16_t back[3] = { w[1], w[0], w[2] }; if ((w - from) & 1) { T x = q[0]; q[0] = q[1]; q[1] = x; o = back; } int n = 0; for (int i = 0; i < 3; i++) { n += q[i].z >= from_; q[i].c = l[q[i].c]; } if (gaps && n < 3) continue; if (n == 3) for (int i = 0; i < 3; i++) put(q[i].x, q[i].y, q[i].w, uv[o[i]][0], uv[o[i]][1], q[i].c, i == 2); else if (n) clipped(p, uv, o); }
             w = e + 1;
         }
     }
 }
 /* m: from the model into the world; lamp: the light as the model sees it, for directions of length 127 */
-static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], const float (*dir)[3], const int16_t *near, const uint8_t *baked) {
+static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], const float (*dir)[3], const int16_t *near, const uint8_t *baked, const uint16_t *sun) {
     float d[3] = { k[0][3] - eye[0], k[1][3] - eye[1], k[2][3] - eye[2] }, lamp[3]; static matrix_t v __attribute__((aligned(8)));     /* columns one after the other */
     for (int j = 0; j < 3; j++) { float c[3] = { k[0][j], k[1][j], k[2][j] }, l = sqrtf(dot(c, c)); v[j][0] = dot(c, ax) * zoom; v[j][1] = dot(c, ay) * zoom; v[j][2] = dot(c, az); v[j][3] = 0; l = l > 0 ? 1 / l : 0; lamp[j] = (-dot(c, s->light) * .86f + c[2] * .14f) * l * (own ? STEPS / 2 - 1 : (STEPS / 2 - 1) / 127.f); }
     v[3][0] = dot(d, ax) * zoom; v[3][1] = dot(d, ay) * zoom; v[3][2] = dot(d, az); v[3][3] = 1; mat_load(&v);
@@ -75,7 +136,7 @@ static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], co
     for (uint32_t i = 0; i < m->n; i++, p += 3, o++) {
         float x = p[0], y = p[1], z = p[2], w = 1; mat_trans_nodiv(x, y, z, w); (void)w; __builtin_prefetch(p + 16);
         if (z >= NEAR) { float q = 1 / z; o->x = 320 + x * q; o->y = 240 - y * q; o->w = q; } else { o->x = x; o->y = y; } o->z = z;
-        float b = own ? dir[i][0] * lamp[0] + dir[i][1] * lamp[1] + dir[i][2] * lamp[2] : m->nrm[i][0] * lamp[0] + m->nrm[i][1] * lamp[1] + m->nrm[i][2] * lamp[2]; int c = (int)(b + STEPS / 2); o->c = c < 0 ? 0 : c >= STEPS ? STEPS - 1 : c;
+        float b = own ? dir[i][0] * lamp[0] + dir[i][1] * lamp[1] + dir[i][2] * lamp[2] : m->nrm[i][0] * lamp[0] + m->nrm[i][1] * lamp[1] + m->nrm[i][2] * lamp[2]; if (sun && b > 0) b *= reach_[sun[i] >> hour_ & 3]; int c = (int)(b + STEPS / 2); o->c = c < 0 ? 0 : c >= STEPS ? STEPS - 1 : c;
         if (lamps) { float g = 0; for (int i = 0; i < lamps; i++) { float a = at[i][0] - p[0], e = at[i][1] - p[1], f = at[i][2] - p[2], d = 1 - (a * a + e * e + f * f) * at[i][3]; if (d > 0) g += d * d; } int q = (int)(g * dark * 7); o->c += STEPS * (q >= BURN ? BURN - 1 : q); }
     }
     if (baked) {                                        /* the light that was there before the game began: eight points with each number, and most are as usual */
@@ -91,6 +152,7 @@ static int visible(const float *c, float r, float *far) {
     float x = fabsf(dot(d, ax)), y = fabsf(dot(d, ay)); return x * zoom - 322 * z < r * slope[0] && y * zoom - 242 * z < r * slope[1];     /* the edges of the picture are planes through the eye */
 }
 #include "hide.h"
+#include "fine.h"
 static uint8_t behind[PEOPLE];
 static void sky(void) {
     static const float el[5] = { -1.5f, .0f, .12f, .5f, 1.5f }; header(&h_sky);
@@ -195,9 +257,10 @@ static void meadows(float ease) {
         }
     }
 }
+static float day_share(int turn);
 static void refresh(int many) {                         /* the brightness of the materials, a few with every picture */
     for (; many > 0 && fresh; many--) {
-        uint32_t i = --fresh; const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000;
+        uint32_t i = --fresh; const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000; if (m->texture >= 0 && s->texture[m->texture].day) { a = (uint32_t)(day_share(s->texture[m->texture].day - 1) * 255) << 24; idle[i] = !(a >> 24); }
         for (int k = 0; k < STEPS; k++) { float d = (k - STEPS / 2) / (STEPS / 2.f), l = d > 0 ? d : 0, low = 1 + .28f * d; for (int b = -dim; b < BURN; b++) { float g = b > 0 ? b * (.62f / (BURN - 1)) : 0, e = b < 0 ? 1 + b * .1f : 1; lit[(i * (dim + BURN) + dim + b) * STEPS + k] = a | (m->flags & UNLIT ? rgb(col[0], col[1], col[2]) : rgb(col[0] * (e * (all_[0] * low + sun_[0] * l * s->light_colour[0]) + g * warm[0]), col[1] * (e * (all_[1] * low + sun_[1] * l * s->light_colour[1]) + g * warm[1]), col[2] * (e * (all_[2] * low + sun_[2] * l * s->light_colour[2]) + g * warm[2]))); } }
     }
 }
@@ -205,22 +268,23 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
     static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; float z; static float ease = 1; static uint64_t work; nsight = 0; ease *= work > 19000 ? .95f : work < 16500 ? 1.01f : 1; ease = ease > 1 ? 1 : ease < .1f ? .1f : ease;     /* heavy views: simple models sooner, so that 30 pictures stay */ stage_vertices = 0; memset(stage_cost, 0, sizeof stage_cost);
     for (uint32_t i = 0; i < s->nplaced; i++) { const Placed *q = &s->placed[i]; if (q->model || q->seen < 0) continue; if (visible(q->middle, q->reach, &z) && z - q->reach < q->seen * (.25f + .75f * ease)) { away[i] = z - q->reach; less[i] = away[i] > q->far * ease * 3 ? 2 : away[i] > q->far * ease; sight[nsight++] = i; } }
     qsort(sight, nsight, 2, nearer); veil_(); if (veiled) { int k = 0; for (int i = 0; i < nsight; i++) { const Placed *q = &s->placed[sight[i]]; if (!hidden((const float (*)[3])bounds[q->mesh[0]], q->m)) sight[k++] = sight[i]; } nsight = k; } stage_seen = nsight;
-    refresh(s->nmaterials / 12 + 1); pvr_wait_ready(); work = timer_us_gettime64(); pvr_scene_begin(); sq = SQ; roomy = 0;
+    { int left = 4500 + 7500 * ease; for (int i = 0; i < nsight; i++) { const Placed *q = &s->placed[sight[i]]; if (less[sight[i]]) continue; int n = q->close ? q->close->mesh.n : s->mesh[q->mesh[0]].n, m = s->mesh[q->mesh[1]].n; if (n > 600 && m > 60 && m < n) { if (n > left) less[sight[i]] = 1; else left -= n; } } }      /* the finest models share what there is, the nearest first; what has none for afar keeps its own */
+    refresh(s->nmaterials / 12 + 1); pvr_wait_ready(); work = timer_us_gettime64(); fine_step(p, n); pvr_scene_begin(); sq = SQ; roomy = 0;
     if (n > PEOPLE) n = PEOPLE; for (int j = 0; j < nsight + n; j++) kept[j] = NULL;
     for (int list = 0; list < 3; list++) {
         static const int kind[3] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY }; pvr_list_begin(kind[list]); if (!list) { sky(); stars(); }
         for (int j = 0; j < nsight; j++) {
             const Placed *q = &s->placed[sight[j]]; if (!(q->lists & 1 << list) || (stage_vertices > MOST && !kept[j])) continue;
-            int f = less[sight[j]], had = stage_vertices; const Mesh *m = &s->mesh[q->mesh[f]]; if (kept[j]) t = kept[j]; else { t = room + (roomy + m->n <= ROOM ? roomy : ROOM); points(m, q->m, NULL, NULL, by[sight[j]], q->baked[f]); if (roomy + m->n <= ROOM) { kept[j] = t; roomy += m->n; } }
-            bands(m, q->use[f], list, away[sight[j]] < NEAR, q->mirrored); stage_cost[!!f] += stage_vertices - had;
+            int f = less[sight[j]], had = stage_vertices; const Close *o = f ? NULL : q->close; const Mesh *m = o ? &o->mesh : &s->mesh[q->mesh[f]]; if (kept[j]) t = kept[j]; else { t = room + (roomy + m->n <= ROOM ? roomy : ROOM); points(m, q->m, NULL, NULL, by[sight[j]], o ? o->baked : q->baked[f], o ? o->sun : q->sun[f]); if (roomy + m->n <= ROOM) { kept[j] = t; roomy += m->n; } }
+            mirror_now = away[sight[j]] < 700 && stage_vertices < 32000; bands(m, o ? o->use : q->use[f], list, away[sight[j]] < NEAR, q->mirrored, q->m); stage_cost[!!f] += stage_vertices - had;
         }
         int near = 0; for (int j = 0; j < n; j++) {
             const Person *q = &p[j]; if (q->figure < 0 || q->figure >= (int)s->nfigures) continue;
-            float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500) continue; if (!list) { static const float body[2][3] = { { -60, -60, -10 }, { 60, 60, 200 } }; float m[3][4] = { { 1, 0, 0, q->at[0] }, { 0, 1, 0, q->at[1] }, { 0, 0, 1, q->at[2] } }; behind[j] = z > 250 && hidden(body, (const float (*)[4])m); } if (behind[j]) continue;
-            const Figure *f = &s->figure[q->figure]; int d = z > 420 + 180 * ease ? 2 : z > 150 + 90 * ease || near++ > 1, use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
+            float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500 || (!j && n > 1 && !q->nmix && z < 115)) continue;      /* oneself, close to the camera: one looks past */ if (!list) { static const float body[2][3] = { { -60, -60, -10 }, { 60, 60, 200 } }; float m[3][4] = { { 1, 0, 0, q->at[0] }, { 0, 1, 0, q->at[1] }, { 0, 0, 1, q->at[2] } }; behind[j] = z > 250 && hidden(body, (const float (*)[4])m); } if (behind[j]) continue;
+            const Figure *f = &s->figure[q->figure]; int d = z > 420 + 180 * ease ? 2 : z > 150 + 90 * ease || (ease < .8f && n > 1 && !j) || near++ > (ease > .4f), use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
             if (use) {
-                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, q->along, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l, NULL); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
-                bands(&k->mesh, k->use, list, z < 150, 0); stage_cost[2] += stage_vertices - had;
+                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, q->along, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l, NULL, NULL); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
+                bands(&k->mesh, k->use, list, z < 150, 0, NULL); stage_cost[2] += stage_vertices - had;
             }
             if (list == 2 && !q->nmix) { header(&h_shade); spot(q->at, 38); }
         }
@@ -232,30 +296,37 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
 }
 static float soft(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 void stage_relight(void) { fresh = s->nmaterials; refresh(s->nmaterials); }
+static void turn_sun(float h) {                         /* photo.py has the same, sun_at() */
+    float t = h < 5.6f ? h + 24 : h; if (t > 18.4f) t = 18.4f - (t - 18.4f) * (12.8f / 11.2f);      /* at night the moon goes back to where the sun will rise */
+    float flat = sqrtf(noon[0] * noon[0] + noon[1] * noon[1]), high = atan2f(-noon[2], flat) * sinf(PI * (t - 5) / 14), way = atan2f(noon[1], noon[0]) + (t - 12) * .24f; if (high < .07f) high = .07f;
+    s->light[0] = cosf(way) * cosf(high); s->light[1] = sinf(way) * cosf(high); s->light[2] = -sinf(high);
+    float x = (t - 6.5f) / 1.5f; x = x < 0 ? 0 : x > 8 ? 8 : x; hour_ = x > 7 ? 7 : (int)x; x -= hour_; reach_[0] = 0; reach_[1] = 1 - x; reach_[2] = x; reach_[3] = 1; fine_day();
+}
 void stage_hour(float h) {                              /* sun, sky and fog as they are at this time */
     static const float dusk[5][3] = { { .30f, .24f, .26f }, { .86f, .56f, .40f }, { .66f, .48f, .52f }, { .30f, .32f, .52f }, { .16f, .20f, .40f } }, night[5][3] = { { .08f, .10f, .16f }, { .15f, .18f, .30f }, { .11f, .14f, .27f }, { .07f, .09f, .20f }, { .04f, .06f, .14f } };
+    if (s->moves) turn_sun(h);
     float day = soft(5.2f, 7.6f, h) * (1 - soft(18, 20.6f, h)), red = soft(4.9f, 6.2f, h) * (1 - soft(6.6f, 8.6f, h)) + soft(16.6f, 18.6f, h) * (1 - soft(19.2f, 20.8f, h));
     for (int j = 0; j < 5; j++) for (int k = 0; k < 3; k++) { float c = night[j][k] + (sky_day[j][k] * (FAR > 20000 ? .80f - .03f * k : 1) - night[j][k]) * day; sky_c[j][k] = c + (dusk[j][k] - c) * red * .8f; }
     const float sun[3] = { (.20f + .46f * day) * (1 + .15f * red), (.23f + .41f * day) * (1 - .10f * red), (.34f + .26f * day) * (1 - .32f * red) }, all[3] = { .30f + .20f * day, .34f + .18f * day, .46f + .09f * day };
     memcpy(all_, all, 12); memcpy(sun_, sun, 12); dark = 1 - soft(5.4f, 6.8f, h) * (1 - soft(18.4f, 19.8f, h)); if (!fresh || h == 12) fresh = s->nmaterials;
-    pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(s->haze[0], s->haze[1]);
+    surroundings(); for (int k = 0; k < 3; k++) { mirror_tint[k] = sky_c[1][k] / sky_day[1][k]; if (mirror_tint[k] > 1) mirror_tint[k] = 1; } pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(s->haze[0], s->haze[1]);
 }
 const uint8_t *(*stage_fetch)(const uint8_t *data, uint32_t bytes);
 const char *stage_init(Scene *scene, const uint8_t *font) {
-    s = scene; letters = font; FAR = s->haze[2]; pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, (FAR > 20000 ? 1280 : 1536) * 1024, 0, 0, 0, 3, 0 }; pvr_init(&p); pvr_set_zclip(1e-7f);      /* houses stand far behind where the picture usually ends */
+    s = scene; letters = font; FAR = s->haze[2]; memcpy(noon, s->light, 12); pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, (FAR > 20000 ? 1280 : 1536) * 1024, 0, 0, 0, 3, 0 }; pvr_init(&p); pvr_set_zclip(1e-7f);      /* houses stand far behind where the picture usually ends */
     printf("[stage] %u bytes of graphics memory\n", (unsigned)pvr_mem_available()); pvr_poly_cxt_t c;
-    uint32_t n = 0; for (uint32_t i = 0; i < s->nmeshes; i++) if (s->mesh[i].n > n) n = s->mesh[i].n; uint32_t f = 0; for (uint32_t i = 0; i < s->nfigures; i++) if (s->figure[i].skin[0].mesh.n > f) f = s->figure[i].skin[0].mesh.n; if (f > n) n = f;
-    pvr_ptr_t *tex = calloc(s->ntextures + 1, sizeof *tex); for (int k = 0; k < 2; k++) hdr[k] = memalign(32, (s->nmaterials + 1) * sizeof **hdr); room = memalign(32, (n + 1 + ROOM) * sizeof *t); kept = malloc((s->nplaced + PEOPLE) * sizeof *kept); pos = malloc((f + 1) * 12); nrm = malloc((f + 1) * 12); dim = s->baked ? DIM : 0; lit = malloc((s->nmaterials + 1) * (dim + BURN) * STEPS * sizeof *lit); sight = malloc((s->nplaced + 1) * 2); less = malloc(s->nplaced + 1); away = malloc((s->nplaced + 1) * 4); by = malloc((s->nplaced + 1) * sizeof *by); under = malloc((s->nlamps + 1) * 4);
-    if (!tex || !hdr[0] || !hdr[1] || !room || !kept || !pos || !nrm || !lit || !sight || !less || !away || !by || !under) return "out of memory";
+    uint32_t n = 0; for (uint32_t i = 0; i < s->nmeshes; i++) if (s->mesh[i].n > n) n = s->mesh[i].n; for (uint32_t i = 0; i < s->nplaced; i++) if (s->placed[i].more && n < CLOSE) n = CLOSE; uint32_t f = 0; for (uint32_t i = 0; i < s->nfigures; i++) if (s->figure[i].skin[0].mesh.n > f) f = s->figure[i].skin[0].mesh.n; if (f > n) n = f;
+    pvr_ptr_t *tex = calloc(s->ntextures + 1, sizeof *tex); for (int k = 0; k < 2; k++) hdr[k] = memalign(32, (s->nmaterials + 1) * sizeof **hdr); room = memalign(32, (n + 1 + ROOM) * sizeof *t); kept = malloc((s->nplaced + PEOPLE) * sizeof *kept); pos = malloc((f + 1) * 12); nrm = malloc((f + 1) * 12); dim = s->baked ? DIM : 0; lit = malloc((s->nmaterials + 1) * (dim + BURN) * STEPS * sizeof *lit); sight = malloc((s->nplaced + 1) * 2); less = malloc(s->nplaced + 1); idle = calloc(s->nmaterials + 1, 1); away = malloc((s->nplaced + 1) * 4); by = malloc((s->nplaced + 1) * sizeof *by); under = malloc((s->nlamps + 1) * 4);
+    if (!tex || !hdr[0] || !hdr[1] || !room || !kept || !pos || !nrm || !lit || !sight || !less || !idle || !away || !by || !under) return "out of memory";
     for (uint32_t i = 0; i < s->ntextures; i++) { const Texture *x = &s->texture[i]; uint32_t b = (x->bytes + 31) & ~31; if (!(tex[i] = pvr_mem_malloc(b))) return "the textures do not fit"; pvr_txr_load(stage_fetch ? stage_fetch(x->data, b) : x->data, tex[i], b); }
-    static const uint32_t form[3] = { PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444, PVR_TXRFMT_ARGB1555 };
+    static const uint32_t form[3] = { PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444, PVR_TXRFMT_ARGB4444 }; PVR_SET(PVR_PT_ALPHA_REF, 0x80);
     for (uint32_t i = 0; i < s->nmaterials; i++) {
         const Material *m = &s->material[i]; int tr = m->flags & (ALPHA | ADD), list = tr ? PVR_LIST_TR_POLY : m->flags & MASKED ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY; 
-        if (m->texture >= 0) { const Texture *x = &s->texture[m->texture]; pvr_poly_cxt_txr(&c, list, form[x->form] | PVR_TXRFMT_TWIDDLED | (x->squeezed ? PVR_TXRFMT_VQ_ENABLE : 0), x->size, x->size, tex[m->texture], PVR_FILTER_BILINEAR); c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = tr || m->flags & MASKED ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; } else pvr_poly_cxt_col(&c, list);
-        c.gen.fog_type = PVR_FOG_TABLE; if (m->flags & ADD) c.blend.dst = PVR_BLEND_ONE;
+        if (m->texture >= 0) { const Texture *x = &s->texture[m->texture]; pvr_poly_cxt_txr(&c, list, form[x->form] | PVR_TXRFMT_TWIDDLED | (x->squeezed ? PVR_TXRFMT_VQ_ENABLE : 0), x->size, x->size, tex[m->texture], PVR_FILTER_BILINEAR); c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.mipmap_bias = PVR_MIPBIAS_0_50; c.txr.env = tr || m->flags & MASKED ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; } else pvr_poly_cxt_col(&c, list);
+        c.gen.fog_type = PVR_FOG_TABLE; if (m->flags & SHINY) c.gen.specular = PVR_SPECULAR_ENABLE; if (m->flags & ADD) c.blend.dst = PVR_BLEND_ONE;
         for (int k = 0; k < 2; k++) { c.gen.culling = m->flags & BOTH ? PVR_CULLING_NONE : k ? PVR_CULLING_CCW : PVR_CULLING_CW; pvr_poly_compile(&hdr[k][i], &c); }
     }
-    free(tex); pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; pvr_poly_compile(&h_sky, &c);
+    pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; pvr_poly_compile(&h_sky, &c);
     pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.write = PVR_DEPTHWRITE_DISABLE; pvr_poly_compile(&h_shade, &c); c.depth.comparison = PVR_DEPTHCMP_ALWAYS; pvr_poly_compile(&h_flat, &c);
     pvr_ptr_t x = pvr_mem_malloc(512 * 256 * 2); if (!x) return "the letters do not fit"; pvr_txr_load(font + 2048, x, 512 * 256 * 2); pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED, 512, 256, x, PVR_FILTER_BILINEAR); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.comparison = PVR_DEPTHCMP_ALWAYS; pvr_poly_compile(&h_text, &c);
     pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.write = PVR_DEPTHWRITE_DISABLE; c.blend.dst = PVR_BLEND_ONE; pvr_poly_compile(&h_glow, &c); c.blend.src = PVR_BLEND_DESTCOLOR; c.depth.comparison = PVR_DEPTHCMP_ALWAYS; pvr_poly_compile(&h_beam, &c);
@@ -263,5 +334,5 @@ const char *stage_init(Scene *scene, const uint8_t *font) {
     warm[0] = warm[1] = warm[2] = 0; for (uint32_t i = 0; i < s->nlamps; i++) { const Lamp *l = &s->lamp[i]; for (int k = 0; k < 3; k++) warm[k] += (l->colour >> (16 - 8 * k) & 255) / 255.f / s->nlamps;
         float g = -1e9f; for (int a = -2; a < 3; a++) for (int b = -2; b < 3; b++) { int h = scene_ground(s, l->at[0] + a * 60, l->at[1] + b * 60); if (h > LOW && h < l->at[2] && h > g) g = h; } under[i] = g; }
     warm[1] *= .84f; warm[2] *= .58f; if (!s->nlamps) { warm[0] = 1; warm[1] = .8f; warm[2] = .5f; } for (uint32_t i = 0; i < s->nplaced; i++) closest(by[i], s->placed[i].middle, s->placed[i].reach);
-    walls_init(); stage_hour(12); refresh(1 << 30); return NULL;
+    { const char *e = mirror_init(); if (e) return e; } fine_open(tex); free(tex); walls_init(); stage_hour(12); refresh(1 << 30); return NULL;
 }

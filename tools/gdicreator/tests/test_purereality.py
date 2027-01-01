@@ -64,3 +64,25 @@ def test_disc(tmp_path):
     assert {"world.prb", "tag.prm", "nacht.prm", "kampf.prm", "notice.txt"} <= set(disc)
     with pytest.raises(build.Cancelled):
         purereality.build(GAME, str(tmp_path), ["gdi"], levels[:1], line=lambda s: None, cancelled=lambda: True)
+
+
+def test_too_little_memory(tmp_path, monkeypatch):
+    """It says so before it begins, and a level that is too large does not end in a crash"""
+    monkeypatch.setattr(purereality, "find", lambda path: path)
+    monkeypatch.setattr(purereality, "free_memory", lambda: int(1e9))
+    with pytest.raises(purereality.DataError, match="1.0 GB"):
+        purereality.build("game", str(tmp_path))
+
+    class Full:
+        Encrypted, Nothing, PakError = (type(n, (Exception,), {}) for n in ("Encrypted", "Nothing", "PakError"))
+
+        def make(*_):
+            raise MemoryError
+    monkeypatch.setattr(purereality, "_choose", lambda: Full)
+    with pytest.raises(purereality.DataError):
+        purereality._convert(None, None, None)
+
+
+def test_free_memory():
+    free = purereality.free_memory()
+    assert free is None or 1e7 < free < 1e14

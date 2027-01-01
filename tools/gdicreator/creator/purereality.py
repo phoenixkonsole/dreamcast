@@ -32,6 +32,25 @@ NOTHING = {"level": "There is no level in this game that PureReality can read.",
            "room": "This level is too much for the memory of the Dreamcast. Choose another one."}
 
 
+LEAST, GOOD = 1.5e9, 4e9                 # bytes of memory: below the first it cannot work, a large city needs nearly the second
+
+
+def free_memory() -> int | None:
+    """Bytes of memory that programs can still have, None if the system does not say"""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("all", "free", "all_page", "free_page", "all_virtual", "free_virtual", "more")]
+            x = Status(size=ctypes.sizeof(Status))
+            return int(x.free) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(x)) else None
+        with open("/proc/meminfo") as f:
+            return next(int(row.split()[1]) * 1024 for row in f if row.startswith("MemAvailable"))
+    except (OSError, ValueError, StopIteration, AttributeError):
+        return None
+
+
 def _choose():
     import choose                       # only when it is needed: it takes a moment
     return choose
@@ -83,6 +102,8 @@ def _convert(source, level, report) -> tuple[dict[str, bytes], str]:
         raise DataError(tr("This game is encrypted. PureReality does not open encrypted games.")) from e
     except c.Nothing as e:
         raise DataError(tr(NOTHING[e.what])) from e
+    except MemoryError as e:
+        raise DataError(tr("The memory of this computer is not enough for this level. Close other programs or choose a smaller level.")) from e
     except (c.PakError, KeyError, ValueError, IndexError, struct.error, zlib.error, RecursionError) as e:
         raise DataError(tr("PureReality cannot read this game: {}", e)) from e
 
@@ -94,7 +115,12 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         raise DataError(tr("There is no game with the Unreal Engine 4 in this folder."))
     if maps and len(maps) > 1:
         raise DataError(tr("PureReality puts one level on a disc. Choose one."))
+    free = free_memory()
+    if free is not None and free < LEAST:
+        raise DataError(tr("Only {} GB of memory are free, PureReality needs at least {}. Close other programs and try again.", f"{free / 1e9:.1f}", LEAST / 1e9))
     line(notice())
+    if free is not None and free < GOOD:
+        line(tr("Only {} GB of memory are free. Large levels need up to {}: if it becomes slow, close other programs.", f"{free / 1e9:.1f}", int(GOOD / 1e9)))
     os.makedirs(target, exist_ok=True)
 
     def report(part, what):

@@ -19,11 +19,21 @@ static void mesh(Mesh *m) {
     m->reach = sqrtf(r);
 }
 static void materials(const uint32_t *use, uint32_t n, uint32_t most) { for (uint32_t i = 0; i < n && !bad; i++) if (use[i] >= most) bad = 1; }
+static const uint8_t *shades(uint32_t n) {             /* two points in each byte: 7 as usual, below it darker, above it lighter */
+    uint32_t b = (n + 7) / 8 * 4; const uint8_t *p = take(b, 1); for (uint32_t i = 0; !bad && i < b; i++) if ((p[i] & 15) > 10 || p[i] >> 4 > 10) bad = 1; return p;
+}
+int scene_close_up(const Scene *s, Close *c, const uint8_t *file, size_t size) {
+    at = file; end = file + size; bad = 0; memset(c, 0, sizeof *c); mesh(&c->mesh); c->nuse = num(); c->use = take(c->nuse, 4); if (!bad && c->nuse == c->mesh.nparts) materials(c->use, c->nuse, s->nmaterials); else bad = 1;
+    if (!bad && num()) { c->baked = shades(c->mesh.n); c->sun = take((c->mesh.n + 1) & ~1u, 2); } if (bad) { free(c->mesh.part); c->mesh.part = NULL; } return !bad;
+}
 static void placed(Scene *s, Placed *p) {
     p->mesh[0] = num(); p->mesh[1] = num(); p->mesh[2] = num(); p->far = real(); p->seen = real(); p->m = take(12, 4); p->nuse[0] = num(); p->nuse[1] = num(); p->nuse[2] = num(); if (bad) return;
     for (int k = 0; k < 3; k++) { p->use[k] = take(p->nuse[k], 4); if (p->mesh[k] >= s->nmeshes || p->nuse[k] != s->mesh[p->mesh[k]].nparts) { bad = 1; return; } materials(p->use[k], p->nuse[k], s->nmaterials); if (bad) return;
-        for (uint32_t i = 0; i < p->nuse[k]; i++) { int f = s->material[p->use[k][i]].flags; p->lists |= f & (ALPHA | ADD) ? 4 : f & MASKED ? 2 : 1; } }
-    uint32_t lit = num(), all = 0; for (int k = 0; lit && k < 3; k++) { uint32_t b = (s->mesh[p->mesh[k]].n + 7) / 8 * 4; p->baked[k] = take(b, 1); for (uint32_t i = 0; !bad && i < b; i++) if ((p->baked[k][i] & 15) > 10 || p->baked[k][i] >> 4 > 10) bad = 1; all += b; s->baked = 1; } if (bad || (lit && lit != all)) { bad = 1; return; }      /* two points in each byte: 7 as usual, below it darker, above it lighter */
+        for (uint32_t i = 0; i < p->nuse[k]; i++) { int f = s->material[p->use[k][i]].flags; p->lists |= (f & (ALPHA | ADD) ? 4 : f & MASKED ? 2 : 1) | (f & SHINY ? 4 : 0); } }
+    uint32_t lit = num(), sun = num(), all = 0, day = 0;
+    for (int k = 0; lit && k < 3; k++) { p->baked[k] = shades(s->mesh[p->mesh[k]].n); all += (s->mesh[p->mesh[k]].n + 7) / 8 * 4; s->baked = 1; }
+    for (int k = 0; sun && k < 3; k++) { uint32_t n = (s->mesh[p->mesh[k]].n + 1) & ~1u; p->sun[k] = take(n, 2); day += n * 2; s->moves = 1; }
+    p->more = num(); p->nmore = num(); if (bad || (lit && lit != all) || (sun && sun != day)) { bad = 1; return; }
     const Mesh *m = &s->mesh[p->mesh[0]]; float big = 0; for (int i = 0; i < 3; i++) p->middle[i] = p->m[i][0] * m->middle[0] + p->m[i][1] * m->middle[1] + p->m[i][2] * m->middle[2] + p->m[i][3];
     for (int i = 0; i < 3; i++) { float l = p->m[0][i] * p->m[0][i] + p->m[1][i] * p->m[1][i] + p->m[2][i] * p->m[2][i]; if (l > big) big = l; }
     p->reach = m->reach * sqrtf(big); const float (*k)[4] = p->m;
@@ -46,18 +56,18 @@ static void figure(const Scene *s, Figure *f) {
     crown(f);
 }
 size_t scene_core(const uint8_t *head, size_t size) {   /* the first texture, or the first sound, stands behind everything else */
-    uint32_t n[37]; memcpy(n, head, sizeof n); if (memcmp(head, "PRS8", 4)) return size; uint32_t o = n[1] ? n[34 + 2] : n[6] ? n[34] : size; return o < 136 || o > size ? size : o;
+    uint32_t n[37]; memcpy(n, head, sizeof n); if (memcmp(head, "PRS9", 4)) return size; uint32_t o = n[1] ? n[34 + 2] : n[6] ? n[34] : size; return o < 136 || o > size ? size : o;
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (size >= 148) end = file + scene_core(file, size); if (memcmp(take(1, 4), "PRS8", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (size >= 148) end = file + scene_core(file, size); if (memcmp(take(1, 4), "PRS9", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
     memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48); memcpy(s->haze, take(3, 4), 12);
     if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0) || !(s->haze[0] >= 0) || !(s->haze[1] > s->haze[0]) || !(s->haze[2] >= 1000) || s->haze[2] > 1e6f) return "damaged file";
     s->texture = calloc(s->ntextures + 1, sizeof(Texture)); s->mesh = calloc(s->nmeshes + 1, sizeof(Mesh)); s->placed = calloc(s->nplaced + 1 + scene_spare, sizeof(Placed)); s->figure = calloc(s->nfigures + 1, sizeof(Figure)); s->sound = calloc(s->nsounds + 1, sizeof(Sound)); if (!s->texture || !s->mesh || !s->placed || !s->figure || !s->sound) return "out of memory";
     for (uint32_t i = 0; i < s->ntextures; i++) {
-        Texture *t = &s->texture[i]; uint32_t f = num(); t->form = f & 3; t->squeezed = f >> 2; t->size = num(); uint32_t o = num(), n = 0; if (f > 7 || t->form > 2 || t->size < 8 || t->size > 1024 || t->size & (t->size - 1)) return "damaged file";
+        Texture *t = &s->texture[i]; uint32_t f = num(); t->form = f & 3; t->squeezed = f >> 2 & 1; t->day = f >> 3; t->size = num(); uint32_t o = num(), n = 0; t->fine = num(); t->more = num(); if (f > 23 || (t->day && !t->squeezed) || t->form > 2 || t->size < 8 || t->size > 1024 || t->size & (t->size - 1)) return "damaged file";
         for (uint32_t k = t->size; k; k /= 2) n += k * k; n = t->squeezed ? 2048 + 1 + n / 4 : n * 2 + 6;
-        if (o > size || n > size - o) return "damaged file"; t->data = file + o; t->bytes = n;
+        if (o > size || n > size - o) return "damaged file"; t->data = file + o; t->bytes = n; if (t->day) { if (t->fine != 9 || t->more > size || ((n + 2047) & ~2047u) * 9 > size - t->more) return "damaged file"; s->moves = 1; continue; } if (t->fine && (!t->squeezed || t->fine <= t->size || t->fine > 1024 || t->fine & (t->fine - 1) || t->more > size || 2048 + t->fine * t->fine / 3 > size - t->more)) return "damaged file";
     }
     for (uint32_t i = 0; i < s->nsounds; i++) { uint32_t o = num(); if (o > size) return "damaged file"; s->sound[i].data = file + o; }
     s->material = take(s->nmaterials, sizeof(Material)); for (uint32_t i = 0; i < s->nmaterials && !bad; i++) if (s->material[i].texture >= (int)s->ntextures) bad = 1;

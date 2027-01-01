@@ -32,7 +32,7 @@ try:
         ok = "[pr] done" in text
         if "[pr] error" in text:
             break
-        names = [line[7:].strip() for line in text.splitlines() if line.startswith("[shot] ")]
+        names = [line[7:].strip() for line in text.splitlines()[:-1] if line.startswith("[shot] ") and line[7:].strip()]
         if names and names[-1] not in taken:
             time.sleep(.3)
             ImageGrab.grab(xdisplay=display).save(os.path.join(out, names[-1] + ".png"))

@@ -4,6 +4,7 @@ their movements. And makes the files for the disc of dc/play.c. (c) 2026 Pascal 
 from __future__ import annotations
 
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")    # several pictures are worked out side by side instead
 import re
 import sys
 
@@ -269,14 +270,13 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
             continue
         tell(.65, "figures")
         for n, (f, moves) in enumerate(who):
-            scene.add_figure(f, moves, 2200)
+            scene.add_figure(f, moves, 1700)
             tell(.65 + .2 * (n + 1) / len(who), "figures")
         loader.packages.clear()                 # what is needed of them is taken over, the rest only fills the memory
         data = scene.write(MOST)
-        for which in ("houses", "things") if scene.photos else ():
-            if not data:                        # made lighter: to begin anew with less takes minutes
-                scene.lighter(which)
-                data = scene.write(MOST)
+        if not data and scene.photos:           # made lighter: to begin anew with less takes minutes
+            scene.lighter()
+            data = scene.write(MOST)
         if data:
             tell(.9, "people")
             from scene import ground_of

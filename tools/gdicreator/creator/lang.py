@@ -365,6 +365,9 @@ GERMAN = {
     "PureReality cannot read this game: {}": "PureReality kann dieses Spiel nicht lesen: {}",
     "There is no game with the Unreal Engine 4 in this folder.": "In diesem Ordner ist kein Spiel mit der Unreal Engine 4.",
     "PureReality puts one level on a disc. Choose one.": "PureReality bringt ein Level auf eine Disc. Wähle eines.",
+    "Only {} GB of memory are free, PureReality needs at least {}. Close other programs and try again.": "Nur {} GB Arbeitsspeicher sind frei, PureReality braucht mindestens {}. Schließe andere Programme und versuche es noch einmal.",
+    "Only {} GB of memory are free. Large levels need up to {}: if it becomes slow, close other programs.": "Nur {} GB Arbeitsspeicher sind frei. Große Level brauchen bis zu {}: Schließe andere Programme, wenn es langsam wird.",
+    "The memory of this computer is not enough for this level. Close other programs or choose a smaller level.": "Der Arbeitsspeicher dieses Computers reicht für dieses Level nicht. Schließe andere Programme oder wähle ein kleineres Level.",
     "make a disc with a day in a level of your own game in this folder; GAMEDATA is the game, --maps one level":
         "erzeugt eine Disc mit einem Tag in einem Level des eigenen Spiels in diesem Ordner; GAMEDATA ist das Spiel, --maps ein Level",
     # Racer

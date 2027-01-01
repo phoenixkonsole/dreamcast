@@ -17,7 +17,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define CROWD 12
 #define DATA(n) extern const uint8_t n[]; __asm__(".section .rodata\n.align 5\n.global _" #n "\n_" #n ":\n.incbin \"" #n ".bin\"\n.previous\n")
 DATA(font);
-static Scene s; static Person who[CROWD + 1]; static int people, numbers; static char line[96];
+static int viewing; static Scene s; static Person who[CROWD + 1]; static int people, numbers; static char line[96];
 static Obj *actor[CROWD + 1], *me_o; static int strikes[CROWD + 1], busy_before[CROWD + 1]; static float ready[CROWD + 1], talks[CROWD + 1], bend; static Box boxes[80];
 static void fatal(const char *e) { printf("[pr] error: %s\n", e); vid_set_mode(DM_640x480, PM_RGB565); vid_clear(60, 0, 0); bfont_draw_str(vram_s + 640 * 200 + 40, 640, 1, e); for (;;) thd_sleep(100); }
 static float within(float a) { return a - 2 * PI * floorf((a + PI) / (2 * PI)); }
@@ -124,7 +124,7 @@ int main(void) {
             }
             brain += timer_us_gettime64() - v0;
         } else { if (l > .1f) { to = yaw + atan2f(x, y); go(me, to, 165 * less(l, 1), dt); float k = within(to - yaw); if (fabsf(k) < 2.6f) yaw += k * dt * .8f; } animate(me, to, l > .1f, dt);
-        for (int i = 1; i < people; i++) { Person *p = &who[i]; float a = within(p->time * .13f + i) ; int walks = a > -2; if (walks && !go(p, goal[i], 150, dt)) goal[i] = within(goal[i] + PI / 2 + rand() % 314 / 100.f); animate(p, goal[i], walks, dt); }
+        if (!viewing) for (int i = 1; i < people; i++) { Person *p = &who[i]; float a = within(p->time * .13f + i) ; int walks = a > -2; if (walks && !go(p, goal[i], 150, dt)) goal[i] = within(goal[i] + PI / 2 + rand() % 314 / 100.f); animate(p, goal[i], walks, dt); }
         }
         float free = room(me->at, yaw, 330); dist += (free - dist) * (free < dist ? less(dt * 12, 1) : less(dt * 2, 1)); if (dist < 60) dist = 60;
         float from[3] = { me->at[0] - cosf(yaw) * dist, me->at[1] - sinf(yaw) * dist, me->at[2] + 110 + dist * .25f }, at[3] = { me->at[0] + cosf(yaw) * 120, me->at[1] + sinf(yaw) * 120, me->at[2] + 105 }; static float eye[3], aim[3]; static int set; float quick = 16;
@@ -143,13 +143,14 @@ int main(void) {
         static int fought; if (fought && !foe) cut = 1; fought = foe != NULL; if (cut) set = 0;     /* not through somebody */
         for (int i = 0; i < 3; i++) { float k = set ? less(dt * quick, 1) : 1; eye[i] += (from[i] - eye[i]) * k; aim[i] += (at[i] - aim[i]) * k; } set = 1; stage_look(eye, aim);
 #ifdef PILOT                                            /* /cd/VIEW.TXT: fixed places for the camera, to compare with pictures of the original. Lines "NAME x y z yaw pitch wideness hour", degrees */
-        static char *view; static int looked; if (!looked) { looked = 1; size_t n; char *v = (char *)load("/cd/VIEW.TXT", &n); if (v) { view = malloc(n + 1); memcpy(view, v, n); view[n] = 0; } }
+        static char *view; static int looked; if (!looked) { looked = 1; size_t n; char *v = (char *)load("/cd/VIEW.TXT", &n); if (v) { view = malloc(n + 1); viewing = 1; memcpy(view, v, n); view[n] = 0; } }
         if (view) {
             static char name[24]; static float v[7]; static int left; static uint64_t since; static uint32_t shown;
-            if (!left) { int used = 0; if (sscanf(view, "%23s %f %f %f %f %f %f %f %n", name, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, &used) < 8) { printf("[pr] done\n"); for (;;) thd_sleep(100); } view += used; left = 45; since = now; shown = 0; people = 0; stage_wideness(v[5]); stage_hour(v[6]); }
+            if (!left) { int used = 0; if (sscanf(view, "%23s %f %f %f %f %f %f %f %n", name, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, &used) < 8) { printf("[pr] done\n"); for (;;) thd_sleep(100); } view += used; left = 150; since = now; shown = 0; people = 0; if (!strncmp(name, "who", 3)) for (; people < (int)s.nfigures && people < 3; people++) { Person *p = &who[people]; float a = v[3] * PI / 180 + (people - .5f) * .35f; memset(p, 0, sizeof *p); p->figure = people; p->at[0] = v[0] + cosf(a) * v[4]; p->at[1] = v[1] + sinf(a) * v[4]; p->at[2] = v[2]; p->turn = a + PI; } if (people) { v[2] += 150; v[4] = -4; }    /* who...: the people of the level, as far away as the fifth number says; the third is the ground */
+                stage_wideness(v[5]); stage_hour(v[6]); }
             float a = v[3] * PI / 180, b = v[4] * PI / 180, to_[3] = { v[0] + cosf(a) * cosf(b) * 100, v[1] + sinf(a) * cosf(b) * 100, v[2] + sinf(b) * 100 }; stage_look(v, to_); shown++;
-            if (left == 20) printf("[pr] %s: %.1f ms a picture, %d vertices\n", name, (now - since) / 1e3f / (shown - 1), stage_vertices);
-            if (left == 20) printf("[shot] %s\n", name);
+            if (left == 60) printf("[pr] %s: %.1f ms a picture, %d vertices\n", name, (now - since) / 1e3f / (shown - 1), stage_vertices);
+            if (left == 60) printf("[shot] %s\n", name);
             left--; run = 0;
         }
 #endif

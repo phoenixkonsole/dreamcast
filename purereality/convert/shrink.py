@@ -213,6 +213,22 @@ def simpler(points, tris, part, most: int, carried=None, look=None):
     return keep, np.array(T, np.int64).reshape(-1, 3)[keep]
 
 
+def beside_edges(points, tris, at, wide=3.0):
+    """Which places lie where a cloth ends. Made simpler, it ends earlier there: what is below must go on"""
+    _, spot = np.unique(np.round(points, 1), axis=0, return_inverse=True)
+    e = np.sort(spot.ravel()[tris][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    line, first, n = np.unique(e, axis=0, return_index=True, return_counts=True)
+    ends = tris[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)[first[n == 1]]
+    if not len(ends):
+        return np.zeros(len(at), bool)
+    a, b = points[ends[:, 0]], points[ends[:, 1]]
+    steps = np.linspace(0, 1, 5)[:, None, None]
+    low = at.min(0) - 2 * wide
+    cell = lambda p: np.floor((p - low) / wide).astype(np.int64) @ np.array((1, 1 << 20, 1 << 40))      # noqa: E731
+    around = np.stack(np.meshgrid(*[(-wide / 2, wide / 2)] * 3), -1).reshape(-1, 1, 3)
+    return np.isin(cell(at), np.unique(cell(((a + (b - a) * steps).reshape(1, -1, 3) + around).reshape(-1, 3))))
+
+
 def visible(m, covers, deep=9.0, beside=2.5, stays=()):
     """Without what lies below clothes. A coarse body would look through coarse clothes. covers: parts one cannot look through.
     stays: numbers of materials that are never below anything and hide nothing, such as eyes."""
@@ -236,18 +252,23 @@ def visible(m, covers, deep=9.0, beside=2.5, stays=()):
             t = many == n
             cloth += [(a[t] * (i + 1 / 3) + b[t] * (j + 1 / 3) + c[t] * (n - i - j - 2 / 3)) / n for i in range(n) for j in range(n - i)]
         cloth = np.concatenate(cloth).astype(np.float32)
+        cloth = cloth[np.unique(np.floor(cloth / (beside * .4)), axis=0, return_index=True)[1]]        # one for each centimetre is enough
+        cloth = cloth[~beside_edges(m.points, over, cloth)]
+        cloth = cloth[np.argsort(cloth[:, 2], kind="stable")]
         used = np.unique(tris)
         hidden = np.zeros(len(m.points), bool)
         _, box = np.unique(np.floor(m.points[used] / 8), axis=0, return_inverse=True)
         order = np.argsort(box.ravel(), kind="stable")
         for v in np.split(used[order], np.nonzero(np.diff(box.ravel()[order]))[0] + 1):      # a small region at a time
             low, high = m.points[v].min(0) - deep - beside, m.points[v].max(0) + deep + beside
-            near = cloth[((cloth > low) & (cloth < high)).all(1)]
+            near = cloth[np.searchsorted(cloth[:, 2], low[2]):np.searchsorted(cloth[:, 2], high[2])]
+            near = near[((near > low) & (near < high)).all(1)]
             if not len(near):
                 continue
-            d = near[None] - m.points[v, None].astype(np.float32)
-            up = (d * normal[v, None].astype(np.float32)).sum(2)
-            hidden[v] = ((up > .02) & (up < deep) & ((d * d).sum(2) - up * up < beside * beside)).any(1)
+            for v in np.array_split(v, len(v) * len(near) // 2_000_000 + 1):        # dense hair would fill gigabytes at once
+                d = near[None] - m.points[v, None].astype(np.float32)
+                up = (d * normal[v, None].astype(np.float32)).sum(2)
+                hidden[v] = ((up > .02) & (up < deep) & ((d * d).sum(2) - up * up < beside * beside)).any(1)
         new.append((number, tris[~hidden[tris].all(1)]))
     return replace(m, parts=[x for x in new if len(x[1])])
 

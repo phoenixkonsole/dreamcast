@@ -89,28 +89,44 @@ def test_shadow_falls_where_the_sun_does_not_get():
     assert lit[0] > .95 and lit[1] < .05 and lit[2] > .95 and lit[3] > .95
 
 
-def test_car_gets_a_skin_that_looks_outwards():
+def test_the_sun_goes_from_one_side_to_the_other():
+    noon = np.array((0, .6, -.8))
+    at = [P.sun_at(noon, h) for h in P.HOURS]
+    assert np.allclose(P.sun_at(noon, 12), noon) and all(v[2] < 0 for v in at) and at[0][0] * at[-1][0] < 0
+    assert min(v[2] for v in at) < at[0][2] and min(v[2] for v in at) < at[-1][2]
+
+
+def scene_of(things, open_=None):
     from types import SimpleNamespace as N
-    p, tris = [], []
-    for axis in range(3):
-        for side in (-1, 1):
-            a, b = [k for k in range(3) if k != axis]
-            n = len(p)
-            for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                q = [0, 0, 0]
-                q[axis], q[a], q[b] = side, s, t
-                p.append(q)
-            tris += [(n, n + 1, n + 2), (n, n + 2, n + 3)]
-    p = np.array(p, float)
-    m = Mesh("box", p * (220, 90, 70), p / np.linalg.norm(p, axis=1)[:, None], np.zeros((len(p), 2)), [(0, np.array(tris))], [None])
-    r, made = object.__new__(P.Rebuilt), []
-    r.sun, r.shade, r.solid = np.array((.6, 0, -.8)), None, []
-    r.dressed, r.look = lambda t: (m, "box"), lambda *a: 3
-    r.paint = lambda m, ref: lambda i: (np.full((1, 1, 3), .5, np.float32), np.ones((1, 1, 1), np.float32))
-    r.put = lambda key, parts, *a: made.append(parts)
-    assert r.car(N(t=N(matrix=np.eye(4)), low=p.min(0) * 70, high=p.max(0)))
-    for (pts, uv, t, _), in made[0][:2]:
-        a = pts[t]
-        out = np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0])
-        assert ((out * a.mean(1)).sum(1) < 1e-3).mean() > .97            # the console wants them the other way round
-        assert np.ptp(pts[:, 0]) > 400 and np.ptp(pts[:, 1]) > 150 and 0 <= uv.min() and uv.max() <= 1
+    r = object.__new__(P.Rebuilt)
+    r.scene = N(heard=None, note=lambda *_: None, near={}, open={}, placed=[], meshes={})
+    r.things, r.radius, r.centre = things, 1000.0, np.zeros(3)
+    return r
+
+
+def test_only_what_is_in_front_is_seen_also_near_the_feet():
+    r = scene_of([])
+    p = lambda x, z: np.stack(np.broadcast_arrays(x, np.linspace(-200, 200, 200), z), 1)      # noqa: E731
+    at = np.concatenate([p(300.0, 170.0), p(900.0, 170.0), p(200.0, 0.0)]).astype(np.float32)
+    near, hits = r.watched(at, np.repeat([0, 1, 2], 200), 3, [(0, 0, 170)])
+    assert hits[0] > 100 and hits[1] == 0 and hits[2] > 100 and 299 < near[0] < 320
+
+
+def test_light_on_points_by_the_hour():
+    from assets import Mesh as M
+    r = scene_of([])
+    low, high = np.array((-500, -500, 0)), np.array((500, 500, 400))
+    wall = np.concatenate([q for q, _, _ in P.scatter(box((-10, -300, 0), (10, 300, 300)), np.eye(4), 6, white)])
+    r.hours = [P.Shade(P.sun_at((0, .6, -.8), h), low, high, 9.0) for h in P.HOURS]
+    r.dome = [(np.float32((0, 0, 1)), P.Shade((0, 0, -1), low, high, 22.0, 256))]
+    for s in r.hours + [x for _, x in r.dome]:
+        s.add(wall)
+    m = M("m", np.float32([(-150, 0, 1), (150, 0, 1)]), np.float32([(0, 0, 1)] * 2), np.zeros((2, 2), np.float32), [], [])
+    r.scene.meshes["x"] = (0, b"", [], m)
+    r.scene.placed.append((0, 0, 0, 1, 1, np.eye(4), [], [], []))
+    r.dark = []
+    r.light_of(0)
+    r.enlighten()
+    sky, bits = r.scene.open[0][0]
+    assert sky.max() == 7 and bits[0] != bits[1] and (bits[0] >> 4 & 1) and (bits[1] >> 4 & 1)      # one side has the morning, one the evening, both have noon
+    assert (bits[0] & 1) != (bits[1] & 1) and (bits[0] >> 8 & 1) != (bits[1] >> 8 & 1)

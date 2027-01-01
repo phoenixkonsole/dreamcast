@@ -109,11 +109,10 @@ def test_a_scene_can_be_made_lighter():
     s = object.__new__(scene.Scene)
     s.meshes = {("photo", ("sheet", 1), 0): (0, b"a"), ("photo", ("sheet", 1), 1): (1, b"b"), (("x",), 50): (2, b"c"), (("x",), 20): (3, b"d")}
     s.placed = [(0, 1, 1, 9, 9, eye, [0], [1], [1]), (2, 3, 3, 9, 9, eye, [4], [5], [5])]
-    s.lights = {1: (1.0, ["near", "far", "far"])}
-    s.lighter("houses")
-    assert [x[:3] for x in s.placed] == [(0, 0, 0), (1, 2, 2)] and s.placed[0][6] == [1] and sorted(v[0] for v in s.meshes.values()) == [0, 1, 2]
-    s.lighter("things")
-    assert [x[:3] for x in s.placed] == [(0, 0, 0), (1, 1, 1)] and s.meshes[("x",), 20] == (1, b"d") and s.lights[1][1][0] == "far"
+    s.lights, s.open, s.near = {1: (1.0, ["near", "far", "far"])}, {0: ["a", "b", "c"]}, {0: (0, [0], "a")}
+    s.lighter()
+    assert [x[:3] for x in s.placed] == [(1, 1, 1), (2, 2, 2)] and s.placed[0][6] == [1] and s.lights[1][1][0] == "far" and s.open[0] == ["b", "b", "c"]
+    assert s.near[0][0] == 0 and sorted(v[0] for v in s.meshes.values()) == [0, 1, 2] and s.meshes[("x",), 20] == (2, b"d")      # what stays on the disc is still there
 
 
 def test_threads_and_packed_masks_are_no_colours():
@@ -121,3 +120,15 @@ def test_threads_and_packed_masks_are_no_colours():
     r = assets._rate
     assert r("Diffuse T_Man_dv2") == 2 and r("ORC T_Man_ORC_v3") == -1 and r("T_hair_id") == -1
     assert r("B_Fiber_Text_d T_weave_denim_d") == -1 and r("T_SkinMicro_RCH") == -1 and r("T_Microwave_d") == 2
+
+
+def test_small_sizes_keep_their_grain():
+    """Gravel made smaller is still gravel, and a plain wall with a few lines stays as it is"""
+    import numpy as np
+    import scene
+    px = np.random.default_rng(1).integers(60, 130, (256, 256, 1), np.uint8).repeat(3, 2)
+    small = px.reshape(64, 4, 64, 4, 3).mean((1, 3)).astype(np.uint8)
+    assert scene.grain(small) < scene.grain(scene.crisp(small, .75 * scene.grain(px)))
+    wall = np.full((64, 64, 3), 90, np.uint8)
+    wall[::16] = 40
+    assert (scene.crisp(wall, .75 * scene.grain(wall)) == wall).all()

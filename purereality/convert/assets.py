@@ -899,6 +899,9 @@ class Material:
     bumps: tuple | None = None                  # textures that say how the surface lies
     dark: tuple | None = None                   # and where light does not get, in red
     known: bool = True                          # False: colour or texture were calculated and are not in the data
+    gloss: bool = False                         # paint with a clear coat, as on cars
+    white: tuple | None = None                  # an eye made of two textures: the ball
+    iris: tuple | None = None                   # and the coloured ring that lies in its middle
     rate: int = -5                              # how sure it is that the texture is the one with the colours
 
 
@@ -927,8 +930,11 @@ def material(loader, path, name, deep=0) -> Material:
                 out.texture, out.known, out.rate = t, True, rate
             if t and (k := _side(label, t[1])):
                 setattr(out, k, t)
+        named = [_parameter(s).lower().replace(" ", "") for s in v.get("VectorParameterValues", [])]
         for s in v.get("VectorParameterValues", []):
-            c = s.f.get("ParameterValue")
+            c, label = s.f.get("ParameterValue"), _parameter(s).lower().replace(" ", "")
+            if any(w in label for w in ("dust", "flake", "dirt", "rim", "emissive", "light", "beam", "blinker", "fog", "position", "reverse", "brake")) and len(named) > 1 or label not in ("basecolor", "basecolour") and {"basecolor", "basecolour"} & set(named):
+                continue                        # only a part of it, on top of the colour itself
             if isinstance(c, Struct) and any(w in _parameter(s).lower() for w in ("color", "colour", "tint", "diffuse", "albedo")) and not _shines(loader, v, _parameter(s), out.texture):
                 out.colour, out.known = tuple(c.f[k] for k in "RGB"), True
                 if any(w in _parameter(s).lower() for w in ("lane", "marking", "paint")):          # covers what is below it
@@ -951,6 +957,11 @@ def material(loader, path, name, deep=0) -> Material:
                 if isinstance(c, Struct) and any(x in str(w.get("ParameterName", "")).lower() for x in ("color", "colour", "tint", "diffuse", "albedo")):
                     out.colour = tuple(c.f[k] for k in "RGB")
         out.known = out.texture is not None or out.colour is not None
+    if "eye" in name.lower():
+        for i, imp in enumerate(p.imports, 1):
+            if imp.kind == "Texture2D" and (k := "white" if "sclera" in imp.name.lower() else "iris" if "iris" in imp.name.lower() else "") and not _side("", imp.name) and not imp.name.lower().endswith(("_h", "_m", "_mask", "_height")):
+                if _shows_colours(loader, t := (a.path_of(-i), imp.name)):
+                    setattr(out, k, t)
     own = v.get("BasePropertyOverrides")
     own = {k: x for k, x in own.f.items() if own.f.get("bOverride_" + k)} if isinstance(own, Struct) else {}
     mode = str(own.get("BlendMode", v.get("BlendMode", "")))
@@ -958,6 +969,10 @@ def material(loader, path, name, deep=0) -> Material:
     out.blend = {"BLEND_Masked": "masked", "BLEND_Translucent": "alpha", "BLEND_Additive": "add"}.get(mode.split("::")[-1], out.blend)
     if "Unlit" in str(v.get("ShadingModel", "")):
         out.unlit = True
+    if "ClearCoat" in str(v.get("ShadingModel", "")):
+        out.gloss = True
+    if out.gloss and out.colour and out.texture and "body" not in out.texture[1].lower():      # dust or the glitter in the paint
+        out.texture = None
     return out
 
 

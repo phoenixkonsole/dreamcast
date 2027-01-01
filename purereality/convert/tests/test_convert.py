@@ -244,12 +244,19 @@ def host(tmp_path_factory):
     d = tmp_path_factory.mktemp("scene")
     (d / "h.c").write_text('''#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "view.h"
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f); uint8_t *b = malloc(n + 1);
     if (fread(b, 1, n, f) != (size_t)n) return 9;
     Scene s; const char *e = scene_open(&s, b, n);
     if (e) { puts(e); return 3; }
+    for (uint32_t i = 0; i < s.nplaced; i++) if (s.placed[i].more) {
+        Close k; if (s.placed[i].more > (size_t)n || s.placed[i].nmore > n - s.placed[i].more) return 3;
+        uint8_t *own = malloc(s.placed[i].nmore + 1); memcpy(own, b + s.placed[i].more, s.placed[i].nmore);
+        if (!scene_close_up(&s, &k, own, s.placed[i].nmore)) return 3;
+        if (c == 3) printf("%u %u %u %d %d\\n", (unsigned)k.mesh.n, (unsigned)k.nuse, k.sun ? k.sun[k.mesh.n - 1] : 0, k.baked ? k.baked[0] : 0, s.placed[i].sun[2] ? s.placed[i].sun[2][0] : 0);
+    }
     if (c < 5) return 0;
     static float p[65536][3], q[65536][3]; const float at[3] = { 0, 0, 0 }; float now = atof(v[2]); int far = c > 5 ? 2 : 1; if (!s.nfigures) return 0;
     if (c > 6) { for (int y = -75; y < 125; y += 50) for (int x = -125; x < 125; x += 50) printf("%d\\n", scene_ground(&s, x, y)); return 0; }
@@ -393,7 +400,7 @@ def test_leaves_keep_their_cover_in_small_pictures():
     data = C.picture(px, 128, 2)[1]
     v = np.frombuffer(data[6 + 2 * 85:6 + 2 * 341], "<u2")           # 16 x 16
     assert abs((v >> 15).mean() - .3) < .02
-    assert ((v[v >> 15 == 1] >> 5 & 31) > 28).all()                   # and do not become dark
+    assert ((v[v >> 15 == 1] >> 4 & 15) > 13).all()                   # and do not become dark
 
 
 # ------------------------------------------------------------- walking
@@ -426,11 +433,32 @@ def test_where_somebody_can_walk():
     assert abs(at(0, -450)) <= 5                # below a roof
 
 
+def test_the_finest_version_stays_on_the_disc(monkeypatch, host):
+    s, *_ = made()
+    p = np.float32([(0, 0, 0), (100, 0, 0), (100, 100, 0), (0, 100, 0), (0, 200, 0)])
+    m = [A.Mesh("m", p[:n], np.float32([(0, 0, 1)] * n), np.zeros((n, 2), np.float32), [(0, np.array([(i, i + 1, i + 2) for i in range(n - 2)]))], [None]) for n in (5, 4)]
+    first = len({v[0] for v in s.meshes.values()})
+    for i, x in enumerate(m):
+        s.meshes["t", i] = (first + i, *s.surface(x), x)
+    look, k = s.material(None), len(s.placed)
+    light = [(np.full(n, 6, np.uint8), np.arange(n, dtype=np.uint16) + 300) for n in (5, 4)]
+    s.placed.append((first + 1,) * 3 + (100.0, 200.0, np.eye(4), [look], [look], [look]))
+    s.near[k], s.open[k] = (first, [look], light[0]), [light[1]] * 3
+    data = s.write()
+    assert host(data, 1).stdout.split() == ["5", "1", "304", str(0x66), "300"]
+    rnd = random.Random(5)
+    for _ in range(100):
+        b = bytearray(data)
+        at = rnd.choice([rnd.randrange(len(b) - 2048, len(b) - 4), rnd.randrange(0, len(b) - 4)]) & ~3
+        b[at:at + 4] = rnd.choice([b"\xff" * 4, P("<I", rnd.randrange(1 << 32)), P("<I", rnd.randrange(300))])
+        assert host(bytes(b), 1).returncode in (0, 3)
+
+
 def test_damaged_scenes_are_refused(monkeypatch, host):
     data, *_ = write(monkeypatch)
     assert host(data).returncode == 0
     rnd = random.Random(4)
-    for end in rnd.sample(range(len(data) - 200), 60):
+    for end in rnd.sample(range(len(data.rstrip(b"\0")) - 200), 60):
         assert host(data[:end]).returncode == 3
     for _ in range(150):                        # anything may come out but a crash
         b = bytearray(data)

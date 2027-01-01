@@ -159,12 +159,18 @@ nur, wenn die Lizenz des Spiels es erlaubt.
   Spielen kostet das nichts. Die Richtung des Lichts ist darin fest
 - **Festes Licht:** Bringt ein Level Lichtkarten mit (bis 4.14 im Level, später in `NAME_BuiltData`), gibt `convert/baked.py` jedem Eckpunkt elf
   Stufen Helligkeit mit, auch den Schatten der Sonne. Große Flächen bekommen dafür mehr Punkte. Tageszeit und Lampen kommen im Spiel dazu
-- **Nachbau aus Bildern:** Mit `--photos` rechnet `convert/photo.py` Level um, die für die Konsole viel zu fein sind, zum Beispiel CARLA Town10HD
-  mit 4,7 Millionen Dreiecken in einem Ausschnitt. Häuser und Autos werden mit ihren eigenen Texturen und dem Licht des Levels von allen Seiten
-  abgebildet, die Bilder kommen auf einfache Körper. Baumkronen bestehen aus Büscheln ihrer eigenen Zweige. Der Boden bekommt Sonne, Schatten,
-  Flecken und Schachtdeckel eingerechnet, Häuser sieht man bis 600 m weit. Der Disc Creator nimmt den Weg von selbst, sobald ein Ausschnitt über
-  1,5 Millionen Dreiecke hat. Das dauerte für Town10HD auf vier Kernen knapp 7 Minuten und brauchte kurz bis zu 9 GB Arbeitsspeicher.
-  In Flycast läuft es dann mit 13 Personen mit 28 bis 48 Bildern pro Sekunde. Das eingerechnete Licht wandert nicht mit der Sonne
+- **Nachbau sehr feiner Level:** Mit `--photos` rechnet `convert/photo.py` Level um, die für die Konsole viel zu fein sind, zum Beispiel CARLA
+  Town10HD mit 4,7 Millionen Dreiecken in einem Ausschnitt. Der Disc Creator nimmt den Weg von selbst, sobald ein Ausschnitt über 1,5 Millionen
+  Dreiecke hat.
+  - **Häuser und Autos** sind die vereinfachten Originale mit ihren eigenen Texturen (`convert/lean.py`). Nahe Hausteile lädt die Konsole erst
+    von der Disc, wenn jemand in die Nähe kommt. Ferne Häuser sind Bilder des Originals auf einfachen Körpern, man sieht sie bis 600 m weit
+  - **Lack und Glas** spiegeln von Nahem Himmel, Häuserzeile und Straße. Das Spiegelbild ist erfunden, nicht die echte Umgebung
+  - **Texturen** liegen klein im Speicher. Was nahe ist, kommt in bis zu 1024 × 1024 Punkten von der Disc (`dc/fine.h`)
+  - **Licht:** Für neun Tageszeiten ist ausgerechnet, wohin die Sonne scheint. Die Konsole blendet von einer zur nächsten, auch bei den Schatten
+    auf dem Boden
+  - **Baumkronen** bestehen aus Büscheln ihrer eigenen Zweige
+  - **Gemessen:** Town10HD brauchte auf vier Kernen knapp 6 Minuten und höchstens 3,6 GB Arbeitsspeicher. In Flycast läuft es mit 13 Personen
+    mit 24 bis 45 Bildern pro Sekunde, meist um 27
 - **Modelle:** alle Detailstufen, genommen wird die erste mit höchstens `--triangles` Dreiecken
 - **Figuren:** Punkte mit bis zu vier Knochen, Skelett, Bewegungen mit Zwischenbildern
 - **Töne:** OGG, wird zu ADPCM mit einem Kanal, höchstens 65472 Werte lang (3 Sekunden bei 22050 Hz)

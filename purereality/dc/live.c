@@ -38,7 +38,7 @@ static int choose(const char *name) {           /* the files of a level by its n
 }
 static void go_on(const char *level, int pilot) {
     size_t size; struct Note *n = (struct Note *)NOTE; char *end = strrchr(level, '/'); int first = !strcmp(level, "?quit"); if (first || !levels || !choose(end ? end + 1 : level)) return; memset(n, 0, sizeof *n); snprintf(n->level, sizeof n->level, "%s", end ? end + 1 : level); n->pilot = pilot; game_keep(n->kept, sizeof n->kept);
-    noise_close(); file_t f = fs_open("/cd/LIVE.BIN", O_RDONLY); if (f < 0) return; size = fs_total(f); for (int i = 0; i < 2; i++) free(files_[i]); uint8_t *b = memalign(32, size + 32); if (!b || fs_read(f, b, size) != (ssize_t)size) fatal("the program on the disc is not readable"); fs_close(f); n->magic = 0x50524e54; dcache_wback_range((uintptr_t)n, sizeof *n); printf("[pr] on to %s\n", n->level); arch_exec(b, size);
+    stage_close(); noise_close(); file_t f = fs_open("/cd/LIVE.BIN", O_RDONLY); if (f < 0) return; size = fs_total(f); for (int i = 0; i < 2; i++) free(files_[i]); uint8_t *b = memalign(32, size + 32); if (!b || fs_read(f, b, size) != (ssize_t)size) fatal("the program on the disc is not readable"); fs_close(f); n->magic = 0x50524e54; dcache_wback_range((uintptr_t)n, sizeof *n); printf("[pr] on to %s\n", n->level); arch_exec(b, size);
 }
 static void over(void) { live_panes(); if (*line) stage_text(20, 20, 0xffffffff, line, sizeof line); }
 int main(void) {

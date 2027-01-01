@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import heapq
 import re
+import os
 import struct
 import subprocess
 import zlib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -35,9 +37,10 @@ def spread(v):
 
 
 def twiddled(px: np.ndarray, form: int) -> bytes:
-    """A square picture in the order of the PVR. form: 0 = 565, 1 = 4444, 2 = 1555"""
+    """A square picture in the order of the PVR. form: 0 = 565, 1 and 2 = 4444. What is cut out (2) has soft edges too, the chip cuts where they are half"""
     r, g, b, a = (px[..., i].astype(np.uint32) for i in range(4))
-    v = [r >> 3 << 11 | g >> 2 << 5 | b >> 3, a >> 4 << 12 | r >> 4 << 8 | g >> 4 << 4 | b >> 4, (a >= 128) << 15 | r >> 3 << 10 | g >> 3 << 5 | b >> 3][form]
+    near = lambda x, most: (x * most + 127) // 255      # noqa: E731
+    v = near(a, 15) << 12 | near(r, 15) << 8 | near(g, 15) << 4 | near(b, 15) if form else near(r, 31) << 11 | near(g, 63) << 5 | near(b, 31)
     n = np.arange(len(px))
     out = np.zeros(px.shape[0] * px.shape[1], "<u2")
     out[(spread(n)[:, None] + 2 * spread(n)[None])] = v
@@ -46,7 +49,7 @@ def twiddled(px: np.ndarray, form: int) -> bytes:
 
 def _parts(v, form):
     """The numbers in a point, evenly weighed"""
-    bits = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4), ((15, 10, 5, 0), (1, 31, 31, 31))][form]
+    bits = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4)][form > 0]
     return np.stack([(v >> s & m) / m for s, m in zip(*bits)], -1).astype(np.float32)
 
 
@@ -59,10 +62,10 @@ def squeezed(sizes: list, form: int) -> bytes:
     table = v[order[np.linspace(0, len(v) - 1, 256).astype(int)]].copy()
     table += np.random.default_rng(1).normal(0, .004, table.shape).astype(np.float32)
     everything, square = v, (v ** 2).sum(1)[:, None]
-    if len(v) > 12000:                          # the table is learned from a part, then all are looked up
-        v = v[np.random.default_rng(2).permutation(len(v))[:12000]]
+    if len(v) > 8000:                          # the table is learned from a part, then all are looked up
+        v = v[np.random.default_rng(2).permutation(len(v))[:8000]]
         square = (v ** 2).sum(1)[:, None]
-    for turn in range(12):
+    for turn in range(10):
         near = square - 2 * v @ table.T + (table ** 2).sum(1)
         which, off = near.argmin(1), near.min(1)
         n = np.bincount(which, minlength=256)
@@ -72,7 +75,7 @@ def squeezed(sizes: list, form: int) -> bytes:
         if len(empty):                          # to where it fits worst
             table[empty] = v[np.argsort(-off, kind="stable")[:len(empty)]] if len(v) >= len(empty) else 0
     which = np.concatenate([((table ** 2).sum(1) - 2 * x @ table.T).argmin(1) for x in np.array_split(everything, len(everything) // 16384 + 1)])
-    shifts, most = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4), ((15, 10, 5, 0), (1, 31, 31, 31))][form]
+    shifts, most = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4)][form > 0]
     whole_ = np.round(np.clip(table.reshape(256, 4, -1), 0, 1) * most).astype(np.uint32)
     codes = sum(whole_[..., i] << s for i, s in enumerate(shifts)).astype("<u2").tobytes()
     out, at, rows = codes, 0, []
@@ -81,6 +84,24 @@ def squeezed(sizes: list, form: int) -> bytes:
             rows.append(which[at:at + len(s) // 8].astype(np.uint8).tobytes())
             at += len(s) // 8
     return out + rows[-1] + b"".join(reversed(rows))      # the size of one point uses the piece of the next
+
+
+def grain(px) -> float:
+    """How much neighbouring points differ, in the middle of all: fine grain counts, a few lines do not"""
+    v = px[..., :3].astype(np.float32).mean(2)
+    return float(np.median(np.abs(v[1:, 1:] - v[:-1, :-1]))) if min(v.shape) > 8 else 0.0
+
+
+def crisp(q, want):
+    """Made smaller, stones and grass become one grey. With more contrast between neighbours they stay what they were"""
+    from PIL import Image, ImageFilter
+    have = grain(q)
+    if have < .5 or have >= want:
+        return q
+    v = q.astype(np.float32)
+    soft = np.asarray(Image.fromarray(q[..., :3]).filter(ImageFilter.GaussianBlur(1.5))).astype(np.float32)
+    v[..., :3] += (v[..., :3] - soft) * min(want / have - 1, 1.5)
+    return (v + .5).clip(0, 255).astype(np.uint8)
 
 
 def picture(px: np.ndarray, most: int, form: int, squeeze=False) -> tuple[int, bytes]:
@@ -92,22 +113,26 @@ def picture(px: np.ndarray, most: int, form: int, squeeze=False) -> tuple[int, b
     while size < most and size < max(px.shape[:2]):
         size *= 2
     im, sizes = Image.fromarray(px, "RGBA") if px.shape[2] == 4 else Image.fromarray(px).convert("RGBA"), []
-    s, cover = size, None
+    s, cover, rough = size, None, 0 if form else .75 * grain(px)
     how = lambda i, s: np.asarray(i.resize((s, s), Image.BOX if s < min(px.shape[:2]) else Image.BICUBIC))
     if form:                                    # what cannot be seen must not colour the rest
         p = np.asarray(im).astype(np.float32)
         thick = Image.fromarray((p * (p[..., 3:] / 255) + .5).astype(np.uint8)[..., :3])
     while s:
         q = how(im, s)
+        if rough and 16 <= s < max(px.shape[:2]):
+            q = crisp(q, rough)
         if form:
             q, a = q.copy(), q[..., 3:].astype(np.float32)
             q[..., :3] = np.where(a > 8, np.minimum(how(thick, s).astype(np.float32) * 255 / np.maximum(a, 1), 255), q[..., :3]).astype(np.uint8)
         if form == 2:                           # leaves should not become thinner in the distance
             cover = (q[..., 3] >= 128).mean() if cover is None else cover
             many = round(cover * s * s)
-            thickest = np.argsort(-q[..., 3].ravel().astype(int), kind="stable")[:many]
-            q[..., 3] = 0
-            q.reshape(-1, 4)[thickest, 3] = 255
+            a = q[..., 3].ravel().astype(np.float32)
+            in_ = np.zeros(len(a), bool)
+            in_[np.argsort(-a, kind="stable")[:many]] = True
+            edge = float(np.clip(a[in_].min(initial=250), 1, 250))
+            q[..., 3] = np.where(in_, 128 + 127 * (a - edge) / max(255 - edge, 1), a * 127 / edge).clip(0, np.where(in_, 255, 127)).reshape(s, s)
         sizes.append(twiddled(q, form))
         s //= 2
     data = squeezed(sizes, form) if squeeze else b"\0" * 6 + b"".join(reversed(sizes))
@@ -473,10 +498,10 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS8":
+        if magic != b"PRS9":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
-        at = 52 + 24 + 48 + 12 + 12 * ntex + 4 * nsound + 8 * nmat
+        at = 52 + 24 + 48 + 12 + 20 * ntex + 4 * nsound + 8 * nmat
 
         def num():
             nonlocal at
@@ -498,8 +523,8 @@ def ground_of(data: bytes):
             at += 68
             a, b, c = num(), num(), num()
             at += 4 * (a + b + c)
-            k = num()
-            at += k
+            a, b = num(), num()
+            at += a + b + 8
         for _ in range(nfig):
             for _ in range(3):
                 n, parts = mesh()
@@ -533,6 +558,21 @@ class Picture:
     data: bytes | None = None
     bumps: tuple | None = None                  # still to be worked in, once it is sure that the texture is needed
     dark: tuple | None = None
+    day: list | None = None                     # the same at several hours, and whether this is the one for every second of them
+    turn: int = 0
+    fine: tuple | None = None                   # a larger version that stays on the disc: (size, data)
+
+
+def slim(m):
+    """A model that does not hold on to the file it came from"""
+    return replace(m, **{k: np.array(v, np.float32) for k in ("points", "normals", "uv", "colours", "light") if (v := getattr(m, k)) is not None},
+                   parts=[(n, np.array(t, np.uint16 if len(m.points) < 65536 else np.int32)) for n, t in m.parts])
+
+
+def needed(levels):
+    """The versions of a model that are of use when a whole town is made: the simplest ones that are still good from near and from afar, and the last"""
+    take = {len(levels) - 1} | {next((i for i in range(len(levels) - 1, -1, -1) if size_of(levels[i]) >= n), 0) for n in (8000, 1500)}
+    return [levels[i] for i in sorted(take)]
 
 
 def spans(m):
@@ -556,7 +596,7 @@ class Scene:
         self.pieces, self.bones_of, self.clips = {}, [], {}
         self.music, self.tunes = {}, []         # long sounds as files; of each sound: seconds here, seconds in the original, its file or ""
         self.levels, self.suns, self.begins, self.fields = [], [], [0], [0]      # of each level: its file and place, its light, where its things and its meadows begin
-        self.extents, self.photos, self.heard, self.triangles = {}, False, None, 0       # heard: told how much of the rebuilding is done, 0 to 1
+        self.near, self.open, self.known, self.extents, self.photos, self.heard, self.triangles = {}, {}, {}, {}, False, None, 0       # near: the finest version of a thing if it stays on the disc; open: what light gets to its points; heard: told how much of the rebuilding is done, 0 to 1
         self.haze = 3500.0, 9000.0, 9000.0      # where it begins, where nothing else is left, and how far anything is drawn
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
@@ -597,8 +637,8 @@ class Scene:
         key = (*ref, form, *((bumps, dark) if bumps or dark else ()))
         if key not in self.textures:
             try:
-                t = texture(self.loader, *ref, most=FINEST)
-                px, most = t.image(FINEST), max(max(m[:2]) for m in t.mips)
+                t = texture(self.loader, *ref, most=2 * FINEST)
+                px, most = t.image(2 * FINEST), max(max(m[:2]) for m in t.mips)
                 self.textures[key] = Picture(self.count(), form, px, most, size, bumps=bumps, dark=dark)
             except PakError as e:
                 self.note(f"texture {ref[1]}: {e}")
@@ -614,7 +654,7 @@ class Scene:
     def carved(self, px, bumps, dark):
         """Bumps and fine shadows worked into the colours"""
         def same(ref):
-            v = texture(self.loader, *ref, most=FINEST).image(FINEST)
+            v = texture(self.loader, *ref, most=2 * FINEST).image(2 * FINEST)
             return np.asarray(Image.fromarray(v[..., :3]).resize(px.shape[1::-1], Image.BILINEAR)).astype(np.float32) / 255
         from PIL import Image
         n = d = None
@@ -630,9 +670,10 @@ class Scene:
     def finish(self):
         """All textures in the size the room allows. Afterwards nothing can be added"""
         there = sorted((t for t in self.textures.values() if t), key=lambda t: t.number)
-        for t in there:
-            if t.bumps or t.dark:
-                t.px, t.bumps, t.dark = self.carved(t.px, t.bumps, t.dark), None, None
+        pool = ThreadPoolExecutor(min(4, os.cpu_count() or 1))
+        work = [t for t in there if t.bumps or t.dark]
+        for t, px in zip(work, pool.map(lambda t: self.carved(t.px, t.bumps, t.dark), work)):
+            t.px, t.bumps, t.dark = px, None, None
         of = {}
         for ref, (n, data) in self.materials.items():
             of[n] = struct.unpack_from("<h", data)[0]
@@ -654,14 +695,35 @@ class Scene:
                 a, b = out.get(k, (0, 0))
                 out[k] = a + area, b + area * wide
             return [(a, b / a) for a, b in out.values() if a > 0] or [(4e4, 60)]
-        wants = [(loss(t.px), min(max(64, t.most), self.finest), max(t.least, 64 if t.form == 2 else 0), together(u)) for t, u in zip(there, uses)]
-        for t, size in zip(there, shared(wants, self.room, self.squeeze)):
+        wants = [(lost, min(max(64, t.most), self.finest), max(t.least, 64 if t.form == 2 else 0), together(u)) for t, u, lost in zip(there, uses, pool.map(lambda t: loss(t.px), there))]
+
+        def made(x):
+            t, size = x
             if t.data is None or t.size != size:
                 t.size, t.data = picture(t.px, size, t.form, self.squeeze)
+            if t.day:
+                return
+            big = max(t.px.shape[:2])
+            if not self.squeeze or big < max(256, t.size * 1.5):
+                t.fine = None
+            elif t.fine is None:
+                t.fine = picture(t.px, min(2 * FINEST, big), t.form, True)
+            if t.fine and t.fine[0] <= t.size:
+                t.fine = None
+        list(pool.map(made, zip(there, shared(wants, self.room, self.squeeze))))
+        days = {id(t.day): t for t in there if t.day and not isinstance(t.day[0], bytes)}
+        for t in days.values():                 # the two that take turns have the same list
+            t.day[:] = pool.map(lambda px: picture(px, t.size, t.form, True)[1], list(t.day))
+        pool.shutdown()
         return there
 
     def looks(self, ref):
         """The material with the blending it needs here, or None"""
+        if ref not in self.known:
+            self.known[ref] = self._looks(ref)
+        return self.known[ref]
+
+    def _looks(self, ref):
         try:
             m = material(self.loader, *ref) if ref and ref[0] else None
         except PakError:
@@ -686,13 +748,15 @@ class Scene:
             elif other:
                 tex, colour, flags = self.texture((other, other.rsplit("/", 1)[-1].split(".")[0]), blend, size), 0xFFFFFF, 0
             elif m:
+                if m.white and m.iris and blend == "opaque":
+                    tex, m.texture, m.colour = self.eye(ref, m), None, None
                 if m.texture and m.texture[0]:
                     if blend == "masked" and self.solid(m.texture):
                         px = self.stencil(m.texture)
                         blend = "opaque" if px is None else blend
                         tex = -1 if px is None else self.painted(("cut", *m.texture), px, "masked", size)
                     tex, colour, flags = self.texture(m.texture, blend, size, m.bumps, m.dark) if tex < 0 else tex, 0xFFFFFF, 0
-                if tex >= 0 and self.covers(m):
+                if tex >= 0 and m.texture and self.covers(m):
                     tex = -1
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
@@ -718,6 +782,27 @@ class Scene:
             data = P("<hHI", tex, flags, colour)
             self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
+
+    def eye(self, ref, m, size=128, wide=.33):
+        """The ring in the middle of the ball. The material does this while it draws; wide: how much of the ball it is. Number of the texture, -1 if it cannot be read"""
+        from PIL import Image
+        try:
+            ball, ring = (np.asarray(texture(self.loader, *t, most=512).image(512))[..., :3].astype(np.uint8) for t in (m.white, m.iris))
+        except PakError:
+            return -1
+        ball = np.asarray(Image.fromarray(ball).resize((size, size), Image.BOX)).astype(np.float32)
+        ball = ball * .6 + ball.mean(2, keepdims=True) * .4       # the edge is red inside the head, and light makes it paler
+        k = round(size * wide)
+        ring = np.asarray(Image.fromarray(ring).resize((k, k), Image.BOX)).astype(np.float32)
+        y, x = np.mgrid[:k, :k]
+        off = np.hypot(x - (k - 1) / 2, y - (k - 1) / 2) / (k / 2)
+        ring = ring + 22 * (off > .35)[..., None] * np.array((1.1, .8, .5), np.float32)
+        a = np.clip((.97 - off) * k / 4, 0, 1)[..., None]
+        b = (size - k) // 2
+        ball[b:b + k, b:b + k] = ball[b:b + k, b:b + k] * (1 - a) + ring * (.75 + .25 * np.clip((.9 - off) * 5, 0, 1))[..., None] * a
+        i = b + int(k * .62), b + int(k * .30)
+        ball[i[1]:i[1] + 3, i[0]:i[0] + 3] = 235                # the light that shows that it is wet
+        return self.painted(("eye", *ref), np.concatenate([ball, np.full((size, size, 1), 255)], 2).clip(0, 255).astype(np.uint8), "opaque", size)
 
     def covers(self, m):
         """Sorts out what the colour of a material with a picture is for. True if it is all there is to see"""
@@ -1036,8 +1121,10 @@ class Scene:
                 elif t.mesh not in known:
                     known[t.mesh] = levels = static_mesh(self.loader, *t.mesh)
                     ref = t.mesh
-                    if photos:
+                    if photos or limit:         # only what is needed of it: all the files together are too much for the memory
                         self.loader.packages.pop(t.mesh[0], None)
+                    if photos:
+                        known[t.mesh] = levels = [slim(m) for m in needed(levels)]
                 else:
                     levels, ref = known[t.mesh], t.mesh
                 if t.bend:
@@ -1057,17 +1144,28 @@ class Scene:
         if radius and photos:
             self.haze = 6000.0, 110000.0, FAR * 1.2
             self.photos = True
-            self.room += 630_000                # fewer triangles are seen at once, the console keeps less room for them
+            self.room -= 570_000                # the console loads larger versions of what is near, and keeps room for them
             maker = Rebuilt(self, found, centre, radius)
             found = maker.run()
             solid += maker.solid
-            del maker
         for x in found:
-            t = x.t
+            t, first = x.t, len(self.placed)
             try:
                 solid.append((self.stand(x.ref, x.levels, t.matrix, t.materials, float(np.linalg.norm(x.high - x.low)), lit=t.lit, flat=x.kind == "ground"), t.matrix))
+                for i in range(first, len(self.placed) if self.photos and x.kind != "ground" else 0):
+                    maker.light_of(i)
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
+        if self.photos:
+            maker.enlighten()
+            del maker
+            size = {v[0]: len(v[3].points) for v in self.meshes.values()}
+            for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
+                if i in self.open and i not in self.near and near != far and size[near] > 200:     # the finest of these is read when somebody comes
+                    light = self.open[i]
+                    self.near[i] = near, use[0], light[0]
+                    self.placed[i] = far, far, least, when, seen, matrix, use[1], use[1], use[2]
+                    self.open[i] = [light[1], light[1], light[2]]
         if radius:
             self.grid = ground_plan(solid, centre, radius, cell)
 
@@ -1092,7 +1190,7 @@ class Scene:
             mid = (low + high) / 2
             shape = shape + (m.points - mid) * 9 * np.exp(-((m.points - mid) ** 2).sum(1, keepdims=True) / 2.4 ** 2)
         flat = False
-        for k in (int(most * 2.2), most, most // 5):       # from very near, near and far
+        for k in (int(most * 3), most, most // 5):       # from very near, near and far
             x = shrunk(m, int(k * .7) if flat and k == most else k, True, shape=shape)
             x = self.weld(x, k < most or flat)
             flat = k > most and len(x.points) > 1.8 * sum(len(t) for _, t in x.parts)      # every side with an edge of its own: only from very near
@@ -1160,37 +1258,53 @@ class Scene:
         self.sounds.append((rate, adpcm(np.append(v, np.zeros(-len(v) % 64)))))
 
     # ---------------------------------------------------------------- file
-    def lighter(self, which) -> None:
-        """Takes the finest version away from everything, or only from houses made out of pictures, and what nobody needs then"""
-        kinds = {v[0]: k for k, v in self.meshes.items()}
+    def lighter(self) -> None:
+        """Takes the finest version away from everything that is always in memory, and what nobody needs then"""
         for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
-            k = kinds[near]
-            house = k[0] == "photo" and k[1][0] not in ("tree", "shadow", "car")
-            if near != far and (house if which == "houses" else k[0] != "photo"):
+            if near != far:
                 self.placed[i] = far, far, least, when, seen, matrix, use[1], use[1], use[2]
                 if i in self.lights:
                     light, out = self.lights[i]
                     self.lights[i] = light, [out[1], out[1], out[2]]
-        new = {n: i for i, n in enumerate(sorted({n for x in self.placed for n in x[:3]}))}
+                if i in self.open:
+                    self.open[i] = [self.open[i][1], self.open[i][1], self.open[i][2]]
+        new = {n: i for i, n in enumerate(sorted({n for x in self.placed for n in x[:3]} | {v[0] for v in self.near.values()}))}
+        self.near = {i: (new[v[0]], *v[1:]) for i, v in self.near.items()}
         self.placed = [(*(new[n] for n in x[:3]), *x[3:]) for x in self.placed]
         self.meshes = {k: (new[v[0]], *v[1:]) for k, v in self.meshes.items() if v[0] in new}
 
     def write(self, most=0) -> bytes:
         """The whole file, or nothing if more than this would have to be in memory"""
         there = [t for t in self.textures.values() if t]
-        meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
+        meshes_ = {v[0]: v[1] for v in self.meshes.values()}
+        only = {v[0] for v in self.near.values()} - {n for x in self.placed for n in x[:3]}       # these stay on the disc
+        new = {n: i for i, n in enumerate(sorted(set(meshes_) - only))}
+        meshes = [(i, meshes_[n]) for n, i in new.items()]
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS8", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS9", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes() + P("<3f", *self.haze)
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
         body = [body]
         norm = baked.usual([(area, *v[0][:2]) for area, v in self.lights.values()]) if self.lights else 1
+        bits = lambda v: np.append(v, np.zeros(len(v) % 2, np.uint16)).astype("<u2").tobytes()       # noqa: E731
+        more, holes = [], []                    # what stays on the disc until somebody is near, and where in the file it says so
+        size = len(body[0])
         for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
-            body.append(P("<IIIff", near, far, least, when, seen) + matrix[:3].astype("<f4").tobytes() + P("<III", *map(len, use)) + b"".join(P(f"<{len(x)}I", *x) for x in use))
-            light = b"".join(baked.packed(baked.steps(*v, norm)) for v in self.lights[i][1]) if i in self.lights else b""
-            body.append(P("<I", len(light)) + light)
+            one = P("<IIIff", new[near], new[far], new[least], when, seen) + matrix[:3].astype("<f4").tobytes() + P("<III", *map(len, use)) + b"".join(P(f"<{len(x)}I", *x) for x in use)
+            light, sun = b"", b""
+            if i in self.open:
+                light, sun = b"".join(baked.packed(v) for v, _ in self.open[i]), b"".join(bits(v) for _, v in self.open[i])
+            elif i in self.lights:
+                light = b"".join(baked.packed(baked.steps(*v, norm)) for v in self.lights[i][1])
+            one += P("<II", len(light), len(sun)) + light + sun + b"\0" * 8
+            if i in self.near:
+                n, used, *lights = self.near[i]
+                more.append(meshes_[n] + P(f"<I{len(used)}I", len(used), *used) + (P("<I", 1) + baked.packed(lights[0][0]) + bits(lights[0][1]) if lights else P("<I", 0)))
+                holes.append(size + len(one) - 8)
+            body.append(one)
+            size += len(one)
         body = b"".join(body) + b"".join(self.figures)
         for rate, data in self.sounds:
             body += P("<II", rate, len(data))
@@ -1199,18 +1313,38 @@ class Scene:
         for place, colour, reach in self.lamps:
             body += P("<3fIf", *place, sum(int(255 * min(1, max(0, c))) << k for c, k in zip(colour, (16, 8, 0))), reach)
         body += P("<I", len(self.meadows)) + b"".join(self.meadows)
-        at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
+        at = len(head) + len(body) + 20 * len(there) + 4 * len(self.sounds)
         at += -at % 32
         self.core = at                          # textures and sounds behind it go straight to their chips
         if most and at > most:
             return b""
-        table, blob = b"", b""
-        for t in self.finish():
-            table += P("<III", t.form | self.squeeze << 2, t.size, at + len(blob))
+        table, blob, all_ = [], bytearray(), self.finish()
+        for t in all_:
+            table.append([t.form | self.squeeze << 2 | (1 + t.turn << 3 if t.day else 0), t.size, at + len(blob), 0, 0])
             blob += t.data
         sounds = b""
         for _, data in self.sounds:
             sounds += P("<I", at + len(blob))
             blob += data + b"\0" * (-len(data) % 32)
+        for t, row in zip(all_, table):         # what is only read when somebody comes close, each from the beginning of a sector of the disc
+            if t.fine:
+                blob += b"\0" * (-(at + len(blob)) % 2048)
+                row[3:] = t.fine[0], at + len(blob)
+                blob += t.fine[1]
+        days = {}
+        for t, row in zip(all_, table):
+            if t.day:
+                if id(t.day) not in days:       # the two that take turns have the same pictures
+                    blob += b"\0" * (-(at + len(blob)) % 2048)
+                    days[id(t.day)] = at + len(blob)
+                    for data in t.day:
+                        blob += data + b"\0" * (-len(data) % 2048)
+                row[3:] = len(t.day), days[id(t.day)]
+        table, body = b"".join(P("<5I", *row) for row in table), bytearray(body)
+        for where, data in zip(holes, more):
+            blob += b"\0" * (-(at + len(blob)) % 2048)
+            struct.pack_into("<II", body, where, at + len(blob), len(data))
+            blob += data
+        blob += b"\0" * (-(at + len(blob)) % 2048)
         out = head + table + sounds + body
         return out + b"\0" * (at - len(out)) + blob
