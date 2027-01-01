@@ -22,6 +22,6 @@
 #define JS_IDLE   3          /* waits for somebody else */
 #ifndef __ASSEMBLER__
 extern struct Sh2JitStats { int blocks, guest, host, flushes, killed, stepped, enters, idle; } sh2_stats;
-int sh2_is_code(unsigned long pc); void *sh2_code_base(void); void sh2_dump(int at, int n);
+int sh2_is_code(unsigned long pc); int sh2_soft(const void *host, int n); void *sh2_code_base(void); void sh2_dump(int at, int n);
 extern int sh2_exact;                            /* for the test: loops that wait are not cut short */
 #endif

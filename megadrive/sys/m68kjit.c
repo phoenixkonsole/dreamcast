@@ -762,6 +762,11 @@ static int only_waits(void) {
 	return back;
 }
 
+/* a program that puts something into an instruction that is just ahead, e.g. the address of a jump: the block ends before it */
+static int writes_to(u32 p, int len) {
+	for (int i = 0; i < nops; i++) if (ops[i].d.m == 7 && (ops[i].d.x & 0xFFFFFF) < p + len && (ops[i].d.x & 0xFFFFFF) + 4 > p) return 1;
+	return 0;
+}
 static Block *translate(u32 pc) {
 	int most = MOST;
 again:
@@ -769,7 +774,9 @@ again:
 	u32 p = pc; nops = 0;
 	int out = ALL, closed = 0;
 	while (nops < most) {
-		Op *f = ops + nops; decode(p, f); at_pc[nops++] = p; p += f->len;
+		Op *f = ops + nops; decode(p, f);
+		if (writes_to(p, f->len)) break;
+		at_pc[nops++] = p; p += f->len;
 		if (f->kind == INTERP || f->kind == RTS) { closed = 1; break; }
 		u32 to = 0;
 		if (f->kind == BCC && !f->cc || f->kind == BSR) to = f->to;
@@ -780,7 +787,7 @@ again:
 		if (known) { out = known_page(to) ? live_at(to, 1) : ALL; closed = 1; break; }
 		p = to;
 	}
-	if (nops == most && !closed) out = live_at(p, 1);
+	if (!closed && (nops == most || writes_to(p, 2))) out = live_at(p, 1);
 	at_pc[nops] = p;
 	for (int i = nops; i--; ) {
 		Op *f = ops + i;
@@ -825,6 +832,10 @@ static void flush_all(void) {
 	m68k_flush(&cpu_main); m68k_flush(&cpu_sub); memset(m68k_code, 0, MEMORY / 16); memset(m68k_pages, 0, sizeof m68k_pages);
 	for (int i = 0; i < 256; i++) { cpu_main.map[i].wr = (u8 *)((u32)cpu_main.map[i].wr & ~1); cpu_sub.map[i].wr = (u8 *)((u32)cpu_sub.map[i].wr & ~1); }
 }
+/* With the marks of old programs left behind, each write to what has long been something else would throw everything away again */
+static void flush_now(c68k_struc *c) {
+	struct Jit *other = jits + (JIT(c) == jits); if (!other->native && (other->flush_wanted || !other->nblocks)) flush_all(); else m68k_flush(c);
+}
 /* lets the code stop at its next jump. Returns whether it is running */
 int m68k_stop(c68k_struc *c) {
 	if (!JIT(c)->native) return 0;
@@ -854,7 +865,7 @@ s32 m68_c_rw(u32 a, c68k_struc *c) { u8 *p = RD(a); return p ? *(s16 *)(p + (a &
 u32 m68_c_rl(u32 a, c68k_struc *c) { u32 h = m68_c_rw(a, c); return h << 16 | (u16)m68_c_rw(a + 2, c); }
 void m68_c_wb(u32 a, u32 v, c68k_struc *c) {
 	u8 *p = WR(a); if (!p) { c->Write_Byte(a & 0xFFFFFF, v & 255); return; }
-	p += (a & 0xFFFF) ^ 1; if (*p == (u8)v) return; *p = v; m68k_check(p);
+	if (!(v & 255) && (a >> 18 & 63) == 0x21) return; p += (a & 0xFFFF) ^ 1; if (*p == (u8)v) return; *p = v; m68k_check(p);
 }
 struct M68kStream m68k_stream; unsigned m68k_port = ~0u; int (*m68k_port_to)(unsigned v);
 void m68_c_ww(u32 a, u32 v, c68k_struc *c) {
@@ -889,7 +900,7 @@ int m68k_run(c68k_struc *c, int cycles) {
 	if (!me->blocks) { if (start(me)) return m68k_interpret(c, cycles); m68k_flush(c); }
 	if (c->Status & (C68K_HALTED | C68K_WAITING)) { if (!(c->IRQLine == 7 || c->IRQLine > (s32)c->flag_I)) return cycles; c->Status = 0; }
 	c->Status |= C68K_RUNNING;
-	if (me->flush_wanted) { if (jits[0].flush_wanted && jits[1].flush_wanted) flush_all(); else m68k_flush(c); }
+	if (me->flush_wanted) flush_now(c);
 	u32 pc = (u32)(c->PC - c->BasePC) & 0xFFFFFF; struct M68kJitStats *st = m68k_stats + (me - jits);
 	while (left > 0) {
 		Block *k = NULL; int flushes = st->flushes;
@@ -904,13 +915,13 @@ int m68k_run(c68k_struc *c, int cycles) {
 			}
 			if (c->hle && !(pc & 1) && !(c->IRQLine > (s32)c->flag_I)) {      /* a call of the firmware, without the long way */
 				u32 op = word(pc); m68k_set_pc(c, pc + 2); c->before = cycles - left; int done = op >> 12 == 10 && c->hle(pc, op); c->before = 0;
-				if (done) { left -= HLE_CYCLES(op); st->interpreted++; pc = (u32)(c->PC - c->BasePC) & 0xFFFFFF; link = NULL; if (me->flush_wanted) m68k_flush(c); continue; }
+				if (done) { left -= HLE_CYCLES(op); st->interpreted++; pc = (u32)(c->PC - c->BasePC) & 0xFFFFFF; link = NULL; if (me->flush_wanted) flush_now(c); continue; }
 			}
 			m68k_set_pc(c, pc); c->before = cycles - left; left -= m68k_interpret(c, 1); st->interpreted++; c->before = 0;
 			pc = (u32)(c->PC - c->BasePC) & 0xFFFFFF; link = NULL;
 			if (c->Status & (C68K_HALTED | C68K_WAITING)) { left = 0; break; }
 			c->Status |= C68K_RUNNING;
-			if (me->flush_wanted) m68k_flush(c);
+			if (me->flush_wanted) flush_now(c);
 			continue;
 		}
 		if (link && flushes == st->flushes) *link = (u32)k->code;
@@ -918,7 +929,7 @@ int m68k_run(c68k_struc *c, int cycles) {
 		int same = st->flushes; st->enters++; c->CycleToDo = cycles; c->CycleSup = 0; c->CycleIO = left; me->native = 1;
 		left = m68_enter(left, k->code, c, me->hash) + c->CycleSup; c->CycleSup = 0; me->native = 0;
 		pc = m68_pc & 0xFFFFFF; int why = m68_why; st->why[why]++;
-		if (me->flush_wanted) m68k_flush(c); else if (why == L68_LINK && same == st->flushes) link = m68_record;      /* the other processor may have run in between, and with it all code gone */
+		if (me->flush_wanted) flush_now(c); else if (why == L68_LINK && same == st->flushes) link = m68_record;      /* the other processor may have run in between, and with it all code gone */
 		if (why == L68_INTERP) goto one;
 	}
 	m68k_set_pc(c, pc); c->Status &= ~C68K_RUNNING;

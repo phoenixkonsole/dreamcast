@@ -22,6 +22,7 @@ typedef struct Sh2 {
 	struct Sh2Page { uintptr_t rd, wr; } *map;      /* for each 64 KB: what makes an address one of this machine, 0: none */
 } Sh2;
 extern Sh2 sh2[2];
+#define SH2_PICTURE(a) (((a) >> 24 & 0x1F) == 4)      /* bytes of 0 change nothing there */
 #define SH2_SDRAM 0x40000
 #define SH2_MEMORY (SH2_SDRAM + 0x20000)  /* the SDRAM and the two caches as memory, 64 KB for each */
 extern u8 *sh2_memory; extern u16 mars_comm[8];

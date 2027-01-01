@@ -15,6 +15,7 @@ static __attribute__((noinline, unused)) u32 C68K_RB_(c68k_struc *CPU, u32 a) { 
 static __attribute__((noinline, unused)) u32 C68K_RW_(c68k_struc *CPU, u32 a) { u8 *p = CPU->map[a >> 16 & 255].rd; return p ? *(u16 *)(p + (a & 0xFFFE)) : CPU->Read_Word(a & 0xFFFFFE); }
 static __attribute__((noinline, unused)) void C68K_WB_(c68k_struc *CPU, u32 a, u32 d) {
 	pointer p = (pointer)CPU->map[a >> 16 & 255].wr; if (!p) { CPU->Write_Byte(a & 0xFFFFFF, d & 255); return; }
+	if (!(d & 255) && (a >> 18 & 63) == 0x21) return;      /* the picture of the 32X: bytes of 0 change nothing */
 	u8 *q = (u8 *)(p & ~(pointer)1) + ((a & 0xFFFF) ^ 1); if (p & 1) { if (*q == (u8)d) return; m68k_check(q); } *q = d;
 }
 static __attribute__((noinline, unused)) void C68K_WW_(c68k_struc *CPU, u32 a, u32 d) {

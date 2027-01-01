@@ -51,7 +51,7 @@ void sh2_touch(u32 at, u32 n) { }
 void sh2_flush(void) { }
 int sh2_run(Sh2 *s, int cycles) { return sh2_interpret(s, cycles); }
 #endif
-void sh2_w8(Sh2 *s, u32 a, u32 v) { MAPPED(wr) { *(u8 *)(d + (a ^ 1)) = v; WRITTEN(1); } else slow_write(s, a, v & 0xFF, 1); }
+void sh2_w8(Sh2 *s, u32 a, u32 v) { if (!(v & 0xFF) && SH2_PICTURE(a)) return; MAPPED(wr) { *(u8 *)(d + (a ^ 1)) = v; WRITTEN(1); } else slow_write(s, a, v & 0xFF, 1); }
 void sh2_w16(Sh2 *s, u32 a, u32 v) { a &= ~1; MAPPED(wr) { *(u16 *)(d + a) = v; WRITTEN(2); } else slow_write(s, a, v & 0xFFFF, 2); }
 void sh2_w32(Sh2 *s, u32 a, u32 v) { a &= ~3; MAPPED(wr) { *(u16 *)(d + a) = v >> 16; *(u16 *)(d + a + 2) = v; WRITTEN(4); } else slow_write(s, a, v, 4); }
 
@@ -76,6 +76,12 @@ void sh2_timers(Sh2 *s) {
 	if (C(0xFE80) & 0x20) wdt_look(s);
 	if (s->frt_flags | s->wdt_flag) sh2_irq(s);
 }
+/* The serial lines of the two are tied together. A byte is over at once: the sender is always done. SSR keeps only what the receiver has */
+static int serial_state(Sh2 *s) { return (C(0xFE04) & 0x78) | 0x84; }
+static void serial_send(Sh2 *s) {
+	Sh2 *to = &sh2[!s->id]; u8 *c = to->chip; if (!(C(0xFE02) & 0x20) || !(c[2] & 0x10)) return;
+	if (c[4] & 0x40) c[4] |= 0x20; else { c[5] = C(0xFE03); c[4] |= 0x40; } sh2_irq(to);
+}
 void sh2_irq(Sh2 *s) {
 	int l = s->ext, v = 64 + (l >> 1), k;
 #define WANTS(level, vec) if ((k = (level)) > l) { l = k; v = (vec); }
@@ -85,6 +91,7 @@ void sh2_irq(Sh2 *s) {
 	int f = s->frt_flags & C(0xFE10);
 	if (f & 12) WANTS(C(0xFE60) & 15, C(0xFE67) & 127)
 	if (f & 2) WANTS(C(0xFE60) & 15, C(0xFE68) & 127)
+	if (C(0xFE02) & 0xC4) { int e = C(0xFE02), t = serial_state(s), p = C(0xFE60) >> 4; if (e & 0x40 && t & 0x38) WANTS(p, C(0xFE62) & 127) if (e & 0x40 && t & 0x40) WANTS(p, C(0xFE63) & 127) if (e & 0x80) WANTS(p, C(0xFE64) & 127) if (e & 4) WANTS(p, C(0xFE65) & 127) }
 	s->level = l; s->vector = v; if (l > (int)SH2_LEVEL(s)) s->asleep = 0;
 }
 void sh2_take_irq(Sh2 *s) {
@@ -143,7 +150,7 @@ static u32 chip_long(Sh2 *s, u32 a) {
 }
 static u32 chip_byte(Sh2 *s, u32 a) {
 	switch (a & 0xFFFF) {
-	case 0xFE04: return 0x84;                     /* serial: nothing to send, nothing there */
+	case 0xFE04: return serial_state(s);
 	case 0xFE11: frt_look(s); return s->frt_flags | (C(0xFE11) & 1);
 	case 0xFE12: frt_look(s); s->frt_tmp = frt_count(s); return s->frt_tmp >> 8 & 255; case 0xFE13: return s->frt_tmp & 255;
 	case 0xFE14: case 0xFE15: return s->ocr[C(0xFE17) >> 4 & 1] >> (a & 1 ? 0 : 8) & 255;
@@ -182,13 +189,14 @@ static void chip_write(Sh2 *s, u32 a, u32 v, int size) {
 	if (size == 4) { chip_write(s, a, v >> 16, 2); chip_write(s, a + 2, v & 0xFFFF, 2); return; }
 	if (size == 2) { chip_write(s, a, v >> 8, 1); chip_write(s, a + 1, v & 0xFF, 1); return; }
 	switch (a & 0xFFFF) {
+	case 0xFE04: C(0xFE04) &= v; if (!(v & 0x80)) serial_send(s); sh2_irq(s); return; case 0xFE05: return;
 	case 0xFE11: frt_look(s); s->frt_flags &= v | ~0x8E; C(0xFE11) = v & 1; sh2_irq(s); return;
 	case 0xFE12: s->frt_tmp = v << 8; return; case 0xFE13: s->frt_base = (s->frt_tmp & 0xFF00) | v; s->frt_at = sh2_now(s); return;
 	case 0xFE14: s->ocr[C(0xFE17) >> 4 & 1] = (s->ocr[C(0xFE17) >> 4 & 1] & 0xFF) | v << 8; return;
 	case 0xFE15: s->ocr[C(0xFE17) >> 4 & 1] = (s->ocr[C(0xFE17) >> 4 & 1] & 0xFF00) | v; return;
 	case 0xFE16: frt_look(s); C(0xFE16) = v; s->frt_at = sh2_now(s); return;
 	}
-	s->chip[o] = v; if (o == 0x10 || o == 0x60 || o >= 0xE0) sh2_irq(s);
+	s->chip[o] = v; if (o == 2 || o == 0x10 || o == 0x60 || o >= 0xE0) sh2_irq(s);
 }
 void sh2_reset(Sh2 *s) {
 	struct Sh2Page *map = s->map; u16 *cache = s->cache; void *hash = s->hash; int id = s->id; memset(s, 0, sizeof *s); s->map = map; s->cache = cache; s->hash = hash; s->id = id;
