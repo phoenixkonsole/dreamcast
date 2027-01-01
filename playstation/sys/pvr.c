@@ -2057,6 +2057,12 @@ static void pvr_start_scene(pvr_list_t list)
 __pvr
 static void poly_enqueue(pvr_list_t list, const struct poly *poly)
 {
+	/* A film with 24 bits per pixel is shown as it is in memory. What is
+	 * drawn meanwhile would begin a scene that nobody ends: every later
+	 * picture would wait for it in vain. */
+	if (unlikely(screen_bpp == 24))
+		return;
+
 	if (!WITH_HYBRID_RENDERING || likely(list == PVR_LIST_PT_POLY)) {
 		if (unlikely(pvr.new_frame))
 			pvr_start_scene(list);
@@ -3067,8 +3073,10 @@ int renderer_do_cmd_list(uint32_t *list, int list_len, uint32_t *ex_regs,
 				w = 1;
 				h = 1;
 			} else {
-				w = pbuffer->U2[4 + 2 * !!textured];
-				h = pbuffer->U2[5 + 2 * !!textured];
+				/* The size has 10 and 9 bits. With the others a
+				 * sprite could keep the GPU busy for a minute. */
+				w = pbuffer->U2[4 + 2 * !!textured] & 0x3ff;
+				h = pbuffer->U2[5 + 2 * !!textured] & 0x1ff;
 			}
 
 			gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
@@ -3278,6 +3286,11 @@ static void pvr_render_modifier_volumes(void)
 }
 
 /* on_blank: the program draws into the picture that is on the screen, and this is the vertical blank */
+bool hw_render_pending(void)
+{
+	return !pvr.new_frame || pvr.polybuf_cnt_start;
+}
+
 void hw_render_picture(bool on_blank)
 {
 	process_gpu_commands();

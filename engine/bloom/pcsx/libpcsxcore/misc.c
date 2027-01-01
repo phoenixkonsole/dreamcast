@@ -230,6 +230,7 @@ int LoadCdromMainExe(const char *exe_save_path) {
 	u32 cnf_tcb = 4;
 	u32 cnf_event = 16;
 	u32 cnf_stack = 0;
+	u32 demo_sector = 0;	/* Dreamcast: what the menu of a demo disc hands to a demo, if the disc is changed to start one itself */
 	u32 t_addr;
 	u32 t_size;
 	u32 sp = 0;
@@ -267,12 +268,15 @@ int LoadCdromMainExe(const char *exe_save_path) {
 		// read the SYSTEM.CNF
 		READTRACK();
 		buf[1023] = 0;
+		/* to look for a program in a directory reads other sectors into this buffer */
+		char cnf[1024 - 12];
+		memcpy(cnf, buf + 12, sizeof(cnf));
 
-		ret = sscanf((char *)buf + 12, "BOOT = cdrom:\\%255s", exename);
+		ret = sscanf(cnf, "BOOT = cdrom:\\%255s", exename);
 		if (ret < 1 || GetCdromFile(mdir, time, exename) == -1) {
-			ret = sscanf((char *)buf + 12, "BOOT = cdrom:%255s", exename);
+			ret = sscanf(cnf, "BOOT = cdrom:%255s", exename);
 			if (ret < 1 || GetCdromFile(mdir, time, exename) == -1) {
-				char *ptr = strstr((char *)buf + 12, "cdrom:");
+				char *ptr = strstr(cnf, "cdrom:");
 				if (ptr != NULL) {
 					ptr += 6;
 					while (*ptr == '\\' || *ptr == '/') ptr++;
@@ -287,9 +291,10 @@ int LoadCdromMainExe(const char *exe_save_path) {
 					return -1;
 			}
 		}
-		getFromCnf((char *)buf + 12, "TCB", &cnf_tcb);
-		getFromCnf((char *)buf + 12, "EVENT", &cnf_event);
-		getFromCnf((char *)buf + 12, "STACK", &cnf_stack);
+		getFromCnf(cnf, "TCB", &cnf_tcb);
+		getFromCnf(cnf, "EVENT", &cnf_event);
+		getFromCnf(cnf, "STACK", &cnf_stack);
+		getFromCnf(cnf, "DEMODIR", &demo_sector);
 		if (Config.HLE)
 			psxBiosCnfLoaded(cnf_tcb, cnf_event, cnf_stack);
 		else if (cnf_tcb > 4 || cnf_event > 16)
@@ -315,6 +320,14 @@ int LoadCdromMainExe(const char *exe_save_path) {
 	if (cnf_stack)
 		sp = cnf_stack;
 	SetBootRegs(tmpHead.h.pc0, tmpHead.h.gp0, sp);
+	if (demo_sector) {
+		/* argc 4, argv: interactive, seconds until it ends, first audio track, sector of its directory */
+		const u32 at = tmpHead.h.t_addr >= 0x80018000 ? 0x80010100 : 0x801fff80;
+		u32 *argv = (u32 *)PSXM(at);
+		argv[0] = 1; argv[1] = 600; argv[2] = 2; argv[3] = demo_sector;
+		psxRegs.GPR.n.a0 = 4; psxRegs.GPR.n.a1 = at;
+		SysPrintf("demo arguments at %08x, sector %u\n", at, demo_sector);
+	}
 
 	// Read the rest of the main executable
 	for (t_addr = tmpHead.h.t_addr, t_size = tmpHead.h.t_size; t_size & ~2047; ) {

@@ -9,7 +9,7 @@ P    := $(E)/pcsx
 KEY  := playstation
 OBJ  := $(OUT)/obj
 CODE_MB := 3
-DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(DEBUG),-DDEBUG=1)
+DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE) $(if $(PROFILE_LAST),-DPROFILE_LAST=$(PROFILE_LAST))) $(if $(DEBUG),-DDEBUG=1)
 
 BASE := $(KOS_CFLAGS) -O2 -fno-strict-aliasing -MMD -MP -w
 LIGHTNING := lightning jit_disasm jit_fallback jit_memory jit_names jit_note jit_print jit_rewind jit_size

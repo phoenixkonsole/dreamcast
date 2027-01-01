@@ -1813,6 +1813,19 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 		}
 
 		for (reg = 0; reg < 34; reg++) {
+			/* Dreamcast: an opcode has three registers at most,
+			 * and 64-bit shifts are slow */
+			if (reg < 32) {
+				u32 left = ((u32)mask_r | (u32)mask_w) >> reg;
+
+				if (!left) {
+					reg = 32;
+				} else {
+					for (; !(left & 1); left >>= 1)
+						reg++;
+				}
+			}
+
 			if (mask_r & BIT(reg)) {
 				if (dirty & BIT(reg) && last_w[reg] < last_sync) {
 					/* The register is dirty, and is read

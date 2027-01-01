@@ -829,3 +829,9 @@ R3000Acpu psxRec =
 	lightrec_plugin_apply_config,
 	lightrec_plugin_shutdown,
 };
+
+/* for a fault in compiled code: where to go on, so that the emulated CPU stops as at the end of a slice */
+void * lightrec_way_out(u32 pc)
+{
+	return lightrec_get_way_out(lightrec_state, pc);
+}

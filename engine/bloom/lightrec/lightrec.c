@@ -404,14 +404,72 @@ static void lightrec_rw_helper(struct lightrec_state *state,
 
 extern int playstation_fast_read(struct lightrec_state *state, u32 addr, u32 *value);
 
+/* Dreamcast: an opcode that reached hardware registers once comes here from then
+ * on, but it mostly is a pointer that walks through RAM or the scratch pad */
+static bool lightrec_rw_memory(struct lightrec_state *state, union code op)
+{
+	u32 addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm), ret;
+	u32 data = state->regs.gpr[op.i.rt];
+	const struct lightrec_mem_map *map;
+	void *host;
+
+	if (addr < 0x200000)
+		map = &state->maps[PSX_MAP_KERNEL_USER_RAM];
+	else if ((addr & ~0x3ff) == 0x1f800000)
+		map = &state->maps[PSX_MAP_SCRATCH_PAD];
+	else
+		return false;
+
+	host = map->address + (addr - map->pc);
+
+	switch (op.i.op) {
+	case OP_SB:
+		lightrec_default_sb(state, op.opcode, host, addr, data);
+		return true;
+	case OP_SH:
+		lightrec_default_sh(state, op.opcode, host, addr, data);
+		return true;
+	case OP_SW:
+		lightrec_default_sw(state, op.opcode, host, addr, data);
+		return true;
+	case OP_LB:
+		ret = (s32) *(s8 *) host;
+		break;
+	case OP_LBU:
+		ret = *(u8 *) host;
+		break;
+	case OP_LH:
+		ret = (s32) *(s16 *) host;
+		break;
+	case OP_LHU:
+		ret = *(u16 *) host;
+		break;
+	case OP_LW:
+		ret = *(u32 *) host;
+		break;
+	default:
+		return false;
+	}
+
+	if (OPT_HANDLE_LOAD_DELAYS && unlikely(!state->in_delay_slot_n)) {
+		state->temp_reg = ret;
+		state->in_delay_slot_n = 0xff;
+	} else if (op.i.rt) {
+		state->regs.gpr[op.i.rt] = ret;
+	}
+	return true;
+}
+
 static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
 {
 	union code op = (union code) arg;
+	u32 addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm), ret;
+
+	if (addr - 0x1f801000 >= 0x1000 && lightrec_rw_memory(state, op))
+		return;
 
 	/* Dreamcast: programs read some registers again and again */
 	if (op.i.op == OP_LW || op.i.op == OP_LHU) {
-		u32 addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm), ret;
-
 		if (playstation_fast_read(state, addr, &ret)) {
 			if (op.i.op == OP_LHU)
 				ret = (u16) ret;
@@ -449,6 +507,9 @@ static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 
 	if (op_flag_movi(op->flags))
 		c.i.imm = 0;
+
+	if (LIGHTREC_FLAGS_GET_IO_MODE(op->flags) && lightrec_rw_memory(state, c))
+		return;
 
 	lightrec_rw_helper(state, c, &op->flags, block, offset);
 }
@@ -2183,4 +2244,11 @@ void lightrec_set_cycles_per_opcode(struct lightrec_state *state, u32 cycles)
 
 	if (ENABLE_THREADED_COMPILER)
 		lightrec_recompiler_unpause(state->rec);
+}
+
+void * lightrec_get_way_out(struct lightrec_state *state, u32 pc)
+{
+	state->next_pc = pc;
+	state->target_cycle = state->current_cycle;
+	return state->eob_wrapper_func;
 }

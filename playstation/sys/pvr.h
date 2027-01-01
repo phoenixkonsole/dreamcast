@@ -18,6 +18,7 @@ void pvr_renderer_shutdown(void);
 void hw_render_start(void);
 void hw_render_stop(_Bool overpaint);
 void hw_render_picture(_Bool on_blank);
+_Bool hw_render_pending(void);
 extern unsigned int frames_drawn;
 
 void invalidate_all_textures(void);

@@ -201,6 +201,8 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 		hw_render_picture(true);
 
 		if (bgr24) {
+			/* a picture that was not shown yet must not keep its scene open */
+			hw_render_picture(false);
 			invalidate_all_textures();
 			dc_alloc_pvram();
 		}
@@ -209,7 +211,8 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 	if (HARDWARE_ACCELERATED && !bgr24) {
 		if (frame_was_24bpp) {
 			pvr_mem_free(pvram);
-			hw_render_start();
+			if (!hw_render_pending())
+				hw_render_start();
 		}
 	} else {
 		vram = (void *)((uintptr_t)vram + offset);

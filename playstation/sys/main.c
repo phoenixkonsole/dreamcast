@@ -348,17 +348,20 @@ static void menu(void) {
 void playstation_ended(void) { printf("PS ended\n"); restart = disc_count > 1 ? 3 : 1; psxRegs.stop = 1; }
 
 #ifdef PROFILE
-/* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
-static uint16_t *hits; static unsigned hits_all, hits_jit, hits_heap; extern char _etext; extern void *code_buffer;
+/* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 (or PROFILE_LAST) on (tests/profile.py) */
+#ifndef PROFILE_LAST
+#define PROFILE_LAST 120
+#endif
+static uint32_t *hits; static unsigned hits_all, hits_jit, hits_heap; extern char _etext; extern void *code_buffer;
 static void sample(irq_t c, irq_context_t *x, void *a) {
 	timer_clear(TMU1); uint32_t pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++;
 	if (x->pc < (uint32_t)&_etext && pc < 0x200000) hits[pc >> 4]++; else if (x->pc - (uint32_t)code_buffer < CODE_BUFFER_SIZE) hits_jit++; else hits_heap++;
 }
 static void profile(void) {
-	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - PROFILE_LAST) { hits = calloc(0x20000, 4); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %u jit %u heap %u\n", hits_all, hits_jit, hits_heap);
-	for (int i = 0; i < 0x20000; i++) if (hits[i] * 20000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	for (int i = 0; i < 0x20000; i++) if ((uint64_t)hits[i] * 20000 > hits_all) printf("PROF %08x %u\n", 0x8C010000 + i * 16, hits[i]);
 	printf("PROF end\n");
 }
 #endif
@@ -397,7 +400,7 @@ void pl_frame_limit(void) {
 	if (++of == 60) {
 		uint32_t t = timer_ms_gettime64();
 		printf("PS %u: %u ms for 60 (busy %u) of %u, %u drawn, %ux%u-%u, sound %u keys %u blocks %u dry %u full, disc %u reads %u waits %u errors, idle %u%%, clock %u, compiled %u full %u, pc %08x\n", frames, (unsigned)(t - second), (unsigned)(busy / 1000), Config.PsxType ? 1200 : 1001, frames_drawn - drawn, (unsigned)(640 / screen_fw), (unsigned)(480 / screen_fh), screen_bpp,
-		       sound_stats.keys, sound_stats.blocks, sound_stats.dry, sound_stats.full, drive_stats.reads, drive_stats.waits, drive_stats.errors, (unsigned)(idle_skipped / (Config.PsxType ? 406428 : 338688)), clock_now * 100 / 1024, lightrec_compiled, lightrec_code_full, (unsigned)psxRegs.pc); idle_skipped = lightrec_compiled = 0;
+		       sound_stats.keys, sound_stats.blocks, sound_stats.dry, sound_stats.full, drive_stats.reads, drive_stats.waits, drive_stats.errors, (unsigned)(idle_skipped / (Config.PsxType ? 406428 : 338688)), clock_now * 100 / 1024, lightrec_compiled, lightrec_code_full, (unsigned)psxRegs.pc); { extern unsigned wild_count; extern uint32_t wild_where, wild_address; if (wild_count) printf("PS wild: %u, first at %08x address %08x (pc %08x)\n", wild_count, (unsigned)wild_where, (unsigned)wild_address, (unsigned)psxRegs.pc); wild_count = 0; } { extern uint32_t idle_count[6]; printf("PS idle: asked %u known %u short %u resting %u vain %u new %u\n", (unsigned)idle_count[0], (unsigned)idle_count[1], (unsigned)idle_count[2], (unsigned)idle_count[3], (unsigned)idle_count[4], (unsigned)idle_count[5]); memset(idle_count, 0, sizeof idle_count); } idle_skipped = lightrec_compiled = 0;
 		memset(&sound_stats, 0, sizeof sound_stats); memset(&drive_stats, 0, sizeof drive_stats); second = t; of = 0; busy = 0; drawn = frames_drawn;
 	}
 #endif

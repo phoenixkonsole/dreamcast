@@ -353,22 +353,28 @@ static inline void putlinebw15(u16 *image, int *Yblk) {
 	}
 }
 
-static inline void putquadrgb15(u16 *image, int *Yblk, int Cr, int Cb) {
-	int Y, R, G, B;
-	int A = (mdec.reg0 & MDEC0_STP) ? 0x8000 : 0;
-	R = MULR(Cr);
-	G = MULG2(Cb, Cr);
-	B = MULB(Cb);
+/* The top bits of every possible int, clamped: a look into a table instead of two comparisons, of which the SH-4 guesses one wrong */
+static u8 clamp_tab8[4096], clamp_tab5[512];
+static void clamp_init(void) {
+	int i;
+	for (i = 0; i < 4096; i++) clamp_tab8[i] = clamp8(i - 2048);
+	for (i = 0; i < 512; i++) clamp_tab5[i] = clamp5(i - 256);
+}
 
-	// added transparency
-	Y = MULY(Yblk[0]);
-	image[0] = MAKERGB15(CLAMP_SCALE5(Y + R), CLAMP_SCALE5(Y + G), CLAMP_SCALE5(Y + B), A);
-	Y = MULY(Yblk[1]);
-	image[1] = MAKERGB15(CLAMP_SCALE5(Y + R), CLAMP_SCALE5(Y + G), CLAMP_SCALE5(Y + B), A);
-	Y = MULY(Yblk[8]);
-	image[16] = MAKERGB15(CLAMP_SCALE5(Y + R), CLAMP_SCALE5(Y + G), CLAMP_SCALE5(Y + B), A);
-	Y = MULY(Yblk[9]);
-	image[17] = MAKERGB15(CLAMP_SCALE5(Y + R), CLAMP_SCALE5(Y + G), CLAMP_SCALE5(Y + B), A);
+static inline void putquadrgb15(u16 *image, int *Yblk, int Cr, int Cb) {
+	const u8 *const tab = clamp_tab5 + 256;
+	const int A = (mdec.reg0 & MDEC0_STP) ? 0x8000 : 0;
+	const int R = MULR(Cr) + (1 << 22), G = MULG2(Cb, Cr) + (1 << 22), B = MULB(Cb) + (1 << 22);
+	int Y;
+
+#define PUT(at, from) \
+	Y = MULY(Yblk[from]); \
+	image[at] = MAKERGB15(tab[(Y + R) >> 23], tab[(Y + G) >> 23], tab[(Y + B) >> 23], A);
+	PUT(0, 0)
+	PUT(1, 1)
+	PUT(16, 8)
+	PUT(17, 9)
+#undef PUT
 }
 
 static inline void yuv2rgb15(int *blk, unsigned short *image) {
@@ -406,28 +412,20 @@ static inline void putlinebw24(u8 * image, int *Yblk) {
 }
 
 static inline void putquadrgb24(u8 * image, int *Yblk, int Cr, int Cb) {
-	int Y, R, G, B;
+	const u8 *const tab = clamp_tab8 + 2048;
+	const int R = MULR(Cr) + (1 << 19), G = MULG2(Cb, Cr) + (1 << 19), B = MULB(Cb) + (1 << 19);
+	int Y;
 
-	R = MULR(Cr);
-	G = MULG2(Cb,Cr);
-	B = MULB(Cb);
-
-	Y = MULY(Yblk[0]);
-	image[0 * 3 + 0] = CLAMP_SCALE8(Y + R);
-	image[0 * 3 + 1] = CLAMP_SCALE8(Y + G);
-	image[0 * 3 + 2] = CLAMP_SCALE8(Y + B);
-	Y = MULY(Yblk[1]);
-	image[1 * 3 + 0] = CLAMP_SCALE8(Y + R);
-	image[1 * 3 + 1] = CLAMP_SCALE8(Y + G);
-	image[1 * 3 + 2] = CLAMP_SCALE8(Y + B);
-	Y = MULY(Yblk[8]);
-	image[16 * 3 + 0] = CLAMP_SCALE8(Y + R);
-	image[16 * 3 + 1] = CLAMP_SCALE8(Y + G);
-	image[16 * 3 + 2] = CLAMP_SCALE8(Y + B);
-	Y = MULY(Yblk[9]);
-	image[17 * 3 + 0] = CLAMP_SCALE8(Y + R);
-	image[17 * 3 + 1] = CLAMP_SCALE8(Y + G);
-	image[17 * 3 + 2] = CLAMP_SCALE8(Y + B);
+#define PUT(at, from) \
+	Y = MULY(Yblk[from]); \
+	image[at * 3 + 0] = tab[(Y + R) >> 20]; \
+	image[at * 3 + 1] = tab[(Y + G) >> 20]; \
+	image[at * 3 + 2] = tab[(Y + B) >> 20];
+	PUT(0, 0)
+	PUT(1, 1)
+	PUT(16, 8)
+	PUT(17, 9)
+#undef PUT
 }
 
 static void yuv2rgb24(int *blk, u8 *image) {
@@ -454,6 +452,7 @@ static void yuv2rgb24(int *blk, u8 *image) {
 }
 
 void mdecInit(void) {
+	clamp_init();
 	memset(&mdec, 0, sizeof(mdec));
 	memset(iq_y, 0, sizeof(iq_y));
 	memset(iq_uv, 0, sizeof(iq_uv));

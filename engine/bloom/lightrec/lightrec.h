@@ -142,6 +142,7 @@ __api struct lightrec_state *lightrec_init(char *argv0,
 					   size_t nb,
 					   const struct lightrec_ops *ops);
 
+__api void * lightrec_get_way_out(struct lightrec_state *state, u32 pc);
 __api void lightrec_destroy(struct lightrec_state *state);
 
 __api u32 lightrec_execute(struct lightrec_state *state,

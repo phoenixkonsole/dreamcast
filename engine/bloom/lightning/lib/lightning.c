@@ -207,6 +207,7 @@ _jit_get_reg(jit_state_t *_jit, jit_int32_t regspec)
     jit_int32_t		spec;
     jit_int32_t		regno;
 
+    jit_live_sync();
     spec = regspec & ~(jit_class_chk|jit_class_nospill);
     if (spec & jit_class_named) {
 	regno = jit_regno(spec);
@@ -321,6 +322,9 @@ _jit_get_reg(jit_state_t *_jit, jit_int32_t regspec)
 		jit_regset_setbit(&_jitc->regarg, regno);
 		jit_regset_setbit(&_jitc->regsav, regno);
 		jit_save(regno);
+#if __sh__
+		_jitc->patched = 1;
+#endif
 		return (jit_regno_patch|regno);
 	    }
 	}
@@ -914,7 +918,7 @@ jit_new_state(void)
     jit_alloc((jit_pointer_t *)&_jitc->patches.ptr,
 	      (_jitc->patches.length = 64) * sizeof(jit_patch_t));
     jit_alloc((jit_pointer_t *)&_jitc->functions.ptr,
-	      (_jitc->functions.length = 16) * sizeof(jit_function_t));
+	      (_jitc->functions.length = 2) * sizeof(jit_function_t));
     jit_alloc((jit_pointer_t *)&_jitc->pool.ptr,
 	      (_jitc->pool.length = 16) * sizeof(jit_node_t*));
     jit_alloc((jit_pointer_t *)&_jitc->blocks.ptr,
@@ -2046,9 +2050,18 @@ _jit_optimize(jit_state_t *_jit)
 	}
     }
 
+#if __sh__
+    /* Dreamcast: nothing to patch as long as no register was asked for */
+    if (_jitc->patched)
+#endif
     patch_registers();
+    /* Dreamcast: Lightrec keeps track of its registers itself. Searching for
+     * loads and moves that can be saved took a tenth of the time to compile,
+     * and the code did not run any faster for it. */
+#if !__sh__
     if (simplify())
 	todo = 1;
+#endif
 
     for (node = _jitc->head; node; node = node->next) {
 	mask = jit_classify(node->code);
@@ -2309,6 +2322,94 @@ _jit_regarg_set(jit_state_t *_jit, jit_node_t *node, jit_int32_t value)
 	}
     }
 }
+
+#if __sh__
+void
+_jit_live_sync(jit_state_t *_jit)
+{
+    jit_node_t		*node;
+    jit_node_t		*here = _jitc->live_node;
+    jit_int32_t		 value;
+
+    /* Same as jit_reglive(), except that what becomes of the registers that
+     * were overwritten is only found out once, at the end. */
+    for (node = _jitc->live_from; node && node != here; node = node->next) {
+	switch (node->code) {
+	    case jit_code_label:	case jit_code_prolog:	case jit_code_epilog:
+	    case jit_code_callr:	case jit_code_calli:
+		jit_reglive(node);
+		if (node->code == jit_code_callr || node->code == jit_code_calli) {
+		    for (value = 0; value < _jitc->reglen; value++) {
+			if (!(jit_class(_rvs[value].spec) & jit_class_sav) ||
+			    jit_regset_tstbit(&_jitc->reglive, value))
+			    jit_regset_clrbit(&_jitc->regmask, value);
+		    }
+		}
+		else
+		    jit_regset_set_ui(&_jitc->regmask, 0);
+		break;
+	    case jit_code_live:
+		/* from here on it is no longer seen that it was asked for */
+		jit_reglive(node);
+		jit_regset_setbit(&_jitc->reglive, node->u.w);
+		jit_regset_clrbit(&_jitc->regmask, node->u.w);
+		break;
+	    default:
+#define live_reg(regno, chg)						\
+		do {							\
+		    if (!((regno) & jit_regno_patch)) {			\
+			if (chg) {					\
+			    _jitc->reglive &= ~(1u << (regno));		\
+			    _jitc->regmask |= 1u << (regno);		\
+			}						\
+			else {						\
+			    _jitc->reglive |= 1u << (regno);		\
+			    _jitc->regmask &= ~(1u << (regno));		\
+			}						\
+		    }							\
+		} while (0)
+		value = jit_classify(node->code);
+		if (value & jit_cc_a0_reg) {
+		    if (value & jit_cc_a0_rlh) {
+			live_reg(node->u.q.l, value & jit_cc_a0_chg);
+			live_reg(node->u.q.h, value & jit_cc_a0_chg);
+		    }
+		    else
+			live_reg(node->u.w, value & jit_cc_a0_chg);
+		}
+		if (value & jit_cc_a1_reg) {
+		    if (value & jit_cc_a1_rlh) {
+			live_reg(node->v.q.l, 0);
+			live_reg(node->v.q.h, 0);
+		    }
+		    else
+			live_reg(node->v.w, value & jit_cc_a1_chg);
+		}
+		if (value & jit_cc_a2_reg) {
+		    if (value & jit_cc_a2_rlh) {
+			live_reg(node->w.q.l, 0);
+			live_reg(node->w.q.h, 0);
+		    }
+		    else
+			live_reg(node->w.w, value & jit_cc_a2_chg);
+		}
+#undef live_reg
+		break;
+	}
+    }
+
+    if (jit_regset_set_p(&_jitc->regmask)) {
+	jit_update(here, &_jitc->reglive, &_jitc->regmask);
+	/* any unresolved live state is considered as live */
+	jit_regset_ior(&_jitc->reglive, &_jitc->reglive, &_jitc->regmask);
+	jit_regset_set_ui(&_jitc->regmask, 0);
+    }
+
+    _jitc->live_from = here;
+    _jitc->live_known = 1;
+    jit_regarg_set(here, jit_classify(here->code));
+}
+#endif
 
 void
 _jit_regarg_clr(jit_state_t *_jit, jit_node_t *node, jit_int32_t value)
@@ -2724,10 +2825,21 @@ _jit_setup(jit_state_t *_jit, jit_block_t *block)
     jit_bool_t		 live;
     unsigned long	 value;
 
+#if __sh__
+    /* Dreamcast: the same for every block */
+    static jit_regset_t	 regs;
+    if (!regs) {
+	for (value = 0; value < _jitc->reglen; ++value)
+	    if (jit_class(_rvs[value].spec) & (jit_class_gpr|jit_class_fpr))
+		regs |= 1u << value;
+    }
+    block->regmask = regs;
+#else
     jit_regset_set_mask(&block->regmask, _jitc->reglen);
     for (value = 0; value < _jitc->reglen; ++value)
 	if (!(jit_class(_rvs[value].spec) & (jit_class_gpr|jit_class_fpr)))
 	    jit_regset_clrbit(&block->regmask, value);
+#endif
 
     for (node = block->label->next; node; node = node->next) {
 	switch (node->code) {

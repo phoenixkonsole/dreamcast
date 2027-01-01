@@ -643,6 +643,7 @@ _emit_code(jit_state_t *_jit)
     _jitc->reg_mask[1] = 0;
 
     jit_reglive_setup();
+    _jitc->live_from = _jitc->head;
 
     _jitc->consts.data = NULL;
     _jitc->consts.offset = _jitc->consts.length = 0;
@@ -812,7 +813,8 @@ _emit_code(jit_state_t *_jit)
 	prevw = _jit->pc.w;
 #endif
 	value = jit_classify(node->code);
-	jit_regarg_set(node, value);
+	_jitc->live_node = node;
+	_jitc->live_known = 0;
 	switch (node->code) {
 	    case jit_code_align:
 		/* Must align to a power of two */
@@ -1325,6 +1327,8 @@ _emit_code(jit_state_t *_jit)
 #endif
 	    restart_function:
 		_jitc->again = 0;
+		_jitc->live_from = _jitc->live_node = node;
+		_jitc->live_known = 0;
 		prolog(node);
 		break;
 	    case jit_code_epilog:
@@ -1509,11 +1513,13 @@ _emit_code(jit_state_t *_jit)
 		abort();
 	}
 
-	jit_regarg_clr(node, value);
+	if (_jitc->live_known)
+	    jit_regarg_clr(node, value);
 	assert(_jitc->regarg == 0);
 	assert(_jitc->synth == 0);
-	/* update register live state */
-	jit_reglive(node);
+	/* what is live before a label does not matter after it */
+	if (node->code == jit_code_label || node->code == jit_code_prolog)
+	    _jitc->live_from = node;
 
         _jitc->no_flag = !(node->flag & jit_flag_patch);
 

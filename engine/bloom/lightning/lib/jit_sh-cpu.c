@@ -175,7 +175,7 @@ enum sh4_read_mode {
     SH4_READ_GBR_R0,
 };
 
-typedef struct {
+typedef struct jit_sh4_instr {
     enum sh4_instr_type type    :3;
     enum sh4_instr_group group  :3;
     enum sh4_read_mode read     :5;
@@ -184,12 +184,10 @@ typedef struct {
     const char *name;
 } sh4_instr_t;
 
-typedef struct {
-    const sh4_instr_t *instr;
-    jit_uint16_t op;
-    jit_uint16_t coef;			/* scheduling priority, see _flush() */
-    uint64_t read, write;		/* registers, see sh4_read_mask() */
-} sh4_code_t;
+/* Dreamcast: the decoded instructions stay in the buffer until they are
+ * emitted (they were decoded anew for every flush), and the registers are
+ * 32-bit masks: 64-bit shifts are slow on the SH-4. fr8 to fr15 share a bit. */
+typedef struct jit_sh4_code sh4_code_t;
 
 static const uint16_t sh4_instr_type_mask[];
 static const sh4_instr_t * sh4_instructions[];
@@ -852,13 +850,15 @@ static void _maybe_emit_frchg(jit_state_t *_jit);
 static void _maybe_emit_fschg(jit_state_t *_jit);
 #  define maybe_emit_fschg() _maybe_emit_fschg(_jit)
 
-#define RWMASK_T	BITLL(32)
-#define RWMASK_MACL	BITLL(33)
-#define RWMASK_MACH	BITLL(34)
-#define RWMASK_FPUL	BITLL(35)
-#define RWMASK_FPSCR	BITLL(36)
-#define RWMASK_GBR	BITLL(37)
-#define RWMASK_MEM	BITLL(38)
+#define RWMASK_FP	0x01ff0000u
+#define FPMASK(n)	(0x10000u << ((n) < 8 ? (n) : 8))
+#define RWMASK_T	(1u << 25)
+#define RWMASK_MACL	(1u << 26)
+#define RWMASK_MACH	(1u << 27)
+#define RWMASK_FPUL	(1u << 28)
+#define RWMASK_FPSCR	(1u << 29)
+#define RWMASK_GBR	(1u << 30)
+#define RWMASK_MEM	(1u << 31)
 
 #define OP_GET_N(op)	(((op) & 0x0f00) >> 8)
 #define OP_GET_M(op)	(((op) & 0x00f0) >> 4)
@@ -1141,41 +1141,42 @@ static jit_bool_t sh4_ls_is_mem_write(const sh4_instr_t *instr)
     }
 }
 
-static uint64_t sh4_read_mask(const sh4_code_t *code)
+static uint32_t sh4_read_mask(const sh4_code_t *code)
 {
-    uint64_t read = 0;
+    const sh4_instr_t *instr = code->instr;
+    uint32_t read = 0;
 
-    switch (code->instr->read) {
+    switch (instr->read) {
     case SH4_READ_NMT:
-        read |= BITLL(OP_GET_M(code->op));
+        read |= (1u << OP_GET_M(code->op));
     case SH4_READ_NT:
         read |= RWMASK_T;
         fallthrough;
     case SH4_READ_N:
-        read |= BITLL(OP_GET_N(code->op));
+        read |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_READ_NONE:
         break;
     case SH4_READ_NMR0:
-        read |= BITLL(OP_GET_N(code->op));
+        read |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_READ_MR0:
-        read |= BITLL(OP_GET_M(code->op));
+        read |= (1u << OP_GET_M(code->op));
         fallthrough;
     case SH4_READ_R0:
-        read |= BITLL(0);
+        read |= 1u;
         break;
     case SH4_READ_NM:
-        read |= BITLL(OP_GET_N(code->op));
+        read |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_READ_M:
-        read |= BITLL(OP_GET_M(code->op));
+        read |= (1u << OP_GET_M(code->op));
         break;
     case SH4_READ_T:
         read |= RWMASK_T;
         break;
     case SH4_READ_MT:
-        read |= RWMASK_T | BITLL(OP_GET_M(code->op));
+        read |= RWMASK_T | (1u << OP_GET_M(code->op));
         break;
     case SH4_READ_MACL:
         read |= RWMASK_MACL;
@@ -1187,64 +1188,65 @@ static uint64_t sh4_read_mask(const sh4_code_t *code)
         read |= RWMASK_FPUL;
         break;
     case SH4_READ_FNM:
-        read |= BITLL(16 + OP_GET_M(code->op));
+        read |= FPMASK(OP_GET_M(code->op));
         fallthrough;
     case SH4_READ_FN:
-        read |= BITLL(16 + OP_GET_N(code->op));
+        read |= FPMASK(OP_GET_N(code->op));
         break;
     case SH4_READ_N_FM:
-        read |= BITLL(OP_GET_N(code->op));
+        read |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_READ_FM:
-        read |= BITLL(16 + OP_GET_M(code->op));
+        read |= FPMASK(OP_GET_M(code->op));
         break;
     case SH4_READ_NR0FM:
-        read |= BITLL(0) | BITLL(OP_GET_N(code->op)) | BITLL(16 + OP_GET_M(code->op));
+        read |= 1u | (1u << OP_GET_N(code->op)) | FPMASK(OP_GET_M(code->op));
         break;
     case SH4_READ_FNFMFR0:
-        read |= BITLL(16) | BITLL(16 + OP_GET_N(code->op)) | BITLL(16 + OP_GET_M(code->op));
+        read |= 0x10000u | FPMASK(OP_GET_N(code->op)) | FPMASK(OP_GET_M(code->op));
         break;
     case SH4_READ_FPSCR:
         read |= RWMASK_FPSCR;
         break;
     case SH4_READ_GBR_R0:
-        read |= BITLL(0);
+        read |= 1u;
         fallthrough;
     case SH4_READ_GBR:
         read |= RWMASK_GBR;
         break;
     }
 
-    if (code->instr->group == SH4_GROUP_LS && sh4_ls_is_mem_read(code->instr))
+    if (instr->group == SH4_GROUP_LS && sh4_ls_is_mem_read(instr))
         read |= RWMASK_MEM;
 
     return read;
 }
 
-static uint64_t sh4_write_mask(const sh4_code_t *code)
+static uint32_t sh4_write_mask(const sh4_code_t *code)
 {
-    uint64_t write = 0;
+    const sh4_instr_t *instr = code->instr;
+    uint32_t write = 0;
 
-    switch (code->instr->write) {
+    switch (instr->write) {
     case SH4_WRITE_M_LOAD_N:
-        write |= BITLL(OP_GET_M(code->op));
+        write |= (1u << OP_GET_M(code->op));
         fallthrough;
     case SH4_WRITE_N:
     case SH4_LOAD_N:
-        write |= BITLL(OP_GET_N(code->op));
+        write |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_WRITE_NONE:
         break;
 
     case SH4_WRITE_NT:
-        write |= BITLL(OP_GET_N(code->op));
+        write |= (1u << OP_GET_N(code->op));
         fallthrough;
     case SH4_WRITE_T:
         write |= RWMASK_T;
         break;
 
     case SH4_WRITE_R0:
-        write |= BITLL(0);
+        write |= 1u;
         break;
 
     case SH4_WRITE_MACLH:
@@ -1260,41 +1262,42 @@ static uint64_t sh4_write_mask(const sh4_code_t *code)
         write |= RWMASK_FPUL;
         break;
     case SH4_WRITE_M_LOAD_FN:
-        write |= BITLL(OP_GET_M(code->op));
+        write |= (1u << OP_GET_M(code->op));
         fallthrough;
     case SH4_LOAD_FN:
     case SH4_WRITE_FN:
-        write |= BITLL(16 + OP_GET_N(code->op));
+        write |= FPMASK(OP_GET_N(code->op));
         break;
     case SH4_WRITE_FPSCR:
-        write |= 0xffff0000 | RWMASK_FPSCR;
+        write |= RWMASK_FP | RWMASK_FPSCR;
         break;
     case SH4_WRITE_GBR:
         write |= RWMASK_GBR;
         break;
     }
 
-    if (code->instr->group == SH4_GROUP_LS && sh4_ls_is_mem_write(code->instr))
+    if (instr->group == SH4_GROUP_LS && sh4_ls_is_mem_write(instr))
         write |= RWMASK_MEM;
 
     return write;
 }
 
-static uint64_t sh4_load_mask(const sh4_code_t *code)
+static uint32_t sh4_load_mask(const sh4_code_t *code)
 {
-    uint64_t load = 0;
+    const sh4_instr_t *instr = code->instr;
+    uint32_t load = 0;
 
-    switch (code->instr->write) {
+    switch (instr->write) {
     case SH4_LOAD_FN:
     case SH4_WRITE_M_LOAD_FN:
-        load |= BITLL(16 + OP_GET_N(code->op));
+        load |= FPMASK(OP_GET_N(code->op));
         break;
     case SH4_LOAD_N:
     case SH4_WRITE_M_LOAD_N:
-        load |= BITLL(OP_GET_N(code->op));
+        load |= (1u << OP_GET_N(code->op));
         break;
     case SH4_WRITE_R0:
-        load |= BITLL(0);
+        load |= 1u;
         fallthrough;
     default:
         break;
@@ -1303,53 +1306,41 @@ static uint64_t sh4_load_mask(const sh4_code_t *code)
     return load;
 }
 
-static int find_instr(uint64_t write_mask, uint64_t old_write_mask,
+static int find_instr(uint32_t write_mask, uint32_t old_write_mask,
                       const sh4_code_t *code,
-                      enum sh4_instr_group prev_group,
+                      unsigned int prev_group,
                       unsigned int nb_ops, int idx_skip)
 {
-    unsigned int i;
-    uint64_t read_mask = 0;
-    uint64_t op_read_mask, op_write_mask, curr_write_mask;
-    short best_coef = -1;
+    const sh4_code_t *c, *end, *skip = idx_skip < 0 ? NULL : code + idx_skip;
+    uint32_t read_mask = 0;
+    uint32_t op_read_mask, op_write_mask, curr_write_mask;
+    int best_coef = -1;
     int best_index = -1;
 
-    if (nb_ops > 10)
-        nb_ops = 10;			/* Dreamcast: looking further takes longer than it saves */
+    if (nb_ops > 6)
+        nb_ops = 6;			/* Dreamcast: looking further takes longer than it saves */
 
-    for (i = 0; i < nb_ops; i++) {
-        if (code[i].instr->group == SH4_GROUP_BR) {
-            /* TODO: Allow to move delay slots */
-            break;
-        }
-
-        if (code[i].instr->group == SH4_GROUP_CO) {
-            if ((code[i].instr->op & 0x000f) == 0x000b) {
-                /* TODO: Allow to move delay slots */
-                break;
-            }
-        }
-
-        if (idx_skip == i)
+    /* TODO: Allow to move delay slots */
+    for (c = code, end = code + nb_ops; c < end && !c->stop; c++) {
+        if (c == skip || c->op == OP_NOP)
             continue;
 
-        if (code[i].op == OP_NOP)
-            continue; /* Ignore NOPs */
+        op_read_mask = c->read;
+        op_write_mask = c->write;
 
-        op_read_mask = code[i].read;
-        op_write_mask = code[i].write;
-        curr_write_mask = write_mask;
+        if (c->coef > best_coef) {
+            curr_write_mask = write_mask;
 
-        if (code[i].instr->group == SH4_GROUP_MT)
-            curr_write_mask |= old_write_mask;
+            if (c->group == SH4_GROUP_MT)
+                curr_write_mask |= old_write_mask;
 
-        if (!(curr_write_mask & op_read_mask)
-            && !((read_mask | curr_write_mask) & op_write_mask)
-            && (code[i].instr->group == SH4_GROUP_MT || prev_group == SH4_GROUP_NONE
-                || (code[i].instr->group != SH4_GROUP_CO && code[i].instr->group != prev_group))
-            && code[i].coef > best_coef) {
-                best_coef = code[i].coef;
-                best_index = i;
+            if (!(curr_write_mask & op_read_mask)
+                && !((read_mask | curr_write_mask) & op_write_mask)
+                && (c->group == SH4_GROUP_MT || prev_group == SH4_GROUP_NONE
+                    || (c->group != SH4_GROUP_CO && c->group != prev_group))) {
+                best_coef = c->coef;
+                best_index = c - code;
+            }
         }
 
         write_mask |= op_write_mask;
@@ -1367,14 +1358,19 @@ static void sh4_handle_patches(jit_state_t *_jit, unsigned int from,
     /* Instruction is a LDPL - search if we have a patch for it.
      * If we do, update the patch address to the moved LDPL. */
 
-    for (i = 0; i < _jitc->consts.offset; i += 2) {
-        if (_jitc->consts.patches[i] == _jit->pc.w + (offt_start + from) * 2) {
-            _jitc->consts.patches[i] = _jit->pc.w + (offt_start + to) * 2;
-            break;
+    jit_word_t old = _jit->pc.w + (offt_start + from) * 2;
+    jit_word_t new = _jit->pc.w + (offt_start + to) * 2;
+
+    /* Dreamcast: the newest ones are the likely ones. The offset is odd while
+     * an entry is being written, see load_const(). */
+    for (i = (_jitc->consts.offset + 1) & ~1; i > 0; i -= 2) {
+        if (_jitc->consts.patches[i - 2] == old) {
+            _jitc->consts.patches[i - 2] = new;
+            return;
         }
     }
 
-    assert(i != _jitc->consts.offset);
+    assert(0);
 }
 
 static void sh4_code_move(jit_state_t *_jit, sh4_code_t *code,
@@ -1387,7 +1383,7 @@ static void sh4_code_move(jit_state_t *_jit, sh4_code_t *code,
 
     tmp = code[from];
 
-    if (tmp.instr->op == 0xd000) {
+    if (tmp.ldpl) {
         /* Write a bogus value for the patch address that points to this
          * LDPL, and we'll fix it after moving the other opcodes.
          * Otherwise if we swap a LDPL between 'from' and 'to' indices,
@@ -1399,13 +1395,13 @@ static void sh4_code_move(jit_state_t *_jit, sh4_code_t *code,
     for (i = from; i > to; i--) {
         code[i] = code[i - 1];
 
-        if (code[i].instr->op == 0xd000)
+        if (code[i].ldpl)
             sh4_handle_patches(_jit, i - 1, i, offt_start);
     }
 
     code[to] = tmp;
 
-    if (tmp.instr->op == 0xd000) {
+    if (tmp.ldpl) {
         /* Fix the bogus value now. */
         sh4_handle_patches(_jit, 0xffff, to, offt_start);
     }
@@ -1418,7 +1414,7 @@ static int sh4_combine(jit_state_t *_jit, sh4_code_t *code,
     uint16_t op;
     size_t i, nb;
     int offt, offt2;
-    uint64_t mask, newmask, future_mask;
+    uint32_t mask, newmask, future_mask;
     jit_bool_t doublenop = 0;
     int nb_written = 0;
     jit_bool_t out1_is_nop = 0;
@@ -1436,21 +1432,20 @@ static int sh4_combine(jit_state_t *_jit, sh4_code_t *code,
              * the registers written by the first. */
             newmask = mask | code[offt].write;
             offt2 = find_instr(newmask, _jitc->reg_mask[0], code,
-                               code[offt].instr->group, nb_ops, offt);
+                               code[offt].group, nb_ops, offt);
         } else {
             offt2 = -1;
         }
 
         /* Is the first instruction a branch? If so, use it with its delay slot */
-        if (offt < 0 && code[0].instr->group == SH4_GROUP_BR) {
+        if (offt < 0 && code[0].group == SH4_GROUP_BR) {
             offt = 0;
             if (code[0].instr->op != 0x8900 && code[0].instr->op != 0x8b00)
                 offt2 = 1;
         }
 
         /* Is the first instruction a jump? If so, use it with its delay slot */
-        if (offt < 0 && code[0].instr->group == SH4_GROUP_CO
-            && (code[0].instr->op & 0x000f) == 0x000b) {
+        if (offt < 0 && code[0].group == SH4_GROUP_CO && code[0].stop) {
             offt = 0;
             offt2 = 1;
         }
@@ -1474,9 +1469,9 @@ static int sh4_combine(jit_state_t *_jit, sh4_code_t *code,
         nb = !!(offt >= 0) + !!(offt2 >= 0);
 
         for (i = 0; i < nb; i++) {
-            if (code[i].instr->group == SH4_GROUP_LS)
+            if (code[i].group == SH4_GROUP_LS)
                 future_mask |= sh4_load_mask(&code[i]);
-            if (code[i].instr->group != SH4_GROUP_MT)
+            if (code[i].group != SH4_GROUP_MT)
                 _jitc->reg_mask[2] |= code[i].write;
         }
 
@@ -1502,14 +1497,24 @@ static const sh4_instr_t *find_sh4_instr(jit_uint16_t op)
     const sh4_instr_t *instr;
     unsigned int i;
     jit_uint16_t cmd = op >> 12;
+    /* Dreamcast: remember where it was. 8xxx and cxxx are told apart by their
+     * second digit, the others by the last two. */
+    static jit_uint8_t known[4096];
+    jit_uint8_t *slot = &known[cmd << 8 | (cmd == 8 || cmd == 12 ? op >> 8 & 15 : op & 255)];
+
+    if (*slot)
+        return &sh4_instructions[cmd][*slot - 1];
 
     for (i = 0;; i++) {
         instr = &sh4_instructions[cmd][i];
         if (!instr->op)
             break;
 
-        if ((op & sh4_instr_type_mask[instr->type]) == instr->op)
+        if ((op & sh4_instr_type_mask[instr->type]) == instr->op) {
+            if (instr->type != SH4_TYPE_I)
+                *slot = i + 1;
             return instr;
+        }
     }
 
     printf("Unable to find instr type for 0x%04hx\n", op);
@@ -1560,10 +1565,10 @@ _cd(jit_state_t *_jit, jit_uint16_t c, jit_uint16_t d)
 static void
 _flush(jit_state_t *_jit, jit_bool_t all)
 {
-    unsigned int i, bit, nb;
-    sh4_code_t code[ARRAY_SIZE(_jitc->ibuf)];
-    jit_uint16_t reg_coefs[64];
-    uint64_t mask;
+    unsigned int i, nb, coef;
+    sh4_code_t *code = _jitc->ibuf;
+    jit_uint16_t reg_coefs[32], *reg;
+    uint32_t mask;
 
     if (_jitc->ioff == 0)
 	    return; /* Nothing to flush */
@@ -1603,35 +1608,23 @@ _flush(jit_state_t *_jit, jit_bool_t all)
      *   * Second opcode is BT/BF, and does not have dependency with the first
      *     opcode: convert those to BT/S or BF/S.
      */
-    for (i = 0; i < _jitc->ioff; i++) {
-        code[i].op = _jitc->ibuf[i];
-        code[i].instr = find_sh4_instr(code[i].op);
-        code[i].read = sh4_read_mask(&code[i]);
-        code[i].write = sh4_write_mask(&code[i]);
-    }
-
     /* Compute the priority of each instruction. The instruction groups are
      * ordered by increasing priority, and an instruction is made more urgent
      * when it produces a value that a later instruction needs (the earlier it
      * is issued, the sooner the dependency chain can progress). */
     for (i = _jitc->ioff; i > 0; i--) {
-        code[i - 1].coef = code[i - 1].instr->group;
+        coef = code[i - 1].group;
 
-        mask = code[i - 1].read;
-        for (bit = 0; mask; bit++) {
-            if (mask & BITLL(bit)) {
-                code[i - 1].coef += reg_coefs[bit];
-                reg_coefs[bit]++;
-                mask &= ~BITLL(bit);
-            }
+        for (mask = code[i - 1].read, reg = reg_coefs; mask; mask >>= 1, reg++) {
+            if (mask & 1)
+                coef += (*reg)++;
         }
 
-        mask = code[i - 1].write;
-        for (bit = 0; mask; bit++) {
-            if (mask & BITLL(bit)) {
-                reg_coefs[bit] += code[i - 1].coef;
-                mask &= ~BITLL(bit);
-            }
+        code[i - 1].coef = coef;
+
+        for (mask = code[i - 1].write, reg = reg_coefs; mask; mask >>= 1, reg++) {
+            if (mask & 1)
+                *reg += coef;
         }
     }
 
@@ -1646,19 +1639,30 @@ _flush(jit_state_t *_jit, jit_bool_t all)
     _jitc->ioff -= nb;
 
     for (i = 0; i < _jitc->ioff; i++)
-        _jitc->ibuf[i] = code[nb + i].op;
+        code[i] = code[nb + i];
 }
 
 static void
 _ii(jit_state_t *_jit, jit_uint16_t c)
 {
+    const sh4_instr_t *instr;
+    sh4_code_t *code;
+
     if (_jitc->idirect) {
         *_jit->pc.us++ = c;
     } else {
         if (_jitc->ioff == ARRAY_SIZE(_jitc->ibuf))
             flush(0);
 
-        _jitc->ibuf[_jitc->ioff++] = c;
+        code = &_jitc->ibuf[_jitc->ioff++];
+        code->op = c;
+        code->instr = instr = find_sh4_instr(c);
+        code->group = instr->group;
+        code->ldpl = instr->op == 0xd000;
+        code->stop = instr->group == SH4_GROUP_BR ||
+            (instr->group == SH4_GROUP_CO && (instr->op & 0x000f) == 0x000b);
+        code->read = sh4_read_mask(code);
+        code->write = sh4_write_mask(code);
     }
 }
 
@@ -1805,7 +1809,7 @@ emit_branch_opcode(jit_state_t *_jit, jit_word_t i0, jit_word_t w,
 static jit_instr_t *_last_instr(jit_state_t *_jit)
 {
     if(_jitc->ioff > 0)
-        return (jit_instr_t *)(&_jitc->ibuf[_jitc->ioff - 1]);
+        return (jit_instr_t *)(&_jitc->ibuf[_jitc->ioff - 1].op);
     else
         return (jit_instr_t *)(_jit->pc.w - 2);
 }

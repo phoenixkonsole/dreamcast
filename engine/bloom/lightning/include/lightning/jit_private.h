@@ -615,11 +615,21 @@ struct jit_compiler {
     jit_int32_t		  breg;		/* base register for prolog/epilog */
 #endif
 #if __sh__
-    jit_uint16_t          ibuf[32];
+    jit_node_t           *live_from;	/* reglive is known before this node */
+    jit_node_t           *live_node;	/* node being emitted */
+    jit_bool_t            live_known;	/* reglive and regarg are those of live_node */
+    jit_bool_t            patched;	/* jit_get_reg() was called before emitting */
+    struct jit_sh4_code {
+        const struct jit_sh4_instr *instr;
+        jit_uint32_t      read, write;	/* registers, see RWMASK_* */
+        jit_uint16_t      op;
+        jit_uint16_t      coef;	/* scheduling priority, see _flush() */
+        jit_uint8_t       group, stop, ldpl;
+    }                     ibuf[32];
     jit_uint16_t          ioff;
     jit_uint16_t          idirect;
     jit_bool_t            far;
-    jit_uint64_t          reg_mask[3]; /* past, present, future */
+    jit_uint32_t          reg_mask[3]; /* past, present, future */
 #endif
 #if __mips__
     struct {
@@ -853,6 +863,16 @@ extern void _jit_synth_dec(jit_state_t*);
 #define jit_reglive(node)	_jit_reglive(_jit, node)
 extern void
 _jit_reglive(jit_state_t*, jit_node_t*);
+
+#if __sh__
+/* Dreamcast: live registers are only looked for when someone asks for a free
+ * one, see _jit_live_sync(). They were kept up to date after every node. */
+#  define jit_live_sync()	do { if (_jitc->emit && !_jitc->live_known) _jit_live_sync(_jit); } while (0)
+extern void
+_jit_live_sync(jit_state_t*);
+#else
+#  define jit_live_sync()	do { } while (0)
+#endif
 
 #define jit_regarg_set(n,v)	_jit_regarg_set(_jit,n,v)
 extern void

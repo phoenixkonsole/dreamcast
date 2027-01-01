@@ -8,6 +8,17 @@
 
 #include <lightning.h>
 
+/* Dreamcast: names and notes only matter to the disassembler, and cost a
+ * node, a hash and a comparison for every opcode */
+#include "lightrec-config.h"
+#if !ENABLE_DISASSEMBLER
+#undef jit_note
+#define jit_note(u, v)		((void)0)
+#define _jit_name(j, u)		((void)0)
+#undef jit_name
+#define jit_name(u)		((void)0)
+#endif
+
 #include "lightrec-config.h"
 
 #if __WORDSIZE == 32
