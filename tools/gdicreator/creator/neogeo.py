@@ -32,7 +32,9 @@ FREE_NOTE = b"Neo Geo emulator for Dreamcast. Free software: GPL, see LICENCE.TX
 IMAGES = (".cue", ".ccd", ".iso", ".img", ".bin")
 MOST, TRACKS = 400, 95                          # games in the menu, see neogeo/sys/main.c; tracks a disc has room for
 PAGE, BLOCK, USER = 32768, 4096, 2048
+CODES = 256 + 26 + 24                           # see neogeo/sys/small.h
 LARGEST = 160 << 20
+ROOMY = 280                                     # pages of samples and graphics that are in the memory of the console in any case
 FIX_KIND = {0x253: 1, 0x256: 1, 0x263: 1, 0x257: 2, 0x266: 2, 0x269: 2, 0x271: 2}     # how the letters change their bank
 MARKS = (b"EN-OEG", b"NEO-GEO")
 
@@ -282,18 +284,32 @@ def _power(n: int) -> int:
     return 1 << max(n - 1, 0).bit_length()
 
 
-def _graphics(c: bytes, step):
-    """the packed graphics, where each block is and the list of tiles with nothing in them"""
+def _codes(store, w, memory, places, c: bytes, count: int) -> bytes:
+    """looks at some blocks, three times, and finds the codes for the small form"""
+    for turn in range(3):
+        w["plan"](store, turn == 0)
+        chosen = range(turn, count, count // 768 + 1)
+        for first in range(0, len(chosen), 256):
+            part = chosen[first:first + 256]
+            memory.write(store, b"".join(c[i * BLOCK:(i + 1) * BLOCK] for i in part), places["in"])
+            w["learn"](store, len(part))
+    w["plan"](store, 0)
+    return bytes(memory.read(store, places["codes"], places["codes"] + CODES))
+
+
+def _graphics(c: bytes, step, small=False):
+    """the packed graphics, where each block is, the list of tiles with nothing in them, their number and the codes of the small form"""
     store, w = _wasm()
-    memory, places = w["memory"], {k: w[k].value(store) for k in ("in", "out", "size", "empty")}
+    memory, places = w["memory"], {k: w[k].value(store) for k in ("in", "out", "size", "empty", "codes")}
     tiles = _power(len(c) // 128)
     count, seen, out, table, empty, last = (len(c) + BLOCK - 1) // BLOCK, {}, bytearray(), [], bytearray(), 0
     c += bytes(-len(c) % BLOCK)
+    codes = _codes(store, w, memory, places, c, count) if small else b""
     for first in range(0, count, 256):
         step(first / count)
         n = min(256, count - first)
         memory.write(store, c[first * BLOCK:(first + n) * BLOCK], places["in"])
-        w["blocks"](store, n)
+        w["small_blocks" if small else "blocks"](store, n)
         sizes = struct.unpack("<%di" % n, memory.read(store, places["size"], places["size"] + 4 * n))
         packed = bytes(memory.read(store, places["out"], places["out"] + BLOCK * n))
         empty += memory.read(store, places["empty"], places["empty"] + 4 * n)
@@ -307,15 +323,15 @@ def _graphics(c: bytes, step):
                 out += block
             table.append(seen[block])
     empty += b"\xff" * (max(tiles, 8) // 8 - len(empty))
-    return bytes(out), table, bytes(empty), tiles
+    return bytes(out), table, bytes(empty), tiles, codes
 
 
-def _head(kind: int, ngh: int, title: str, parts=((0, 0),) * 6, tiles=0, blocks=0, table=0, empty=0, pages=0, music=()) -> bytes:
+def _head(kind: int, ngh: int, title: str, parts=((0, 0),) * 6, tiles=0, blocks=0, table=0, empty=0, pages=0, music=(), codes=b"") -> bytes:
     numbers = bytearray(100)
     for own, there in music:
         numbers[own] = there
     return struct.pack("<4s3I", b"NGO1", kind, ngh, FIX_KIND.get(ngh, 0)) + b"".join(struct.pack("<II", *p) for p in parts) + \
-        struct.pack("<5I", tiles, blocks, table, empty, pages) + bytes(numbers) + title.encode("latin-1", "replace")[:47].ljust(48, b"\0")
+        struct.pack("<5I", tiles, blocks, table, empty, pages) + bytes(numbers) + title.encode("latin-1", "replace")[:47].ljust(48, b"\0") + codes
 
 
 def convert(game: Game, target: str, step=lambda part: None):
@@ -324,7 +340,10 @@ def convert(game: Game, target: str, step=lambda part: None):
     wrong = check(p)
     if wrong:
         raise DataError(tr("{} is left out: {}.", game.title, wrong))
-    graphics, table, empty, tiles = _graphics(p.c, step)
+    graphics, table, empty, tiles, codes = _graphics(p.c, step)
+    if (len(graphics) + len(p.v1) + len(p.v2)) // PAGE > ROOMY:
+        # it does not fit into the memory: half the size takes longer to unpack, but that is much less than the disc needs
+        graphics, table, empty, tiles, codes = _graphics(p.c, step, True)
     page, places = 1, []
     with open(target, "wb") as f:
         def put(data: bytes) -> int:
@@ -345,7 +364,7 @@ def convert(game: Game, target: str, step=lambda part: None):
             places.append((put(data), len(data)))
         places.append((put(graphics), len(graphics)))
         f.seek(0)
-        f.write(_head(1, p.ngh, game.title, places, tiles, len(table) - 1, table_at, empty_at, page).ljust(USER, b"\0"))
+        f.write(_head(1, p.ngh, game.title, places, tiles, len(table) - 1, table_at, empty_at, page, codes=codes).ljust(USER, b"\0"))
     return len(p.c), len(graphics)
 
 

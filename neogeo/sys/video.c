@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include "dc.h"
 #include "draw.h"
+#include "small.h"
 struct Video video_stats;
 #define LIST (544 * 1024)
 #define NONE 0xFFFF
@@ -273,7 +274,7 @@ static u32 __attribute__((noinline)) load_block(u32 b) {
 	u32 size = PAGE - (at >> 1) % PAGE;             /* no block goes over the end of a page, and unpacking stops by itself */
 	const u8 *p = disc_page((at >> 1) / PAGE); if (!p) { video_stats.missing++; return NONE; }
 	p += (at >> 1) % PAGE;
-	const void *from = p; if (at & 1) { if (unpack_block(p, p + size, room)) memset(room, 0, sizeof room); from = room; }
+	const void *from = p; if (at & 1) { if (block_small ? small_unpack(p, p + size, (u32 *)room) : unpack_block(p, p + size, room)) memset(room, 0, sizeof room); from = room; if (block_small) budget--; }
 	else if ((u32)p & 7) { memcpy(room, p, sizeof room); from = room; }
 	/* the place that has not been used for the longest time, looked for in small parts */
 	u32 best = clock_hand % slots, old = ~0u; for (int i = 0; i < 24; i++) { u32 k = (clock_hand + i) % slots; if (block_used[k] < old) { old = block_used[k]; best = k; } } clock_hand = (clock_hand + 24) % slots;
