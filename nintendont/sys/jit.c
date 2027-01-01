@@ -783,9 +783,9 @@ static int slow_access(int i, int rs, s32 imm) {    /* does this one go through 
 	if (ins[i].slot) return 1;
 	q.cycles -= cpi; ask_direct(rs, ins[i].pc); q.cycles += cpi; return 0;
 }
-/* Where the TLB is used there is a quick way that needs only r0 to r2: all others stay where they are (jit_asm.S). The address comes in r0,
+/* Addresses that are not always in memory: the TLB, or a device now and then. This way needs only r0 to r2: all others stay where they are (jit_asm.S). The address comes in r0,
  * what is stored in r2, what was read is in r0 */
-static int quick_way(int rs, s32 imm) { u32 at; return use_tlb && (!mem_const(rs, imm, &at) || at < 0x80000000 || at >= 0xC0000000); }
+static int quick_way(int rs, s32 imm) { u32 at; return !mem_const(rs, imm, &at) || (use_tlb && (at < 0x80000000 || at >= 0xC0000000)); }
 static void quick_call(int i, int rs, s32 imm, int size, int put) {
 	static u8 *const way[6] = { jit_get8, jit_get16, jit_get32, jit_put8, jit_put16, jit_put32 }; u32 at; base_reg = -1;
 	if (mem_const(rs, imm, &at)) constant(at, 0);
@@ -1389,7 +1389,7 @@ static void forget(u32 from, u32 to) {
 		if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; }
 		u32 l = a >> 5;
 		if (line_has[l >> 3] & 1 << (l & 7) && (lines[l & 8191].line != l || lines[l & 8191].sum != line_sum(a))) {
-			line_has[l >> 3] &= ~(1 << (l & 7)); if (lines[l & 8191].line == l) lines[l & 8191].line = ~0u;
+			line_has[l >> 3] &= ~(1 << (l & 7)); slow_at[l & 8191] = 0; if (lines[l & 8191].line == l) lines[l & 8191].line = ~0u;
 			if (lo == ~0u) lo = a; hi = a + 32;
 		} else if (to - from == 32 && line_has[l >> 3] & 1 << (l & 7)) { if (later_to != a) { later(); later_from = a; } later_to = a + 32; }
 		a += 32;
