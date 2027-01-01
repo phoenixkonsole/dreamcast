@@ -226,6 +226,16 @@ static int special(void) {
 		if (differs(r, 0)) { restore(); bad++; printf("a loop that copies, %d: %08lx to %08lx, %lx of %d\n", i, (long)r.R[places_of[0]], (long)r.R[places_of[1]], (long)r.R[places_of[2]], 1 << places_of[3]); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
 	}
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
+	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
+	for (int i = 0; i < 4000 && bad < 6; i++) {
+		static int g; if (!(i % 50)) { g = i / 50 & 15; const u16 c[] = { 0x4010 | g << 8, 0x8BFD, 0xE055 | (g ^ 1) << 8, 0xAFFE, 9 }; code(c, 5); }
+		SH2_struct *c = in(2) ? MSH2 : SSH2; const u32 most = 1 + in(in(2) ? 40 : 3000), rounds = in(9) ? in(in(2) ? 12 : 900) : rnd(), before = (most + 3) / 4;
+		const int ends = rounds - 1 < before; r = start(0); r.PC = CODE; r.R[g] = rounds; r.R[g ^ 1] = 7; c->regs = r; c->cycles = 0; c->NumberOfInterrupts = 0; SH2Jit.Exec(c, most);
+		if (!ends && rounds - before < 257 && !c->regs.R[g] && c->cycles == before * 4 + (rounds - before) * 4 - 2 && c->regs.PC == CODE + 4) continue;      /* count_down() */
+		if (c->regs.R[g] != (ends ? 0 : rounds - before) || (ends ? c->cycles >= most && c->regs.PC == CODE : c->regs.R[g ^ 1] != 7 || c->regs.PC != CODE || c->cycles != before * 4)) {
+			printf("a loop that counts, %d: r%d %lx of %lx in %lu cycles, PC %lx, %lu cycles\n", i, g, (long)c->regs.R[g], (long)rounds, (unsigned long)most, (long)c->regs.PC, (unsigned long)c->cycles); bad++;
+		}
+	}
 	/* a program that starts in the middle of a word whose other half is a variable, and changes: mov #n,r3; mov.w @(PC),r9; bra */
 	static const u16 half[] = { 0, 0xE300, 0x9904, 0xAFFE, 9, 9, 9, 9, 0, 9 };
 	code(half, 10); extern u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v);

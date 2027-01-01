@@ -1078,6 +1078,20 @@ static void put_idle_exit(u32 target, u32 at, int cycles) {      /* the counters
 	}
 	put_exit(target, at, -1);
 }
+/* dt Rn; bf to it: nothing but the count changes, so all its rounds are let pass at once, as many as there is time for, and it ends where it
+ * would have. The second processor of Fighting Vipers waits with it between two looks for work */
+static void put_count_down(u32 target, u32 at, int cycles, int g) {
+	const int h = host_of[g] < 0 ? 1 : host_of[g]; u16 *no, *less;
+	add_to(13, -cycles); E(0x4D15); no = o; E(BF); use_r0();
+	E(0x60D3); E(0x70FF); E(0x4009);         /* whole rounds of 4 cycles before the one in which the time is up */
+	if (h == 1) LDS(SLOT(g), 1);
+	E(0x7000 | h << 8 | 0xFF);
+	E(0x3006 | h << 4); less = o; E(BF); E(0x6003 | h << 4); branch_to(less, o);
+	E(0x3008 | h << 8); E(0x7000 | h << 8 | 1);
+	if (h == 1) STS(1, SLOT(g));
+	E(0x4008); E(0x3D08); branch_to(no, o);
+	put_exit(target, at, 0);
+}
 /* The same for a jump back to anywhere, through functions that are called on the way: from the target on, is there
  * nothing but waiting until this jump comes again? Where a function pointer in memory points to is taken from now. */
 static int spins(u32 start, u32 jump) {
@@ -1558,7 +1572,9 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				u16 *over = o; E(when ? BF : BT);
 				settle_from(add);
 				if (save) { MOVI(when, 0); STS(0, SLOT(G_T)); }
-				if (idle) put_idle_exit(target, at, taken); else put_exit(target, at, taken);
+				if (idle) put_idle_exit(target, at, taken);
+				else if (!when && !has_slot && target == at - 2 && (peek(target) & 0xF0FF) == 0x4010) put_count_down(target, at, taken, peek(target) >> 8 & 15);
+				else put_exit(target, at, taken);
 				/* the check of the clock waits in the list, its branch is before 'over' */
 				branch_to(over, o);
 				if (r0_is >= 0) r0_is = -1;
