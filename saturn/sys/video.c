@@ -746,11 +746,19 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	u32 made_[8] = { 0 }; u8 kinds[8], useds[8]; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
+	/* A picture of which only a part is new (NiGHTS): rows whose pages nobody has written to since are right, as far as they were seen. Each of their squares
+	 * was asked before, eight lines of it */
+	const int row_bytes = (i->cellw >> 3) * bytes, rows = i->isbitmap && g->time && newest_color < g->time && x0 >= g->x0 && x1 <= g->x1;
 	u32 moved_any = 0; if (moves) for (int k = 0; k < 8; k++) moved_any |= moved[k];
 	int elsewhere = 0;                            /* the last picture shows another part of the map in the place of these eight */
 	const int swift = since && quiet && (!fresh || i->colornumber < 2);
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
+		if (i->isbitmap) {
+			const u32 at = i->charaddr + (y & (i->cellh >> 3) - 1) * row_bytes; int new = 0;
+			for (u32 a = at >> 12; a <= at + row_bytes - 1 >> 12; a++) { new |= vdp2_page[a & 127] >= g->time; READS(a << 12); }
+			if (!new && rows && y >= g->y0 && y <= g->y1) continue;
+		}
 		u32 names = 0;                            /* where the names of these eight squares are */
 		for (int x = x0, next = x0, same = 0, seen = 0, known = 0, have = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
@@ -806,7 +814,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			if (i->isbitmap) {
 				int bx = x & ((i->cellw >> 3) - 1), by = y & ((i->cellh >> 3) - 1);
 				key = 0x80000000 | by << 10 | bx; pal = i->paladdr;
-				u32 w = bytes >> 3, pitch = (i->cellw >> 3) * w; at = i->charaddr + by * 8 * pitch + bx * w; for (int r = 0; r < 8; r++) READS(at + r * pitch);
+				u32 w = bytes >> 3, pitch = (i->cellw >> 3) * w; at = i->charaddr + by * 8 * pitch + bx * w;
 				stale = q->key != key;
 				if (!stale) for (int r = 0; r < 8 && !stale; r++) { u32 a = (at + r * pitch) & 0x7FFFF; stale = vdp2_time[a >> 5] >= q->time; }
 			} else {
