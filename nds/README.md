@@ -34,10 +34,11 @@ Was Spiele in ihrer Karte sichern, landet auf der Memory Card. Spielstände an b
 |---|---|
 | ARM9 und ARM7 | Recompiler nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`). Die MMU legt den Speicher des DS an seine eigenen Adressen, ein Zugriff kostet keine Prüfung. Register der Programme bleiben in Registern des SH-4. Geräte haben keine Seite: Der erste Zugriff löst eine Ausnahme aus und wird zu einem Aufruf umgeschrieben |
 | Warten | Schleifen, die nur warten, werden übersprungen, auch wenn sie durch viele Funktionen gehen: `sys/nds.c` verfolgt ab und zu eine Runde und lässt den Prozessor ruhen, wenn danach alles ist wie vorher |
-| Bausteine der Spiele | Was die Bibliothek von Nintendo in fast jedem Spiel gleich mitbringt, ersetzt eigener Code: Prozesse wechseln, Interrupts verteilen, teilen (`sys/hle.c`). Erkannt wird es Wort für Wort, alles andere übersetzt der Recompiler |
+| Leere Interrupts | Manche Spiele wecken am Ende jeder Bildzeile einen Prozess, der gleich wieder einschläft. `sys/quiet.c` verfolgt das einmal Schritt für Schritt und merkt sich, wovon es abhängt. Solange sich daran nichts ändert, entfällt der Interrupt |
+| Bausteine der Spiele | Was die Bibliothek von Nintendo in fast jedem Spiel gleich mitbringt, ersetzt eigener Code: Prozesse wechseln, Interrupts verteilen, teilen, von der Karte lesen (`sys/hle.c`). Erkannt wird es Wort für Wort, alles andere übersetzt der Recompiler |
 | BIOS | nachgebaut (`sys/bios.c`): kopieren, entpacken, teilen, warten |
 | 2D | Eine ganze Ebene wird eine Textur des PowerVR, neu gemacht werden nur geänderte Kacheln; jedes Sprite wird eine Textur (`sys/gpu.c`). Die vier Paletten des DS sind genau die 1024 Farben im Palettenspeicher des PowerVR: Farbwechsel kosten nichts |
-| 3D | Die Befehle der Geometrie rechnet die FPU des SH-4, die Ecken gehen so, wie sie sind, an den PowerVR (`sys/gx.c`). Von Szenen, die ohnehin ausgelassen werden, rechnet er nur die Matrizen |
+| 3D | Die Befehle der Geometrie rechnet die FPU des SH-4, die Ecken gehen so, wie sie sind, an den PowerVR (`sys/gx.c`). Von Szenen, die ohnehin ausgelassen werden, rechnet er nur die Matrizen. Nimmt ein Spiel jedes Bild als Textur auf, entfallen auch die Aufnahmen, die niemand sieht |
 | Ton | Jede der 16 Stimmen ist eine Stimme des AICA, der SH-4 stellt sie selbst ein: kein Mischen, kein Treiber (`sys/sound.c`) |
 | Karte | wird in Stücken von 32 KB von der Disc geladen |
 
@@ -50,12 +51,12 @@ Programmen: **Alle starten, keines stürzt ab oder bleibt hängen.**
 
 | Tempo | Spiele | freie Programme |
 |---|---|---|
-| voll, mit ausgelassenen Bildern | 41 | 11 |
-| zwei Drittel und mehr | 19 | 2 |
-| 40 % und mehr | 9 | 3 |
-| darunter, nicht spielbar | 3 | 2 |
+| voll, mit ausgelassenen Bildern | 46 | 11 |
+| zwei Drittel und mehr | 17 | 2 |
+| 40 % und mehr | 8 | 3 |
+| darunter, nicht spielbar | 1 | 2 |
 
-Ein Spiel zählt mit 65 Sekunden, weil allein sein Start länger als 35 dauert. Wie weit ein Spiel in der Zeit kommt, schwankt, und damit der Durchschnitt.
+Zwei Spiele zählen mit 65 Sekunden, weil in den ersten 35 fast nur ihr Start liegt. Wie weit ein Spiel in der Zeit kommt, schwankt, und damit der Durchschnitt.
 
 Die meisten freien Programme, die Dateien von einer SD-Karte lesen wollen, melden nur, dass keine da ist.
 
