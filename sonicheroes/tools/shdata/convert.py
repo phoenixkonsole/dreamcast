@@ -14,7 +14,7 @@ import tempfile
 
 import numpy as np
 
-from . import archive, bank, collision, film, motion, objects, play, rw, screens, sound, story, ways
+from . import archive, bank, collision, event, film, motion, objects, play, rules, rw, screens, sound, story, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -210,10 +210,10 @@ def spark(pic, how):
     return [bank.Part(corner, corner[:, :2] + .5, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), pic, (bank.CLEAR, bank.LIGHT, bank.DARK)[how])], []
 
 
-def things(files, key, pictures, run=map, limit=256):
-    """what stands in a level: the list, its models, its motions, pictures that are missing, kinds that are not known"""
+def things(files, key, pictures, run=map, limit=256, team=0):
+    """what stands in a level for a team: the list, its models, its motions, pictures that are missing, kinds that are not known"""
     names = set(files.names())
-    all_ = [t for i, n in objects.files(names, key) for t in objects.read(files.read(n), i)]
+    all_ = [t for i, n in objects.files(names, key, team) for t in objects.read(files.read(n), i)]
     objects.show(all_, objects.number_of(key))
     if objects.SHADOW in names and f"collisions/{key}.cl" in names:
         find = below(files.read(f"collisions/{key}.cl"))
@@ -305,6 +305,28 @@ def levels(files):
     return sorted(k for k in (m[1] for m in (re.fullmatch(r"(s\d\d)\.one", n) for n in names) if m) if f"textures/{k}.txd" in names)
 
 
+def scenes(files, drawn, pictures, run, limit, language, songs, sfx, out, note, line):
+    """the files of each scene that the game draws itself"""
+    names, programs, said = set(files.names()), list(files.programs()), {}
+    for p in programs:
+        said = said or event.texts(p, language)
+    voices = next((v for v in (event.first_voices(p, {e for e, _ in said} | set(drawn)) for p in programs) if v), {})
+    music = next((v for v in map(event.songs, programs) if v), [])
+    heard = sound.Heard(files.read, names, language) if sfx else None
+    songs = {n.rpartition("/")[2]: d.partition(".")[0] for n, d in songs.items()}
+    for n, parts in sorted(drawn.items()):
+        try:
+            got = event.scene(files, n, parts, lambda a, have: Set(files, a, {**pictures, **have}), run, limit, said, voices.get(n), music, songs, language,
+                              heard and (lambda k: heard.voice(k[1]) if isinstance(k, tuple) else heard.sound(k)))
+        except ValueError as e:
+            line(f"E{n:04d}.SHE   {e}")
+            continue
+        yield out(f"E{n:04d}.SHM", got[0], note(got[4]))
+        yield out(f"E{n:04d}.SHN", got[1])
+        yield out(f"E{n:04d}.SHV", got[3])
+        yield out(f"E{n:04d}.SHE", got[2])
+
+
 def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True, language="e", films=True, had=None):
     """yields name on the disc, content. pool: for several processes; had: films that are on the disc already"""
     run, names, used = pool.map if pool else map, set(files.names()), set()
@@ -324,7 +346,11 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
     if movies and not film.tool():
         line(f"{len(movies)} films are left out: FFmpeg is not on this computer")
         movies = {}
-    total, done = len(keys) * 8 + 3 + 4 * len(teams) + len(movies) + len(sets) + len(moving) + len(songs) + len(banks), 0
+    drawn, acted = event.found(names), {}                   # scenes in a level
+    for p in files.programs() if drawn else ():
+        acted = acted or {(t, n, story.level(s)): f for t, n, s, f in event.plan(p)}
+    drawn = {n: parts for n, parts in drawn.items() if any(n == k[1] and k[2] and k[2].lower() in keys for k in acted)}
+    total, done = 4 * len(drawn) + len(keys) * (8 + 3 * len({*teams} - {0})) + 3 + 5 * len(teams) + len(movies) + len(sets) + len(moving) + len(songs) + len(banks), 0
     submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
 
     def song(n):
@@ -354,37 +380,52 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
             yield out(k.upper() + ".SHW", *led(files, k))
         if objects.files(names, k):
             pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
-            what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
-            yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
-            yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
-            yield out(k.upper() + "O.SHN", moves)
+            for t in range(4):
+                if t and (t not in teams or f"{k}_p{t + 1}.bin" not in names):
+                    continue
+                what, own, moves, missing, unknown = things(files, k, pictures, run, limit, t)
+                yield out(k.upper() + (f"_{t}" if t else "") + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
+                yield out(disc_name(f"{k}o{t or ''}", ".SHM", used), own, note(missing))
+                yield out(f"{k.upper()}O{t or ''}.SHN", moves)
         name = screens.stage(files, archive.one, k, language, run)
         if name:
             yield out(k.upper() + ".SHD", name)
-    for name, make in ("TITLE.SHD", screens.title), ("PLAY.SHD", screens.over):
-        data = make(files, archive.one, language, run)
+    data = screens.title(files, archive.one, language, run)
+    if data:
+        yield out("TITLE.SHD", data)
+    for t in {0, *teams}:
+        data = screens.over(files, archive.one, language, run, play.CAST[t] if t else ())
         if data:
-            yield out(name, data)
+            yield out(f"PLAY{t or ''}.SHD", data)
     spoken = next((v for v in map(sound.voices, files.programs()) if v), None)
+    more = next((v for v in map(sound.said, files.programs()) if v), None)
     for t in teams:
         three, name = team(files, shared, run, limit, t), f"TEAM{t or ''}"
         yield out(disc_name(name, ".SHM", used), three[0], note(three[3]))
         yield out(name + ".SHN", three[1])
         yield out(name + ".SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
-        yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language) if sfx else b"SHS1" + bytes(12))
-    told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams)
-    yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
+        yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language, more=more and more[t]) if sfx else b"SHS1" + bytes(12))
+    if drawn:
+        yield from scenes(files, drawn, shared, run, limit, language, {n: d for n, d, _ in late}, sfx, out, note, line)
+    bosses = {}
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):
             pictures.update(rw.pictures(files.read(f"textures/{n[:3]}.txd")))
+        if n[:-4] + ".txd" in names:
+            pictures.update(rw.pictures(files.read(n[:-4] + ".txd")))
         got = models(files, n, pictures, run, limit)
         if got:
             name = disc_name(n, ".SHM", used)
+            bosses.update({k: name[:-4] for k in story.BOSSES.get(n, ())})
             yield out(name, got[0], note(got[1]))
             moves = motions(files, n.replace("_dff.one", "_anm.one") if n.replace("_dff.one", "_anm.one") in moving else n)
             if moves:
                 yield out(name[:-1] + "N", moves)
+    told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams, {k: f for k, f in acted.items() if k[1] in drawn}, bosses)
+    yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
+    told, lost = rules.write(files.programs())
+    yield out("RULES.TXT", told, f"  {len(lost)} values of our own: {', '.join(lost)}" if lost else "")
     for n, name, result in late:
         yield out(name, result())
     for name, n in movies.items():

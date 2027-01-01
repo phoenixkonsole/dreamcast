@@ -1,5 +1,5 @@
 /* Title, name of the level, what is shown while playing, break and the end of a level. Part of viewer.c. (c) 2026 Pascal Papara, GPL v3
-   The pictures, where they are and how they move, where the figures stand, the bonus for time and the marks are those of the game (TITLE.SHD, PLAY.SHD, Snn.SHD, GAME.TXT); how one chooses a team and a level is our own */
+   The pictures, where they are and how they move, where the figures stand, the bonus for time (values.h) and the marks are those of the game (TITLE.SHD, PLAY.SHD, Snn.SHD, GAME.TXT); how one chooses a team and a level is our own */
 enum { NO_MENU, LOGO, TITLE, CARD, PLAYING, BREAK, SETTING, CLOSES, CLEAR, CHOOSE };
 enum { GO_ON, BEGIN_LEVEL, TO_TITLE, TO_FILES, NEXT_LEVEL };
 static int title_there;
@@ -10,7 +10,13 @@ static const uint32_t WHITE[4] = { ~0u, ~0u, ~0u, ~0u }, PALE[4] = { 0x60ffffff,
 static struct {
     char row[5][40][8]; int n[5]; int team, at, single; const char *now;     /* single: only this level */
     struct { char name[4]; int time, n[16]; } mark[40]; int marks;
+    struct { char name[4]; int n[30]; } from[40]; int froms;       /* where the teams begin */
+    struct { char level[4], name[8]; int team; } scene[60]; int scenes;
+    struct { char level[4], name[9]; } boss[12]; int bosses;      /* their models */
+      /* scenes drawn in a level */
 } tale;
+
+static void boss_file(int level, char *n) { for (int i = 0; i < tale.bosses; i++) if (atoi(tale.boss[i].level + 1) == level) sprintf(n, "%s.SHM", tale.boss[i].name); }
 static int has_level(const char *n);
 
 static const char *const teams_[] = { "Sonic, Tails, Knuckles", "Shadow, Rouge, Omega", "Amy, Cream, Big", "Espio, Charmy, Vector", "Sonic, Tails, Knuckles: last" };
@@ -26,7 +32,12 @@ static void open_tale(void) {
             strcpy(tale.mark[tale.marks].name, w); tale.mark[tale.marks].time = *p == 't';
             for (int j; n < 16 && sscanf(p + k, "%d%n", &tale.mark[tale.marks].n[n], &j) == 1; n++) k += j;
             tale.marks += n == 16;
-        }
+        } else if (sscanf(p, "from %3s%n", w, &k) == 1 && tale.froms < 40) {
+            strcpy(tale.from[tale.froms].name, w);
+            for (int j; n < 30 && sscanf(p + k, "%d%n", &tale.from[tale.froms].n[n], &j) == 1; n++) k += j;
+            tale.froms += n == 30;
+        } else if (tale.scenes < 60 && sscanf(p, "scene %d %3s %7s", &tale.scene[tale.scenes].team, tale.scene[tale.scenes].level, tale.scene[tale.scenes].name) == 3) tale.scenes++;
+        else if (tale.bosses < 12 && sscanf(p, "boss %3s %8s", tale.boss[tale.bosses].level, tale.boss[tale.bosses].name) == 2) tale.bosses++;
     }
     free(t);
 }
@@ -54,9 +65,15 @@ static int stands_still(void) { return menu.mode == CARD || menu.mode == BREAK |
 static void level_done(void) {
     int seconds = team.clock / 60;
     set_menu(CLEAR); menu.phase = menu.wait = menu.hurry = menu.count = menu.all = 0; menu.go = 0; menu.mark = 4;
-    menu.bonus = seconds <= 90 ? 50000 : seconds < 625 ? (625 - seconds) * 80 : 0;
+    menu.bonus = seconds <= of_game.bonus_quick ? of_game.bonus_most : seconds < of_game.bonus_end ? (of_game.bonus_end - seconds) * 5 * (1 << (int)of_game.bonus_each) : 0;
     song_for("RNDCLR", 6);
     for (int i = 0; i < 3; i++) { team.b[i].act = I_WIN; menu.own[i] = team.own[i]; menu.up[i] = team.level[i]; }
+}
+
+/* where the team begins in the level it is in: x, y, z, turn, how, for how many ticks; NULL: not known */
+static const int *begins_at(const char *level_) {
+    for (int i = 0; i < tale.froms; i++) if (!strncmp(tale.from[i].name, level_, 3)) return tale.from[i].n + 6 * (tale.team == 4 ? 4 : team_no);
+    return NULL;
 }
 
 static int mark_of(void) {                              /* 0 to 4: A to E */
@@ -64,6 +81,12 @@ static int mark_of(void) {                              /* 0 to 4: A to E */
     for (int i = 0; i < tale.marks; i++) if (tale.now && !strcmp(tale.mark[i].name, tale.now)) { n = tale.mark[i].n + 4 * (tale.team & 3); slow = tale.mark[i].time; }
     while (k < 4 && (slow ? own <= n[k] : menu.all >= n[k] * 100)) k++;
     return 4 - k;
+}
+
+/* who has the most points says what it thinks of the mark; after a boss it is about that one */
+static void say_mark(void) {
+    int k = team.own[1] > team.own[0], n = tale.now ? atoi(tale.now + 1) - 20 : -1; if (team.own[2] > team.own[k]) k = 2;
+    speak(k, n >= 0 && n < 7 ? V_BOSS + n : V_MARK + menu.mark);
 }
 
 /* the board of the result opens piece by piece and counts, one tick. go: where its scene is */
@@ -79,7 +102,7 @@ static void result_tick(void) {
     case 3: REACH(2, .4f, 60, S_WINDOW); break;
     case 4:                                             /* each of them gives its levels away */
         if (--menu.wait >= 0 && !menu.hurry) break;
-        x = 0; for (int i = 0; i < 3; i++) if (menu.up[i] > 0) { menu.up[i]--; menu.own[i] += 500; x = 1; }
+        x = 0; for (int i = 0; i < 3; i++) if (menu.up[i] > 0) { menu.up[i]--; menu.own[i] += of_game.bonus_level; x = 1; }
         menu.wait = 30; if (x) play_sound(S_WINDOW, NULL); else { menu.phase++; play_sound(S_STEP, NULL); }
         break;
     case 5: REACH(3, .4f, 60, S_WINDOW); break;
@@ -91,7 +114,7 @@ static void result_tick(void) {
         if (!menu.bonus) { menu.phase++; menu.wait = 60; play_sound(S_COUNT, NULL); }
         break; }
     case 9: REACH(5, .4f, 60, -1); if (menu.phase == 10) { menu.mark = mark_of(); part_of(&over_, s, mark[menu.mark], &x, &part[0]); menu.go = x; menu.count = 0; } break;
-    case 10: if (++menu.count == 5) play_sound(S_MARK, NULL); part_of(&over_, s, mark[menu.mark], &x, &part[0]); if ((menu.go += .2f) >= part[0] - 1) { menu.go = part[0] - 1; menu.phase++; } break;
+    case 10: if (++menu.count == 5) play_sound(S_MARK, NULL); if (menu.count == 25) say_mark(); part_of(&over_, s, mark[menu.mark], &x, &part[0]); if ((menu.go += .2f) >= part[0] - 1) { menu.go = part[0] - 1; menu.phase++; } break;
     }
 #undef REACH
     menu.hurry = 0;
@@ -192,7 +215,7 @@ static void draw_over(void) {                           /* while one plays: it i
         if (part_of(&over_, k, n, &a, &b)) draw_scene(&over_, k, team.blast ? fminf(a + team.blast, b - 1) : n[0] == 'L' ? a + (int)ticks / 2 % (b - a) : n[0] == 'B' ? a + team.gauge * (b - a - 1) / 100 : a, 0, 0);
     }
     k = scene_of(&over_, "FLYMETER");
-    if (k >= 0 && team.b[team.who].state == FLYING) draw_scene(&over_, k, (300 - team.b[team.who].ticks) * (int)over_.scene[k].ticks / 301, 0, 0);
+    if (k >= 0 && team.b[team.who].state == FLYING && !flies()) draw_scene(&over_, k, (300 - team.b[team.who].ticks) * (int)over_.scene[k].ticks / 301, 0, 0);
 }
 
 static void draw_menu(void) {

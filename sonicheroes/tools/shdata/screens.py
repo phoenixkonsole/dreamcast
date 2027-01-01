@@ -299,14 +299,32 @@ def title(files, one, language="e", run=map):
     return None
 
 
-def over(files, one, language="e", run=map):
-    """PLAY.SHD: what is shown over the game, the break, the end of a level"""
+FACES = (5, 17), (7, 15), (9, 13)                        # the game puts the faces of a team into these pictures, each where it was in the figure's own
+
+
+def faces(files, cast):
+    """the small pictures of three figures instead of those of the first team: fast, flying, strong"""
+    out = {}
+    for k, (small, big) in zip(cast, FACES):
+        n = f"playmodel/{k}.txd"
+        own = {a.lower(): p.pixels for a, p in rw.pictures(files.read(n)).items()} if n in files.names() else {}
+        pic = own.get(f"formchange_pc_{big:03}")
+        if pic is not None:
+            out[f"zanki_{small:03}"] = out[f"formchange_pc_{big:03}"] = pic
+    return out
+
+
+def over(files, one, language="e", run=map, cast=()):
+    """PLAY.SHD: what is shown over the game, the break, the end of a level. cast: whose faces, instead of the first team's"""
     names, shown, have, always = files.names(), [], {}, []
     for stem, want in ("game_disp", OVER), ("resulta_disp", ("RESULT",)):
         n = next((n for n in (f"{stem}{language}.one", f"{stem}.one") if n in names), None)
         if n:
             plays, own = _archive(files, n, one)
             have.update(own)
+            if stem == "game_disp" and cast:
+                new = faces(files, cast)
+                have.update({k: new[k.lower()] for k in have if k.lower() in new})
             shown += [(k, play(plays[k])) for k in want if k in plays]
     if not shown:
         return None
