@@ -4,6 +4,7 @@
 # second), the time that a field takes, and how many of the 60 pictures a second are shown.
 # A file DISC.state beside a disc is where it starts (made on the PC: host/refhost.c, -S); a link to a disc can have another name.
 # KEYS="300:start 320:-" (a P before it: PAL, 50 fields a second) for all, or a file DISC.keys beside the disc. WITH="PROFILE=1800" for make, FLYCAST as with the other scripts.
+# Flycast has to keep what is drawn into textures, or pictures that the PowerVR drew cannot come back: hence CONFIG.
 set -e; R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
 [ -n "$BUILT" ] || make -s -j4 -C "$R/threedo" NAME=-measure STATS=1 $WITH >/dev/null
@@ -20,8 +21,8 @@ image.write_gdi(o + "/x_GDI", {"GAME001.3DO": o + "/game", "GAMES.LST": b"GAME00
 os.remove(o + "/game")
 P
 	)
-	FLYCAST=${FLYCAST:-$R/scripts/flycast-flatpak.sh} TAIL=1 timeout $((L+40)) "$R/cromag/tools/shots.sh" "$(ls "$O"/*_GDI/*.gdi | head -1)" "$O/shots" "$L" "${EVERY:-6}" >/dev/null 2>&1 || true
-	grep -a "3DO\|PROF\|xcept\|ssert\|jit\|PC \|emit" "$O/shots/log.txt" > "$W/$T.$N.log" || true; montage "$O"/shots/[0-9]*.png -tile 6x -geometry 240x180+2+2 "$W/$T.$N.png" 2>/dev/null || true
+	CONFIG="config:rend.RenderToTextureBuffer=yes${CONFIG:+,$CONFIG}" FLYCAST=${FLYCAST:-$R/scripts/flycast-flatpak.sh} TAIL=1 timeout $((L+40)) "$R/cromag/tools/shots.sh" "$(ls "$O"/*_GDI/*.gdi | head -1)" "$O/shots" "$L" "${EVERY:-6}" >/dev/null 2>&1 || true
+	grep -a "3DO\|GPU\|PROF\|xcept\|ssert\|jit\|PC \|emit" "$O/shots/log.txt" > "$W/$T.$N.log" || true; montage "$O"/shots/[0-9]*.png -tile 6x -geometry 240x180+2+2 "$W/$T.$N.png" 2>/dev/null || true
 	[ -n "$KEEP" ] && { mkdir -p "$W/$T.$N"; mv "$O"/shots/[0-9]*.png "$W/$T.$N"/; }
 	python3 - "$N" "$W/$T.$N.log" "$K" <<'P'
 import re, sys

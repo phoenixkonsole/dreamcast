@@ -19,4 +19,5 @@ int machine_state_load(const void *from, uint32_t n);
 extern int picture_late, pictures_left_out, marks_seen[3];                    /* the host sets the first: how many fields it is behind */
 void picture_page(uint32_t page, int from, int whole);         /* 2 KB of the video memory were filled, or copied from another page */
 int picture_left_out(uint32_t base, int x0, int y0, int x1, int y1);        /* a cel goes to this place of this buffer: leave it out? */
+void picture_settle(void);                                     /* the marks out of the pictures */
 int picture_shown(uint32_t base, int first, int width);                              /* 0: what this buffer holds was left out, keep the last picture */

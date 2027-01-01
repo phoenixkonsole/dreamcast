@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gpu.h"
 
 arm_core_t *opera_arm_core(void);
 int opera_arm_overlay(void), opera_arm_io(uint32_t addr, uint32_t *val, bool store, bool byte);
@@ -111,10 +112,23 @@ static void flags_in(void) {
 static void page_drop(int p);
 void machine_code_written(uint32_t at, uint32_t bytes) {
     for(uint32_t p = at >> 10; p <= (at + bytes - 1) >> 10 && p < 3072; p++) if(g_page[p]) page_drop(p);
+#ifdef _arch_dreamcast
+    gpu_reads(at, bytes);
+#endif
 }
+#ifdef _arch_dreamcast
+/* Stores there are told to gpu.c: bit 1 of the codemap, beside bit 0 for translated code. */
+static uint8_t g_watch[3072];
+void machine_watch(uint32_t at, uint32_t bytes, int on) {
+    for(uint32_t p = at >> 10; p <= (at + bytes - 1) >> 10 && p < 3072; p++) { g_watch[p] = on ? 2 : 0; if(g_cpu) g_cpu->codemap[p] = (g_cpu->codemap[p] & 1) | g_watch[p]; }
+}
+#endif
 /* A word in a page with translated code was written. */
 static void written(uint32_t addr) {
     uint32_t p = addr >> 10, w = addr >> 2 & 255; Page *g = p < 3072 ? g_page[p] : NULL;
+#ifdef _arch_dreamcast
+    if(p < 3072 && g_watch[p]) gpu_written(addr);
+#endif
     if(g && g->bits[w >> 5] >> (w & 31) & 1) { page_drop(p); g->soft[w >> 5] |= 1u << (w & 31); }
 }
 uint32_t arm_jit_c_io(uint32_t addr, uint32_t val, uint32_t info) __attribute__((used));
@@ -474,7 +488,7 @@ static void *compile(uint32_t pc0) {
     int page = rom ? 3072 + ((pc0 & ROM1_SIZE_MASK) >> 10) : pc0 >> 10; Page *pg = g_page[page];
     if(!pg) {
         pg = g_page[page] = &g_pages[g_npages++]; memset(pg, 0, sizeof *pg);
-        if(!rom) g_cpu->codemap[page] = 1;
+        if(!rom) g_cpu->codemap[page] |= 1;
     }
     for(;;) {
         Ins *i = &ins[n]; i->op = fetch(pc); classify(i);
@@ -756,6 +770,10 @@ out:
 static int page_of(uint32_t pc) { return pc < RAM_SIZE ? pc >> 10 : 3072 + ((pc & ROM1_SIZE_MASK) >> 10); }
 static void drop_all(void) {
     memset(g_page, 0, sizeof g_page); memset(g_hash, 0xFF, sizeof g_hash); memset(g_cpu->codemap, 0, sizeof g_cpu->codemap);
+#ifdef _arch_dreamcast
+    memcpy(g_cpu->codemap, g_watch, sizeof g_watch);
+#endif
+   
     g_npages = g_nlinks = 0; sh_at = g_code; arm_jit_flushes++; jit.link = NULL;
 }
 static void page_drop(int p) {

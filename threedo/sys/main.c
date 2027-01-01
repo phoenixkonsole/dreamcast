@@ -4,6 +4,7 @@
  * SWAP="600:2" puts game 2 of the disc into the drive at field 600, PADS as KEYS, but for the menus too, in fields since the start. PROFILE=n says where the time goes before field n. */
 #include "dc.h"
 #include "machine.h"
+#include "gpu.h"
 #include "opera_3do.h"
 #include "opera_arm.h"
 #include "opera_cdrom.h"
@@ -181,6 +182,7 @@ static int kanji;                                        /* KANJI.ROM is there: 
 static uint8_t rom[ROM1_SIZE], *state; static int state_size;                /* STATE.BIN on the disc of a test: goes on from there */
 static void power_on(void) {
     static int again;
+    gpu_forget();
     if(again) { opera_3do_destroy(); memset(DRAM, 0, PORT_RAM_BLOCK); }
     memcpy(ROM1, rom, ROM1_SIZE); opera_mem_rom1_byteswap32_if_le(); if(!kanji) opera_mem_rom2_clear();
     if(pal) opera_region_set_PAL1(); else opera_region_set_NTSC();
@@ -272,10 +274,10 @@ int main(void) {
         /* behind the screen: the machine goes on, up to three pictures in a row are left out */
         int behind = (int)(fields_due() - begun - made);
         if(behind > 12) { begun = fields_due(); made = 0; }
-        picture_late = behind;
+        picture_late = GPU_ALONE ? behind : 0;
         video_skip = behind > 0 && skipped < 3; skipped = video_skip ? skipped + 1 : 0;
         t0 = timer_us_gettime64();
-        video_field(); opera_3do_process_frame(); sound_field(); made++;
+        video_field(); gpu_field(); opera_3do_process_frame(); sound_field(); made++;
         busy += timer_us_gettime64() - t0;
         if(!video_skip) { show_note(); video_show(); }
         nvram_watch(0);
@@ -289,7 +291,9 @@ int main(void) {
             uint64_t n = timer_us_gettime64();
             printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, marks %d %d/%d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
                 (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, marks_seen[0], marks_seen[1], marks_seen[2], (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
-            marks_seen[0] = 0; second = n; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
+            printf("GPU cels %lu other %lu verts %lu made %lu back %lu scenes %lu pixels %lu stores %lu, %lu KB free\n", (unsigned long)gpu_stats.cels, (unsigned long)gpu_stats.other, (unsigned long)gpu_stats.verts, (unsigned long)gpu_stats.made, (unsigned long)gpu_stats.back, (unsigned long)gpu_stats.scenes, (unsigned long)gpu_stats.pixels, (unsigned long)gpu_stats.stores, (unsigned long)pvr_mem_available() / 1024);
+            printf("GPU why"); for(int i = 0; i < WHY_N; i++) if(gpu_why[i]) printf(" %s %lu", (const char *[]){ "buffer", "width", "locked", "way", "frame", "maria", "texture", "read", "mask", "stores", "colors", "copy" }[i], (unsigned long)gpu_why[i]); printf(" last %lx\n", (unsigned long)gpu_what); memset(gpu_why, 0, sizeof gpu_why);
+            memset(&gpu_stats, 0, sizeof gpu_stats); marks_seen[0] = 0; second = n; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
         }
 #endif
     }

@@ -785,6 +785,9 @@ static int copy_lr(uint32_t src, int32_t row_bytes, int start, int i, int rows, 
     return i - first;
 }
 
+#ifdef _arch_dreamcast
+#include "cel_gpu.h"
+#endif
 static inline uint32_t work_now(void) { return g_CEL_TEXELS_WALKED > g_CEL_PIXELS_DRAWN ? g_CEL_TEXELS_WALKED : g_CEL_PIXELS_DRAWN; }
 static void cel_draw(void) {
     bool packed = CCBFLAGS & CCB_PACKED, lr = !packed && (PRE1 & PRE1_LRFORM); int bpp = BPP[PRE0 & PRE0_BPP_MASK], i, n, start = 0, rows;
@@ -803,6 +806,12 @@ static void cel_draw(void) {
     { uint32_t reach = (MADAM.clipy + 2) / 2 * (g_wmod > g_rmod ? g_wmod : g_rmod) + MADAM.clipx * 4 + 4, r = REGCTL2 & ~3u, t = REGCTL3 & ~3u;
       if(r + reach > PORT_RAM_BLOCK || t + reach > PORT_RAM_BLOCK || r >= PORT_RAM_BLOCK || t >= PORT_RAM_BLOCK) goto end;     /* would leave the memory */
       g_from = DRAM + r; g_to = DRAM + t; }
+#ifdef _arch_dreamcast
+    { const struct source s = { src & (PORT_RAM_BLOCK - 4), row_bytes, skipx, 0, lr, bpp, packed, SPRWI, SPRHI };
+      const int done = cel_gpu(&s);
+      if(done && GPU_ALONE) { if(TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY) { HDX1616 += HDDX1616 * SPRHI; HDY1616 += HDDY1616 * SPRHI; } goto end; }
+    }
+#endif
     int w = packed ? 1 : SPRWI, l = XPOS1616 >> 16, r = l, a = YPOS1616 >> 16, b = a;        /* about where it is; how wide a packed one is only its rows know */
     if(picture_late > 0) for(int k = 1; k < 4; k++) {
         const int x = (XPOS1616 + (int64_t)(k & 1) * w * HDX1616 + (int64_t)(k >> 1) * SPRHI * VDX1616) >> 16, y = (YPOS1616 + (int64_t)(k & 1) * w * HDY1616 + (int64_t)(k >> 1) * SPRHI * VDY1616) >> 16;

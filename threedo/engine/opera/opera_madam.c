@@ -757,6 +757,7 @@ opera_madam_state_load(const void     *buf_,
 
 static void    cel_draw(void); /* the port's own, at the end of this file */
 static int     g_plut_changed;
+static int     g_plut_hashed; static uint32_t g_lists; /* for sys/cel_gpu.h: is the palette the same as before, how many lists of cels were there */
 #ifndef FAST_CELS_ONLY
 int            opera_madam_plain_cels;
 #endif
@@ -1226,7 +1227,7 @@ LoadPLUT(uint32_t pnt_,
       if(MADAM.PLUT[i] == c)
         continue;
       MADAM.PLUT[i]  = c;
-      g_plut_changed = 1;
+      g_plut_changed = 1; g_plut_hashed = 0;
     }
 }
 
@@ -1239,6 +1240,7 @@ opera_madam_cel_handle(void)
   g_CEL_PIXELS_DRAWN  = 0;
   g_CEL_TEXELS_WALKED = 0;
   g_CEL_LIST_CELS     = 0;
+  g_lists++;
 
   /*
     When the CPU writes to the SPRSTRT address, after

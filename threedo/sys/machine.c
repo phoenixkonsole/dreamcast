@@ -3,6 +3,7 @@
  * Opera looks at every clock after each 32 cycles. Here the ARM runs for some scan lines (of about 794 cycles), unless it
  * touches a register that starts something. Then the DSP makes its samples, the timers count, the lines are shown. When the ARM reads a timer in the middle of a line, machine_sync() brings the timers up to that cycle first. */
 #include "machine.h"
+#include "gpu.h"
 #include "opera_3do.h"
 #include "opera_arm.h"
 #include "opera_arm_core.h"
@@ -197,6 +198,7 @@ void picture_page(uint32_t page, int from, int whole) {
         if(g_picture[i].marked) marks_look(i, 0);
     }
 }
+void picture_settle(void) { for(int i = 0; i < BUFFERS; i++) if(g_picture[i].marked) marks_look(i, 0); }
 int picture_left_out(uint32_t base, int x0, int y0, int x1, int y1) {
     uint32_t p, n = 0, first = (base & 0xFFFFF) >> 11; int i;
     if(base < 0x200000) return 0;
@@ -247,6 +249,9 @@ uint32_t machine_state_size(void) {
 }
 uint32_t machine_state_save(void *to) {
     uint8_t *d = to; int32_t h[10] = { 0x334F4431, g_field | (ROM == ROM2) << 1, g_frac, g_line_acc, g_sample_acc, g_timer_acc, prng16_state_get(), prng32_state_get(), machine_fields, cpu_left };
+#ifdef _arch_dreamcast
+    gpu_back();
+#endif
     memcpy(d, h, 40); d += 40;
     #define X(P) d += P##_state_save(d);
     PARTS(X)
@@ -257,6 +262,9 @@ int machine_state_load(const void *from, uint32_t n) {
     const uint8_t *s = from, *e = s + n; int32_t h[10]; uint32_t k;
     if(n < 40) return -1;
     memcpy(h, s, 40); s += 40; if(h[0] != 0x334F4431) return -1;
+#ifdef _arch_dreamcast
+    gpu_forget();
+#endif
     #define X(P) if(!(k = P##_state_load(s, e - s))) return -2; s += k;
     PARTS(X)
     #undef X
