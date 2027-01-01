@@ -38,12 +38,12 @@ class Program(NamedTuple):
 
 
 def is_program(head: bytes) -> bool:
-    """an ELF file for the processor of the PS2: MIPS, little endian, 32 bits, the R5900 or no kind given"""
+    """an ELF file for the processor of the PS2: MIPS, little endian, 32 bits, the R5900. Old programs say nothing (0)"""
     if len(head) < 52 or head[:6] != b"\x7fELF\x01\x01":
         return False
     what, machine = struct.unpack_from("<HH", head, 16)
     flags = struct.unpack_from("<I", head, 36)[0]
-    return what == 2 and machine == 8 and (flags >> 16 & 255 == 0x92 or flags >> 28 == 2)
+    return what == 2 and machine == 8 and (flags >> 16 & 255 == 0x92 or not flags)
 
 
 def _clean(text: str) -> str:

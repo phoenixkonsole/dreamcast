@@ -175,7 +175,9 @@ u32 io_read(u32 a) {
 }
 void io_write(u32 a, u32 v) {
 	a &= 0x1FFFFFFF;
-	if (a >= 0x12000000 && a < 0x12002000) { if (!(a & 4)) gs_priv_write(a, v); return; }
+	if (a >= 0x12000000 && a < 0x12002000) {            /* 64 bits; the first access to a device comes from the recompiler in two halves */
+		static u32 low, low_at; if (!(a & 4)) { low = v; low_at = a; gs_priv_write(a, v); } else if (a < 0x12001000 && low_at == a - 4) gs_priv_write(a - 4, (u64)v << 32 | low); return;
+	}
 	if (a < 0x10000000 || a >= 0x10010000) { if (talk) say("write %08X = %08X at %08X", a, v, cpu.pc); return; }
 	switch (a >> 12 & 15) {
 	case 0: case 1: tim_write(a, v); return;

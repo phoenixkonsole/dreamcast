@@ -1,11 +1,12 @@
 #!/bin/bash
 # measure.sh WORK TAG SECONDS PROGRAM...: builds with STATS, then runs the programs in Flycast, three at a time.
 # WORK is a folder outside of the repository. Leaves WORK/TAG.PROGRAM.log and .png and prints the last line of the statistics.
-# FLYCAST, KEYS ("60:start"), EXTRA ("PROFILE=900"), EVERY (seconds between the pictures).
-set -e; R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
+# FLYCAST, KEYS ("60:start"), WITH ("PROFILE=900"), EVERY (seconds between the pictures).
+R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
-rm -f "$R/build/ps2/dc-measure/main.o"; make -s -j8 -C "$R/ps2" NAME=-measure STATS=1 KEYS="$KEYS" $EXTRA >/dev/null
+set -e; rm -f "$R/build/ps2/dc-measure/main.o"; make -s -j8 -C "$R/ps2" NAME=-measure STATS=1 KEYS="$KEYS" $WITH >/dev/null
 sh-elf-objcopy -O binary -R .stack "$R/build/ps2/ps2-measure.elf" "$W/$T.bin"; cp "$R/build/ps2/ps2-measure.elf" "$W/$T.elf"
+set +e
 one() { G=$(realpath "$1"); N=$(basename "${G%.*}"); O=$(mktemp -d "$W/run.XXXXXX")
 	(cd "$R/tools/gdicreator"; python3 - "$G" "$O" "$W/$T.bin" <<'P'
 import os, sys, shutil
