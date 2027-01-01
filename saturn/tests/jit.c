@@ -16,6 +16,7 @@
 #include "sh2jit.h"
 #include "disc.h"
 #include "cs2.h"
+#include "scu.h"
 #include "stub.h"
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
@@ -422,7 +423,7 @@ static int odd_test(void) {
 }
 /* The DMA of the SH-2: bytes, words, longs, the same value again and again, every kind of memory. Compared with what a byte after the other gives */
 static int dma_test(void) {
-	static const u32 places[] = { 0x06030000, 0x00228000, 0x05E10000, 0x25E10000, 0x05C10000, 0x26030000, 0x07F30000 }; static u8 want[0x1000]; int bad = 0, fast = 0;
+	static const u32 places[] = { 0x06030000, 0x00228000, 0x05E10000, 0x25E10000, 0x05C10000, 0x26030000, 0x07F30000 }; static u8 want[0x1000]; int bad = 0, fast = 0, over = 0;
 	extern int ScuFillAtOnce(u32, u32, u32, int);
 	for (int i = 0; i < 3000 && bad < 5; i++) {
 		SH2_struct *c = in(2) ? MSH2 : SSH2; const int size = in(3), same = in(2), mask = ~((1 << size) - 1);
@@ -437,6 +438,22 @@ static int dma_test(void) {
 		if (k < 0x800 || c->onchip.SAR0 != a + (same ? 0 : n << size) || c->onchip.DAR0 != b + (n << size) || c->onchip.TCR0 || !(c->onchip.CHCR0 & 2)) {
 			bad++; printf("DMA %d: %d of size %d from %08lx to %08lx, same %d: wrong at %x, SAR %08lx DAR %08lx\n", i, (int)n, size, (long)a, (long)b, same, k, (long)c->onchip.SAR0, (long)c->onchip.DAR0); }
 	}
+	/* the DMA of the SCU over the borders of 512 KB */
+	for (int i = 0; i < 2000 && bad < 5; i++) {
+		static const u32 from[] = { 0x06080000, 0x00280000, 0x06060000, 0x05E10000 }, to[] = { 0x05E10000, 0x05C10000, 0x06080000, 0x00280000, 0x05E80000 };
+		const int kf = in(4), kt = in(5), unit = kt == 2 || kt == 3 ? 4 : 2; if (kf == 3 && kt == 4) continue;      /* out of the VDP2 into the VDP2 it is the same memory */
+		const u32 a = from[kf] - 0x400 + in(0x400 / unit) * unit, b = to[kt] - 0x400 + in(0x400 / unit) * unit, n = (1 + in(0x600 / unit)) * unit, t = to[kt] - 0x410;
+		if (kf == 0 && kt == 2) continue; if (kf == 1 && kt == 3) continue; if (kf == 3 && kt == 0) continue;
+		for (int k = 0; k < 0x1000; k += 2) { MappedMemoryWriteWordNocache(MSH2, t + k, rnd()); MappedMemoryWriteWordNocache(MSH2, from[kf] - 0x400 + k, rnd()); }
+		for (int k = 0; k < 0x1000; k++) want[k] = MappedMemoryReadByteNocache(MSH2, t + k);
+		for (u32 k = 0; k < n; k++) want[b - t + k] = MappedMemoryReadByteNocache(MSH2, a + k);
+		if (++video_now > 60000) video_now = 5;
+		ScuWriteLong(0x10, 0); ScuWriteLong(0, a); ScuWriteLong(4, b); ScuWriteLong(8, n); ScuWriteLong(12, unit == 2 ? 0x101 : 0x102); ScuWriteLong(0x14, 7); ScuWriteLong(0x10, 0x101);
+		over += (a & ~0x7FFFF) != ((a + n - 1) & ~0x7FFFF) || (b & ~0x7FFFF) != ((b + n - 1) & ~0x7FFFF);
+		int k = 0; while (k < 0x1000 && MappedMemoryReadByteNocache(MSH2, t + k) == want[k]) k++;
+		if (k < 0x1000) { bad++; printf("DMA of the SCU %d: %ld from %08lx to %08lx: wrong at %x\n", i, (long)n, (long)a, (long)b, k); }
+	}
+	printf("DMA of the SCU: %d over a border\n", over);
 	printf("DMA: %d wrong, %d filled at once\n", bad, fast); return bad + !fast;
 }
 /* Two that fail with FIRST=5300 and are no faults of the recompilers:

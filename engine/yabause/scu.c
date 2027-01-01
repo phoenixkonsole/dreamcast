@@ -319,6 +319,17 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
 #ifdef OPTIMIZED_DMA
       int source_type = DMAMemoryType[(ReadAddress  & 0x1FF80000) >> 19];
       int dest_type   = DMAMemoryType[(WriteAddress & 0x1FF80000) >> 19];
+      /* Over the border of 512 KB, as the films of a game that has its pictures in the middle of the RAM: in two parts, each
+       * of them in one go. The memories go on there, and the order stays. */
+      if (source_type && dest_type && source_type != 0x22 && dest_type != 0x22 && WriteAdd == ((dest_type & 0x2) ? 2 : 4)) {
+         const u32 from_left = 0x80000 - (ReadAddress & 0x7FFFF), to_left = 0x80000 - (WriteAddress & 0x7FFFF);
+         const u32 part = from_left < to_left ? from_left : to_left;
+         if (part < TransferSize && !(part & 3)) {
+            DoDMA(ReadAddress, ReadAdd, WriteAddress, WriteAdd, part);
+            DoDMA(ReadAddress + part, ReadAdd, WriteAddress + part, WriteAdd, TransferSize - part);
+            return;
+         }
+      }
       extern u8 *Vdp1FrameBuffer; const u8 *shown = NULL;       /* reads back what the VDP1 has drawn */
       if ((ReadAddress & 0x1FF80000) == 0x05C80000 && !VIDCore->Vdp1ReadFrameBuffer && (ReadAddress & 0x3FFFF) + TransferSize <= 0x40000)
          source_type = 0x12, shown = &Vdp1FrameBuffer[ReadAddress & 0x3FFFF];
