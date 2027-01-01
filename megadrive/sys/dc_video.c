@@ -42,7 +42,8 @@ static void quad(float x0, float y0, float x1, float y1, float z, float u0, floa
  * at the bottom, before the program changes the frame buffer. In the alpha of a colour is whether it lies in front of the Mega Drive:
  * so the same texture is drawn once behind it, opaque, and once more in front of it with what is not in front left out */
 static pvr_ptr_t mars8[2], mars16[2]; static int mars_turn, mars_front, mars_back, mars_lines, mars_kind; static u8 mars_mode[240]; static u16 mars_colour[256];
-static u32 mars_ticks;
+u32 video_waited;                                 /* microseconds for the screen since somebody set it to 0: no work, so no reason to leave a picture out */
+static void wait_ready(void) { u64 t = timer_us_gettime64(); pvr_wait_ready(); video_waited += timer_us_gettime64() - t; }
 static void __attribute__((optimize("O3"))) mars_upload8(const MarsPicture *p, pvr_ptr_t to) {
 	static u16 room[8][164] __attribute__((aligned(32))); u32 *q0 = sq_lock(to); const u32 m = 0xFF00FF;
 	for (int y = 0; y < p->lines; y += 8) {
@@ -83,12 +84,15 @@ static void __attribute__((optimize("O3"))) mars_upload16(const MarsPicture *p, 
 }
 void mars_show(void) {
 	const MarsPicture *p = &mars_picture; if (md.skip) return;
+	static u32 swaps; static u8 shift[240]; static int pri, front, back; int same = mars_kind && swaps == mars_swaps && mars_lines == p->lines && pri == p->pri && !memcmp(mars_mode, p->mode, sizeof mars_mode) && !memcmp(shift, p->shift, sizeof shift);
+	swaps = mars_swaps; pri = p->pri; memcpy(shift, p->shift, sizeof shift);
 	u64 t0 = timer_us_gettime64(); mars_kind = 0; mars_lines = p->lines; memcpy(mars_mode, p->mode, sizeof mars_mode); mars_front = mars_back = 0;
 	for (int y = 0; y < p->lines; y++) mars_kind |= p->mode[y] == MARS_BLANK ? 0 : p->mode[y] == MARS_DIRECT ? 2 : 1;
 	if (mars_kind) for (int i = 0; i < 2; i++) if (!mars8[i] && (!(mars8[i] = pvr_mem_malloc(512 * 256)) || !(mars16[i] = pvr_mem_malloc(512 * 256 * 2)))) { mars_kind = 0; memset(mars_mode, 0, sizeof mars_mode); return; }
-	if (mars_kind) { pvr_wait_ready(); mars_turn ^= 1; }
-	if (mars_kind & 1) { memcpy(mars_colour, p->colour, 512); for (int i = 0; i < 256; i++) if (mars_colour[i] >> 15 ^ p->pri) mars_front = 1; else mars_back = 1; mars_upload8(p, mars8[mars_turn]); }
-	if (mars_kind & 2) mars_upload16(p, mars16[mars_turn]);
+	if (mars_kind && !same) { wait_ready(); mars_turn ^= 1; }
+	if (mars_kind & 1) { memcpy(mars_colour, p->colour, 512); for (int i = 0; i < 256; i++) if (mars_colour[i] >> 15 ^ p->pri) mars_front = 1; else mars_back = 1; if (!same) mars_upload8(p, mars8[mars_turn]); }
+	if (mars_kind & 2 && same) { mars_front |= front; mars_back |= back; }
+	else if (mars_kind & 2) { int f = mars_front, b = mars_back; mars_front = mars_back = 0; mars_upload16(p, mars16[mars_turn]); front = mars_front; back = mars_back; mars_front |= f; mars_back |= b; }
 	video_stats.us += timer_us_gettime64() - t0;
 }
 static void look(int list, u32 format, int w, int h, pvr_ptr_t t, int filter) {
@@ -114,8 +118,12 @@ static u32 plus[248], keep[248];                             /* what comes on to
 			if (!(x & 31)) for (int k = 0; k < 8; k++) __builtin_prefetch(p + 32 + k * 352); \
 			PAIR(0, 0) PAIR(2, 1) PAIR(4, 4) PAIR(6, 5) DONE sq_flush(q); }
 static void __attribute__((optimize("O3"))) upload8(pvr_ptr_t to, int lines, int width) {
+	static struct Was { int width; u32 stamp[248], plus[248], keep[248]; } was[2]; struct Was *h = &was[turn];      /* what is in the texture: rows that are the same stay */
+	if (h->width != width) { memset(h, 0, sizeof *h); h->width = width; }
 	u32 *q0 = sq_lock(to);
 	for (int y = 0; y < lines; y += 8) {
+		u32 other = 0; for (int k = y; k < y + 8; k++) { other |= (h->stamp[k] ^ picture.stamp[k]) | (h->plus[k] ^ plus[k]) | (h->keep[k] ^ keep[k]); h->stamp[k] = picture.stamp[k]; h->plus[k] = plus[k]; h->keep[k] = keep[k]; }
+		if (!other) continue;
 		u32 row = part[y]; const u8 *s = picture.pix[y] + 16; const u32 *o = plus + y, *e = keep + y; int same = 1;
 		for (int k = 1; k < 8; k++) if (o[k] != o[0] || e[k] != e[0]) same = 0;
 #define RAW(k) *(const u32 *)(p + (k) * 352)
@@ -168,7 +176,7 @@ void video_game(void) {
 	for (int y = lines; y < 248; y++) plus[y] = 0;
 	if (!fits) { wide = 0; for (int y = 0; y < lines; y++) { wide |= picture.wide[y]; bank[y] = 0; } }
 	u64 t0 = timer_us_gettime64();
-	pvr_wait_ready(); turn ^= 1; int width = wide ? 320 : 256;
+	wait_ready(); turn ^= 1; int width = wide ? 320 : 256;
 	if (fits) {
 		upload8(tex8[turn], lines, width); pvr_wait_render_done();
 		for (int s = 0; s < picture.sets; s++) for (int h = 0; h < 2; h++) if (place[s][h] >= 0) {

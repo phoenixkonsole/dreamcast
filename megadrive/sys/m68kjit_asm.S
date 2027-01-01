@@ -191,6 +191,18 @@ _m68_fl:
 	xor	#1,r0
 	.endif
 	add	r0,r2
+	mov	r3,r0			! mostly there is no program in these 16 bytes
+	mov.l	9f,r3
+	neg	r3,r3
+	add	r2,r3
+	shlr2	r3
+	shlr2	r3
+	mov.l	r0,@-r15
+	mov.l	10f,r0
+	mov.b	@(r0,r3),r0
+	mov.l	@r15+,r3
+	tst	r0,r0
+	bt	6f
 	\load	@r2,r0
 	xor	r1,r0
 	.if \flip
@@ -235,7 +247,7 @@ _m68_wb:
 	mov.b	r1,@(r0,r2)
 3:	CHECKED mov.b, 1
 	bf	7f
-	mov.b	r1,@r2
+6:	mov.b	r1,@r2
 8:	rts
 	mov.l	@r15+,r3
 7:	mov	r3,r0
@@ -258,7 +270,7 @@ _m68_ww:
 	mov.w	r1,@(r0,r2)
 3:	CHECKED mov.w, 0
 	bf	7f
-	mov.w	r1,@r2
+6:	mov.w	r1,@r2
 8:	rts
 	mov.l	@r15+,r3
 7:	mov	r3,r0
@@ -305,7 +317,37 @@ _m68_wl:
 	shlr16	r0
 	rts
 	mov.w	r0,@-r2
-3:	sts.l	pr,@-r15		! two words
+3:	mov.l	r3,@-r15		! both in 16 bytes without a program?
+	mov.l	r0,@-r15
+	mov	r0,r3
+	and	#15,r0
+	cmp/eq	#14,r0
+	bt	5f
+	extu.w	r3,r0
+	add	r0,r2
+	mov.l	9f,r0
+	mov	r2,r3
+	sub	r0,r3
+	shlr2	r3
+	shlr2	r3
+	mov.l	10f,r0
+	mov.b	@(r0,r3),r0
+	tst	r0,r0
+	bf	5f
+	mov	r1,r3
+	shlr16	r3
+	mov.w	r3,@r2
+	add	#2,r2
+	mov.w	r1,@r2
+	mov.l	@r15+,r0
+	rts
+	mov.l	@r15+,r3
+	.align 2
+9:	.long	_md_memory
+10:	.long	_m68k_code
+5:	mov.l	@r15+,r0
+	mov.l	@r15+,r3
+	sts.l	pr,@-r15		! two words
 	mov.l	r0,@-r15
 	mov.l	r1,@-r15
 	bsr	_m68_ww

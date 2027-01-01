@@ -129,7 +129,7 @@ void fm_write(int port, u32 v) {
 		}
 		return;
 	}
-	fm_run(sound_now());
+	fm_run(sound_now() & ~7);                       /* a third of a millisecond: what is written together is heard together */
 	if (r < 0x30) {
 		if (part) return;
 		if (r == 0x22) { f.lfo_on = v & 8; f.lfo_inc = (u32)(sound_step << 20) / (lfo_len[v & 7]); if (!f.lfo_on) { f.lfo_phase = 0; f.lfo_am = f.lfo_pm = 0; } }
@@ -208,7 +208,7 @@ static void voice(Voice *v, s16 *out, int n) {   /* the volumes stay the same du
 		a->phase = pa + ia * n; b->phase = pb + ib * n; c->phase = pc + ic * n; d->phase = pd + id * n; v->last[0] = v->last[1] = 0; return;
 	}
 	/* one operator after the other, so everything it needs stays in registers. operators in the order of the chip's drawings: a 1, b 2, c 3, d 4 */
-	s32 first[PART + 1], *x = first + 1, m[PART], o[PART]; first[0] = l1;
+	s32 first[PART * 2 + 1], *x = first + 1, m[PART * 2], o[PART * 2]; first[0] = l1;
 	if (fb == 31 || ea > 0x33F) {
 		if (ea > 0x33F) memset(x, 0, n * 4); else op_first(x, pa, ia, ea << 3, n);
 		v->last[0] = x[n - 2]; v->last[1] = x[n - 1];
@@ -245,12 +245,14 @@ static void voice(Voice *v, s16 *out, int n) {   /* the volumes stay the same du
 	if (L && R) do { s32 k = *f_++; if (k > most) k = most; else if (k < ~most) k = ~most; k >>= 1; t[0] += k; t[1] += k; t += 2; } while (f_ != o + n);
 	else if (L || R) { if (!L) t++; do { s32 k = *f_++; if (k > most) k = most; else if (k < ~most) k = ~most; *t += k >> 1; t += 2; } while (f_ != o + n); }
 }
+/* twice as many at once where no tone begins: the other steps of an envelope are so small that nobody hears it */
+static int rising(void) { for (int c = 0; c < 6; c++) { const Op *o = f.v[c].op; if (o[0].state == ATTACK || o[1].state == ATTACK || o[2].state == ATTACK || o[3].state == ATTACK) return 1; } return 0; }
 void fm_run(int upto) {
 	if (upto > SOUND_MOST) upto = SOUND_MOST;
 	while (f.at < upto) {
 		/* The envelopes step every three samples of the chip; eg_part: what is left until then. The steps of up to PART
 		 * samples are done together before these: that is a third of a millisecond */
-		int n = upto - f.at; if (n > PART) n = PART;
+		int n = upto - f.at; if (n > PART) n = rising() ? PART : n < PART * 2 ? n : PART * 2;
 		int part = f.eg_part - n * sound_step, steps = 0; while (part <= 0) { part += 3; steps++; } f.eg_part = part;
 		if (steps) {
 			u32 was = f.eg;
