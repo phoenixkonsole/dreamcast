@@ -26,7 +26,7 @@ static pvr_ptr_t place(int k) {                     /* for 1 << k points */
 	u32 size = (2u << k) + 1024; pvr_ptr_t p = pvr_mem_malloc(size); if (p) return p;
 	collect(0); if (pool_[k].n) return pool_[k].p[--pool_[k].n];
 	for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]);
-	p = pvr_mem_malloc(size); if (p || !gones) return p;
+	p = pvr_mem_malloc(size); if (p) return p; while (pages_less()) if ((p = pvr_mem_malloc(size))) return p; if (!gones) return NULL;
 	collect(1); if (pool_[k].n) return pool_[k].p[--pool_[k].n];      /* those of the last pictures, too: better than throwing away all that is known */
 	for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]);
 	return pvr_mem_malloc(size);

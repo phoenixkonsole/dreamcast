@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, ps2, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -172,6 +172,9 @@ def run():
         with open(os.path.join(tmp, "test.z64"), "wb") as f:
             f.write(b"\x80\x37\x12\x40" + bytes(8188))
         assert len(nintendont.build(os.path.join(tmp, "test.z64"), os.path.join(tmp, "nintendont"))) == 2
+        with open(os.path.join(tmp, "test.elf"), "wb") as f:
+            f.write((b"\x7fELF\x01\x01".ljust(16, b"\0") + b"\2\0\x08\0").ljust(36, b"\0") + b"\x01\0\x92\0" + bytes(4096))
+        assert len(ps2.build(os.path.join(tmp, "test.elf"), os.path.join(tmp, "ps2"))) == 2
         assert len(neogeo.build("", os.path.join(tmp, "neogeo"))) == 2
         with open(os.path.join(tmp, "test.neo"), "wb") as f:        # its graphics go through neotiles.wasm
             f.write((b"NEO\1" + (131072).to_bytes(4, "little") * 3 + bytes(8) + (262144).to_bytes(4, "little")).ljust(4096, b"\0")

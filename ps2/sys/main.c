@@ -47,10 +47,8 @@ void tty(const char *s, int n) {                    /* what the program says; th
 /* ---- memory. The MMU puts pages of 64 KB where programs of the PS2 expect their memory, when they touch it for the first time. What has no page
  * is a device, or nothing: see jit_fault() */
 #define PAGE 65536u
-#define WAITING 1u                                  /* in the tables: may have memory, has none yet */
-#define GIVEN(p) ((p) | 0x1A4)                      /* valid, 64 KB, the system may read and write, written to already */
-static u32 none[256], ram[2][256], vumem[256], iopmem[256], gsmem[256], spumem[256], scratch[256]; u32 *page_top[256];      /* by bits 24 to 31, then 16 to 23 */
-static u8 *pool; static u32 pool_used; u32 mem_taken, mem_most;
+static u32 none[256]; u32 *page_top[256];            /* by bits 24 to 31, then 16 to 23 */
+u32 mem_most;
 extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void); int vujit_start(void);
 extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats; static u32 zeros_skipped;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
@@ -58,12 +56,11 @@ void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return 
 static void __attribute__((noreturn)) out_of_memory(void) { fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	const u32 a = *(volatile u32 *)0xFF00000C; u32 *e = &page_top[a >> 24][a >> 16 & 255]; const int jit = jit_is_code(c->pc);
-	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && *e == WAITING) {
-		if (jit && code == EXC_DTLB_MISS_WRITE) {       /* zeros into memory that is not there: it would be full of them anyway */
+	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && (*e == WAITING || *e == AWAY)) {
+		if (jit && code == EXC_DTLB_MISS_WRITE && *e == WAITING) {       /* zeros into memory that is not there: it would be full of them anyway */
 			const u16 i = *(u16 *)c->pc, k = i >> 12, f = i & 15; if ((k == 1 || (k == 2 && f < 3) || (k == 0 && f > 3 && f < 7)) && !c->r[i >> 4 & 15]) { c->pc += 2; zeros_skipped++; return; }
 		}
-		if (pool_used == mem_most) { c->pc = (u32)out_of_memory; return; }
-		u8 *p = pool + pool_used; pool_used += PAGE; mem_taken = pool_used; memset(p, 0, PAGE); *e = GIVEN((u32)p & 0x1FFFFFFF); return;
+		if (!page_comes(e)) c->pc = (u32)out_of_memory; return;
 	}
 	if (!jit) {
 		dbgio_printf("PS2 crash %x at %08lx pr %08lx, address %08lx, program of the PS2 at %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)a, (unsigned long)cpu.pc);
@@ -86,13 +83,12 @@ u32 *sq_open(u32 to) {
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
 extern u8 tlb_code[], tlb_end[], tlb_other[]; extern u8 irq_vma_table[];
 int mem_init(void) {
-	for (int i = 0; i < 256; i++) { page_top[i] = none; ram[0][i] = ram[1][i] = WAITING; if (i < 32) iopmem[i] = spumem[i] = WAITING; if (i < 64) gsmem[i] = WAITING; }
-	vumem[0] = scratch[0] = WAITING;
-	for (int k = 0; k < 4; k++) if (k != 1) for (int i = 0; i < 2; i++) page_top[k << 4 | i] = ram[i];      /* and the same without cache */
-	page_top[VUMEM_AT >> 24] = vumem; page_top[IOP_AT >> 24] = iopmem; page_top[GSMEM_AT >> 24] = gsmem; page_top[SPR_AT >> 24] = scratch; page_top[0x50] = spumem;
+	for (int i = 0; i < 256; i++) page_top[i] = none;
+#define TABLE(k) (page_table + (k) * 256)            /* in the order of first[] in pages.c */
+	for (int k = 0; k < 4; k++) if (k != 1) for (int i = 0; i < 2; i++) page_top[k << 4 | i] = TABLE(i);      /* and the same without cache */
+	page_top[VUMEM_AT >> 24] = TABLE(2); page_top[IOP_AT >> 24] = TABLE(3); page_top[GSMEM_AT >> 24] = TABLE(4); page_top[0x50] = TABLE(5); page_top[SPR_AT >> 24] = TABLE(6);
 	if (!jit_code_space(1152 << 10)) return -1;
-	/* all that is left, without 768 KB: the lists of the kernel, files, threads */
-	for (mem_most = 15 << 20; mem_most; mem_most -= PAGE) { void *volatile spare = malloc(640 << 10); pool = spare ? memalign(PAGE, mem_most) : NULL; free(spare); if (pool) break; } if (!pool) return -1;
+	if (!(mem_most = pages_init())) return -1;
 	/* The emulator Flycast leaves the MMU out unless it finds this name of Windows CE at a certain place in the moment
 	 * when the MMU is turned on. It is there for that moment only; for the console it means nothing. */
 	static const u16 name[11] = { 'S', 'H', '-', '4', ' ', 'K', 'e', 'r', 'n', 'e', 'l' }; u16 *place = (u16 *)0x8C0110A8, was[11];
@@ -111,7 +107,7 @@ int mem_init(void) {
 	u8 *v = irq_vma_table + 0x400; const s16 jump = *(s16 *)(v + 2); const u32 save = (u32)v + 6 + ((s32)(s16)(jump << 4) >> 3); memcpy(v, tlb_code, tlb_end - tlb_code); *(u32 *)(v + (tlb_other - tlb_code)) = save; jit_flush_icache(v, 512);
 	irq_restore(irq); return 0;
 }
-void mem_clear(void) { memset(pool, 0, pool_used); }
+void mem_clear(void) { pages_back(); }
 
 /* ---- time */
 u64 now(void) { const u64 ns = timer_ns_gettime64(); return (ns >> 16) * 19327 + ((ns & 65535) * 38654 >> 17); }      /* 294.912 MHz: 0.294912 x 65536 = 19327.35 */
@@ -315,17 +311,17 @@ int main(int argc, char **argv) {
 	pads[0].there = 1; u64 second = timer_us_gettime64(); u32 of = frames;
 	while (!machine_over) {
 		const u32 h = held(); if (h >> 16 == 3 && h & CONT_START) { menu(); continue; }
-		sound_watch(); read_pads(); machine_frame(); keep_frame(); show_note();
+		sound_watch(); read_pads(); machine_frame(); keep_frame(); show_note(); pages_watch(frames % 60 == 0);
 #ifdef PROFILE
 		profile();
 #endif
 #ifdef STATS
 		if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
-			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB, zeros %lu, pc %08lx\n",
+			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)ms, (unsigned long)(frames - of), (unsigned long)(video_stats.shown - vwas.shown), (unsigned long)(video_stats.us_send - vwas.us_send) / 1000, (unsigned long)(video_stats.us_wait - vwas.us_wait) / 1000, (unsigned long)(video_stats.corners - vwas.corners), (unsigned long)(video_stats.texels - vwas.texels) >> 10, (unsigned long)video_stats.lost,
 			       (unsigned long)(stats.prims - was.prims), (unsigned long)(stats.tex - was.tex), (unsigned long)(stats.vu_runs - was.vu_runs), (unsigned long)(stats.vu_ops - was.vu_ops) / 1000, (unsigned long)(stats.sys - was.sys), (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.again, (unsigned long)jit_stats.flushes,
-			       (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide), (unsigned long)sound_stats.late, (unsigned long)sound_stats.voices, (unsigned long)mem_taken >> 10, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
+			       (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide), (unsigned long)sound_stats.late, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = frames;
 		}
 #endif

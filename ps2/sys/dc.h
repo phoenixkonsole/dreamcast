@@ -13,4 +13,9 @@ extern struct Sound { u32 late, voices; } sound_stats;
 /* The way through the store queues to 0x10000000 (polygons), 0x04000000 (textures) and 0x00800000 (sound memory). With the MMU each has
  * a fixed window: KOS would change two entries of the TLB for each transfer, and Flycast forgets to do so after some 30000 */
 extern int sq_windows; u32 *sq_open(u32 to); void sq_close(void);
+/* pages.c: the tables of the MMU, and what of the memory of the PS2 has to wait elsewhere */
+#define WAITING 1u
+#define AWAY 2u
+extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry), pages_less(void); void pages_watch(int second), pages_back(void);
+extern struct Pages { u32 out, in; } pages_stats;
 #endif

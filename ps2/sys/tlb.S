@@ -20,12 +20,18 @@ _tlb_code:
 	shll8 r1
 	tst r1,r3               /* is there memory? */
 	bt 3f
-	mov.l r3,@(4,r0)
+	mov.w 4f,r1             /* without the mark */
+	and r3,r1
+	mov.l r1,@(4,r0)
+	mov.w 5f,r1
 	ldtlb
-	nop
+	or r1,r3                /* it is in use: see pages.c */
+	mov.l r3,@r2
 	nop
 	rte
 	nop
+4:	.word 0xFDFF
+5:	.word 0x0200
 3:	mov.l _tlb_other,r0
 	jmp @r0
 	mov #2,r4

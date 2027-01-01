@@ -162,6 +162,11 @@ ENTRIES = (
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("ps2", "PlayStation 2", SYSTEM, "Homebrew for the PS2 on the Dreamcast",
+          "An emulator with recompilers for the processor and the vector units; the PowerVR draws and the sound chip of the Dreamcast plays. It needs "
+          "no BIOS. Put one program or a folder full of them on the disc: with several there is a menu. It is for small homebrew and demos: the "
+          "Dreamcast has half the memory and far less power, and games from the shop do not run. Programs themselves do not come along.",
+          0, "Folder with your programs for the PS2: .elf, .zip or .iso", "Programs"),
     Entry("purereality", "PureReality", SYSTEM, "A day in a level of your own Unreal Engine 4 game",
           "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
           "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "

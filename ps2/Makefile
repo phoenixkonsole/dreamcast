@@ -8,7 +8,7 @@ OUT  := ../build/ps2
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format -MMD -MP -DDREAMCAST -DJIT -DCODE_SIZE=1179648 -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,ee machine kernel iop gs vif vu ipu jit vujit jit_asm tlb video sound pack main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,ee machine kernel iop gs vif vu ipu jit vujit jit_asm tlb pages video sound pack main))
 ELF  := $(OUT)/ps2$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)
