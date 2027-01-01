@@ -304,6 +304,7 @@ typedef struct {
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
+	u8 uses;                                  /* one big picture: which of its colours are in any square, as in Square */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
@@ -317,7 +318,7 @@ typedef struct {
 } Layer;
 
 static u32 frame_no;
-static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; }
+static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; g->uses = 0; }
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
 static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
 static int ring_shape(Ring *g, int lw, int lh, int numbers) {
@@ -627,7 +628,12 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
 	int old = !g->time;
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
-	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return 1;
+	if (!old && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) {
+		if (newest_color < g->time) return 1;
+		/* One big picture has one palette. Colours that change somewhere else are nothing to it (Shining Force III: 8192 squares were looked at each time) */
+		const int p = (i->paladdr + i->coloroffset) & 0x7FF;
+		if (i->isbitmap && i->colornumber < 2 && (i->colornumber ? newest_of(stamps, p, g->uses) : stamps[p >> 4]) < g->time) return 1;
+	}
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
 	/* Names that were right in the last picture have to be read again only when their place in the map was written since,
 	 * and then mostly say the same. When neither dots nor colours changed that is all there is to do, eight at a time.
@@ -741,7 +747,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			}
 			/* an empty one is written too when something else was there, strips run across it */
 			const int put = (kind | q->kind) & 3 || !q->key, holes = (q->kind & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
-			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
+			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors; g->uses |= used_colors;
 			if (!put) continue;
 			if (holes || elsewhere) last_one_done();
 			if (numbers) put_numbers(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 6), dots);
