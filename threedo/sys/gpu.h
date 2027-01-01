@@ -12,6 +12,7 @@
 extern int gpu_mode;                                     /* 0: all in the memory of the 3DO, pixel by pixel; 1: with the PowerVR where it can */
 struct gpu_tex { struct gpu_tex *next, *newer, *older; uint32_t key[6], hash, bytes, checked, last, used, restless; int w, h, opaque, all, parts; float iu, iv, du, dv; void *mem; uint32_t hdr[8] __attribute__((aligned(32))); };
 int gpu_init(void);
+int gpu_rows(uint32_t base);                             /* how many lines of it the PowerVR has */
 int gpu_begin(uint32_t to, int width, int clipx, int clipy, int *dx, int *dy); /* cels go to this place now: 1 if the PowerVR draws there, and where its corner is */
 void gpu_cannot(uint32_t to);                            /* a cel it cannot draw: the picture goes back into the memory */
 int gpu_reads(uint32_t at, uint32_t bytes);              /* something wants what is here: back into the memory if it is a picture */

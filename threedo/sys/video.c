@@ -59,7 +59,7 @@ static int fit(const struct opera_vdlp_line_s *l) {
 static int gpu_line(const struct opera_vdlp_line_s *l) {        /* 1: the PowerVR has it */
     static uint32_t base; static int row, mine; const uint32_t a = (const uint8_t *)l->src - DRAM; struct band *b = band + bands - 1; if(!gpu_mode) return 0;
     if(!l->src) return 0;
-    if(l->y && mine && bands && b->y + b->n == l->y && a == base + (row >> 1) * l->width * 4 && l->low == (row & 1)) { b->n++; row++; return 1; }
+    if(l->y && mine && bands && b->y + b->n == l->y && a == base + (row >> 1) * l->width * 4 && l->low == (row & 1)) { if(row >= gpu_rows(base)) { mine = 0; row++; return 0; } b->n++; row++; return 1; }
     if(l->y && !mine && row && a == base + (row >> 1) * l->width * 4 && l->low == (row & 1)) { row++; return 0; }          /* the same as the line before */
     mine = 0; base = a; row = 1; if(l->low) { row = 2; return 0; }
     uint32_t from; int first; const int has = gpu_shows(a, l->width, high, &from, &first); base = from; row = first + 1;

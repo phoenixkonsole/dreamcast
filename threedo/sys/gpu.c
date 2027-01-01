@@ -180,12 +180,20 @@ struct gpu_tex *gpu_tex_picture(uint32_t a, int width, int w, int h) {
     header_of((pvr_poly_hdr_t *)t.hdr, PVR_TXRFMT_RGB565, STRIDE, 512, o->p->mem, OVER); header = NULL;
     t.w = w; t.h = h; t.opaque = w * h; t.iu = 1.0f / STRIDE; t.iv = 1.0f / 512; t.du = x * t.iu; t.dv = y * t.iv; o->p->last = scene + 1; return &t;
 }
+/* one that was begun when the program drew only in the upper part of it */
+static int grow(struct buf *b, int h) {
+    h = (h + 1) & ~1; const uint32_t end = b->base + b->width * h * 2; if(h > 288 || end > PORT_RAM_BLOCK) return 0;
+    for(int i = 0; i < BUFS; i++) if(buf + i != b && buf[i].base && b->base < buf[i].base + size_of(buf + i) && end > buf[i].base) return 0;
+    back(b); b->h = h; return 1;
+}
+int gpu_rows(uint32_t base) { for(int i = 0; i < BUFS; i++) if(buf[i].base == base) return buf[i].h; return 0; }
 int gpu_begin(uint32_t to, int width, int cx, int cy, int *dx, int *dy) {
     struct buf *b; uint32_t o;
     if(!gpu_mode) return 0;
     if(!(b = at(to)) && !(b = aside(to, width, cy + 1))) { gpu_why[WHY_BUFFER]++; gpu_what = to; return 0; }
     if(b->width != width) { gpu_why[WHY_WIDTH]++; gpu_what = width; return 0; }
     if(machine_fields < lock_until) { gpu_why[WHY_LOCKED]++; return 0; }
+    o = ((to - b->base) >> 2) / width * 2 + cy + 1; if(b->aside && (int)o > b->h && !grow(b, o)) { gpu_why[WHY_BUFFER]++; gpu_what = to; return 0; }
     if(!b->own) { picture_settle(); upload(b); }
     if(!b->own) return 0;
     if(cur != b - buf) turn_to(b);
