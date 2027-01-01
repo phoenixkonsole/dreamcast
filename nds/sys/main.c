@@ -45,7 +45,7 @@ extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; i
 extern struct JitStats { u32 blocks, bytes, flushes, faults, interp, again, voids, kills; } jit_stats;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
 void *jit_code_space(u32 n) { return memalign(32, n); }
-static u32 tlb_misses;
+static u32 tlb_misses; extern int jit_askew;
 enum { P4K = 1, P64K, P1M };
 /* the page with this address: where it lies, how large it is; 0: there is no plain memory */
 static int page_of(u32 a, u32 *to) {
@@ -69,7 +69,7 @@ static void page_enter(u32 a, u32 to, int kind) {
 }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	if (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) { u32 a = *(volatile u32 *)0xFF00000C, to; if (a < 0x40000000) { int k = page_of(a, &to); if (k) { page_enter(a, to, k); return; } } }
-	extern u8 probe_at[]; extern int jit_askew; if (c->pc == (u32)probe_at) { jit_askew = 0; c->pc += 2; return; }
+	extern u8 probe_at[]; if (c->pc == (u32)probe_at) { jit_askew = 0; c->pc += 2; return; }
 	if (!jit_is_code(c->pc)) {
 		dbgio_printf("NDS crash %x at %08lx pr %08lx address %08lx, arm9 %08lx arm7 %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, *(volatile unsigned long *)0xFF00000C, (unsigned long)arm9.r[15], (unsigned long)arm7.r[15]);
 		for (int i = 0; i < 16; i++) dbgio_printf(" r%d %08lx", i, (unsigned long)c->r[i]); dbgio_printf("\n");
@@ -89,8 +89,8 @@ u32 *sq_open(u32 to) {
 	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
 }
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
-/* The entries of the TLB may only be changed by a program that is not in the cache itself */
-static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { *e = 0; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }
+/* The entries of the TLB may only be changed by a program that is not in the cache itself. Not to 0: Flycast takes that for the page at 0, void or not */
+static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { *e = 0x7FFFF000; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }
 static int mapped;
 void map_changed(void) {                            /* TCM or WRAM are somewhere else: all pages of the DS are entered anew */
 	static u32 had[7]; u32 is[7] = { arm9.itcm_size, arm9.dtcm, arm9.dtcm_size, (u32)wram_at9, (u32)wram_at7, wram_mask9, wram_mask7 }; if (!mapped || !memcmp(is, had, sizeof is)) return; memcpy(had, is, sizeof had);
@@ -114,7 +114,7 @@ static void map(void) {
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
 	/* does a word at an odd place raise an exception? On the console it does, in Flycast only the first time a page is used */
-	extern int jit_askew; jit_askew = 1; u32 v = *(volatile u32 *)0x02000000; asm volatile(".global _probe_at\n_probe_at: mov.l @%1, %0" : "=r"(v) : "r"(0x02000002)); (void)v; if (jit_askew) dbgio_printf("NDS: this is no real SH-4, words at odd places cost more\n");
+	jit_askew = 1; u32 v = *(volatile u32 *)0x02000000; asm volatile(".global _probe_at\n_probe_at: mov.l @%1, %0" : "=r"(v) : "r"(0x02000002)); (void)v; if (jit_askew) dbgio_printf("NDS: this is no real SH-4, words at odd places cost more\n");
 }
 void mem_init(void) { memset(main_ram, 0, MAIN_SIZE); arm7.bias = 0x20000000; }
 
@@ -316,10 +316,10 @@ void again(void) { sq_windows = 0; mmu_shutdown_basic(); arch_reboot(); }    /* 
 #define PROFILE_N 60
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit; void jit_took(u32 pc), jit_took_start(void), jit_took_end(u32 all);
+static u16 hits[0x10000]; static u32 hits_all, hits_jit; void jit_took(u32 pc), jit_took_start(void), jit_took_end(u32 all);
 static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { hits_jit++; jit_took(x->pc); } else if (pc < 0x100000) hits[pc >> 4]++; }
 static void profile(void) {
-	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); jit_took_start(); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - PROFILE_N) { jit_took_start(); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 2000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
@@ -355,7 +355,8 @@ int main(void) {
 		frames++; pads(); if (KEYS[0]) scripted(); if (asked & 1) { menu(); due = timer_us_gettime64(); continue; } if (asked & 2) { set.layout = (set.layout + 1) % LAYOUTS; set_use(); }
 		/* behind: the machine goes on, pictures are left out, at most three one after another */
 		u64 t = timer_us_gettime64(); if (t + 1500 < due) { thd_sleep((due - t) / 1000); t = timer_us_gettime64(); }
-		s64 late = t - due; video_skip = late > step && left_out < 3; left_out = video_skip ? left_out + 1 : 0; if (late > 150000) due = t - 150000; due += step;
+		s64 late = t - due; int pairs = gpu_captures();          /* two screens by turns: an even number is left out, so that both get theirs */
+		video_skip = pairs ? (late > step && left_out < 4) || left_out & 1 : late > step && left_out < 3; left_out = video_skip ? left_out + 1 : 0; if (late > 150000) due = t - 150000; due += step;
 		if (!video_skip) { show_note(); show_pen(); }
 		nds_frame(); keep_frame(); busy += timer_us_gettime64() - t;
 #ifdef PROFILE

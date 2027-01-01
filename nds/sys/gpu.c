@@ -148,6 +148,11 @@ static Sprite *sprite_make(int e, u32 dispcnt, u16 a0, u16 a2, int w, int h) {
 	}
 	tex_done(); return s;
 }
+static int shot_of(u32 phys);
+static int sprite_shot(int e, u32 dispcnt, u16 a2, float *u, float *v) {     /* a sprite made of a picture that the program took of its screen: the texture of that, and where in it */
+	if ((dispcnt & 0x60) != 0x20) return -1; u32 start = (a2 & 31) * 16 + (a2 & 1023 & ~31) * 128; int pg = v_obj[e][start >> 14 & 15]; if (pg < 0) return -1;
+	u32 phys = pg * 0x4000 + (start & 0x3FFF); int t = shot_of(phys & ~0x1FFFF); *u = (phys & 511) / 2; *v = (phys & 0x1FFFF) / 512; return t;
+}
 static s8 on_prio[2][4][129]; static int prio_n[2][4];
 static void sort_sprites(int e) {
 	const u16 *o = (const u16 *)(oam + e * 1024); for (int p = 0; p < 4; p++) prio_n[e][p] = 0;
@@ -160,14 +165,16 @@ static void draw_sprites(int e, int prio, const Strip *from, const Strip *to) {
 	for (int i = 0; i < prio_n[e][prio]; i++) {
 		const u16 *a = o + on_prio[e][prio][i] * 4; int shape = a[0] >> 14, size = a[1] >> 14, w = obj_w[shape][size], h = obj_h[shape][size], y = a[0] & 255, x = (s16)(a[1] << 7) >> 7, rot = a[0] >> 8 & 1, twice = rot && a[0] & 0x200, mode = a[0] >> 10 & 3;
 		int bw = w << twice, bh = h << twice; if (y >= 192 && y + bh <= 256) continue; if (y + bh > 256) y -= 256; if (x >= 256 || x + bw <= 0 || y >= 192) continue;
-		Sprite *s = sprite_make(e, from->dispcnt, a[0], a[2], w, h); if (!s) continue; tw = w; th = h; z_now += z_step;
+		float su = 0, sv = 0; int tex = mode == 3 && !rot ? sprite_shot(e, from->dispcnt, a[2], &su, &sv) : -1; tw = th = 256;
+		if (tex < 0) { Sprite *s = sprite_make(e, from->dispcnt, a[0], a[2], w, h); if (!s) continue; tex = s->tex; tw = w; th = h; su = sv = 0; }
+		z_now += z_step;
 		float ux = 1, vx = 0, uy = 0, vy = 1, u0 = 0, v0 = 0;
 		if (rot) { const s16 *m = (const s16 *)o + (a[1] >> 9 & 31) * 16 + 3; ux = m[0] / 256.f; uy = m[4] / 256.f; vx = m[8] / 256.f; vy = m[12] / 256.f; float cx = bw / 2, cy = bh / 2; u0 = w / 2 - cx * ux - cy * uy; v0 = h / 2 - cx * vx - cy * vy; }
 		else { if (a[1] & 0x1000) { ux = -1; u0 = w; } if (a[1] & 0x2000) { vy = -1; v0 = h; } }
 		const Strip *st = from; for (int k = 0; k < n; k++) { Span *q = &many[k]; if (!(q->on & 16)) continue; while (st + 1 < to && st->to <= q->y0) st++;
 			int x0 = x < q->x0 ? q->x0 : x, x1 = x + bw > q->x1 ? q->x1 : x + bw, y0 = y < q->y0 ? q->y0 : y, y1 = y + bh > q->y1 ? q->y1 : y + bh; if (x0 >= x1 || y0 >= y1) continue;
-			look.tex = s->tex; look.bank = e * 2 + 1; look.clamp_u = look.clamp_v = 1; effects(st, 4, q->on, mode == 1 || (mode == 3 && a[2] >> 12 < 15)); if (mode == 3) { if (!(a[2] >> 12)) continue; col = (col & 0xFFFFFF) | (u32)((a[2] >> 12) + 1) * 255 / 16 << 24; if (look.list == L_BLEND) look.dst = B_REST; }
-			draw_look(&look); area(x0, y0, x1, y1, u0 + (x0 - x) * ux + (y0 - y) * uy, v0 + (x0 - x) * vx + (y0 - y) * vy, ux, vx, uy, vy, rot); }
+			look.tex = tex; look.bank = e * 2 + 1; look.clamp_u = look.clamp_v = 1; effects(st, 4, q->on, mode == 1 || (mode == 3 && a[2] >> 12 < 15)); if (mode == 3) { if (!(a[2] >> 12)) continue; col = (col & 0xFFFFFF) | (u32)((a[2] >> 12) + 1) * 255 / 16 << 24; if (look.list == L_BLEND) look.dst = B_REST; }
+			draw_look(&look); area(x0, y0, x1, y1, su + u0 + (x0 - x) * ux + (y0 - y) * uy, sv + v0 + (x0 - x) * vx + (y0 - y) * vy, ux, vx, uy, vy, rot); }
 	}
 }
 
@@ -222,8 +229,10 @@ static void palettes(void) {
 	for (int b = 0; b < 4; b++) { const u16 *s = (const u16 *)palette + b * 256; u16 *d = p + b * 256; for (int i = 0; i < 256; i++) d[i] = swap_rb(s[i] | 0x8000); d[0] = 0; if (first || memcmp(d, old + b * 256, 512)) { memcpy(old + b * 256, d, 512); draw_palette(b * 256, 256, d); } }
 	first = 0;
 }
+static u32 picture_cap = (u32)-100;
+int gpu_captures(void) { return picture_no - picture_cap < 8; }
 void gpu_picture(void) {
-	u32 cap = IO9L(0x64); int late = draw_late(); picture_no++;
+	u32 cap = IO9L(0x64); int late = draw_late(); picture_no++; if (cap >> 31) picture_cap = picture_no;
 	if (late && !(cap >> 31)) { vram_time++; return; }
 	palettes(); sort_sprites(0); sort_sprites(1);
 	if (cap >> 31) {                                /* the program wants it in its video memory: a texture of the PowerVR stands for it */

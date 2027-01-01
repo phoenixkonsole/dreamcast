@@ -21,7 +21,7 @@ typedef struct Cpu {
 	u32 control, dtcm_reg, itcm_reg, dtcm, dtcm_size, itcm_size;
 	u32 ops;
 } Cpu;
-extern Cpu arm9, arm7;
+extern Cpu arm9, arm7; extern int watching, watch_bad;
 #define USED(c) ((c)->budget - (c)->left)           /* cycles of this slice that are gone */
 #define PSR_T 0x20
 u32 cpsr_get(Cpu *c); void cpsr_set(Cpu *c, u32 v, u32 mask); void mode_set(Cpu *c, u32 mode);
@@ -97,10 +97,11 @@ void gx_reset(void); void gx_write(u32 a, u32 v); u32 gx_read(u32 a); void gx_fi
 void gx_power(void);
 /* ---- pictures */
 void gpu_line(int line);                    /* the registers for this line are as the program wants them */
-void gpu_picture(void);                     /* the lines are over: make it */
+void gpu_picture(void);
+int gpu_captures(void);                     /* does the program take pictures of its screen at the moment? */
 void gpu_reset(void);
 /* ---- sound */
 void sound_reset(void); void sound_write(u32 a, u32 v, int size); u32 sound_read(u32 a); void sound_frame(void);
 
-extern struct Stats { u32 polys, tris2d, tiles, texs, texbytes, io, slow, swis, slices, gxcmds; u32 us9, us7, us2d, us3d; } stats;
+extern struct Stats { u32 polys, tris2d, tiles, texs, texbytes, io, slow, swis, slices, gxcmds; u32 naps; u32 us9, us7, us2d, us3d; } stats;
 #endif

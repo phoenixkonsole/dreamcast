@@ -6,13 +6,36 @@ u64 now_base; int line, hblank; u32 frame_no; int stat_wants(int k, int bit); in
 void disk_patch(u32 at, u32 size);
 
 static u64 line_from; int line_late(Cpu *c) { return now(c) - line_from >= 1606; }       /* behind the 256 dots of a line */
-static inline int rests(Cpu *c) { return c->halted && !(c->ie & c->iff && c->halted == 1) && c->left >= 0; }
+/* Programs that wait without telling the processor: they go round through many functions. Now and then one is followed step by step. If it comes back to
+ * where it was with every register and all it wrote the same, nothing but an interrupt or the other processor will ever change that: it may sleep a while */
+#define NAP (24 * LINE_CYCLES)
+static struct { u64 until, next; u32 gap, pc, sp, often; int sure; } nap[2]; void watch_start(void); int watch_same(Cpu *c, int *n, u32 *at);
+static inline int naps(Cpu *c) { return now_base < nap[c->nine].until && !(c->ie & c->iff); }
+static void state(Cpu *c, u32 *r) { memcpy(r, c->r, 64); r[16] = c->fn & 0x80000000; r[17] = !c->fz; r[18] = c->fc; r[19] = c->fv; r[20] = c->thumb; r[21] = c->mode | c->irq_off << 8 | c->ime << 9; }
+static void nap_try(Cpu *c) {
+	__typeof__(*nap) *p = &nap[c->nine]; if (c->halted || now_base < p->next || c->ie & c->iff) return;
+	/* compared is where the stack is shortest, in the outermost of the functions: within the others numbers that count may lie in registers */
+	u32 r[22], g[22], top = 0, top_pc = 0, at[2]; int same = 0, n = 0, rounds = 0, from = 0, taken = 0; watch_start(); watching = 0;
+	int look = 700; if (p->often) look = 1, top = p->sp, top_pc = p->pc;      /* it is known from the last time */
+	for (int i = 0; i < look + 1900 && !c->halted && c->left > -6000; i++) {
+		if (i < look ? !i : !taken && c->r[15] == top_pc && c->r[13] == top) { state(c, r); from = c->left; taken = i > 0; watch_start(); }
+		arm_step(c); if (look > 1 && i < look && c->r[13] > top) top = c->r[13], top_pc = c->r[15];
+		if (watch_bad) break;
+		if (c->r[15] == r[15] && c->r[13] == r[13]) { state(c, g); if (!memcmp(r, g, sizeof r)) { if ((same = watch_same(c, &n, at))) break; from = c->left; } }
+	}
+	watching = 0; const u32 nap_ = p->often > 4 || p->sure == 8 ? NAP * 5 / 2 : NAP;
+	/* a program that counts its rounds may also have a certain number of them to do: it has to be seen some times. Then the counter goes on as if it ran */
+	if (same == 2) { if (p->sure < 8) { p->sure++; p->gap = 0; p->next = now_base + 10 * LINE_CYCLES; return; } if (from > c->left) for (rounds = (nap_ << c->nine) / (from - c->left); n--; ) wr32(c, at[n], rd32(c, at[n]) + rounds); } else if (!same && p->sure) p->sure--;
+	if (same) { stats.naps++; p->often = taken || p->often ? p->often + 1 : 0; if (taken) p->pc = top_pc, p->sp = top; p->gap = 0; p->until = now_base + nap_; p->next = p->until; if (c->left > 0) c->left = 0; return; }
+	p->often = 0; p->gap = p->gap ? p->gap < 700 ? p->gap * 2 : p->gap : 20; p->next = now_base + p->gap * LINE_CYCLES;
+}
+static inline int rests(Cpu *c) { if (naps(c)) return c->left >= 0; return c->halted && !(c->ie & c->iff && c->halted == 1) && c->left >= 0; }
 static void slice(u64 to) {                         /* both, up to this time */
 	u32 n = to - now_base; Cpu *c = &arm9; stats.slices++;
 	for (int k = 0; k < 2; k++, c = &arm7) {
 		/* one who waited a long time (swi 3) or did much at once owes it */
 		c->budget = (k ? n : n * 2); c->left = c->left < 0 ? c->budget + c->left : c->budget;
-		if (c->left > 0) cpu_run(c);
+		if (c->left > 0) { if (naps(c)) c->left = 0; else { nap_try(c); if (c->left > 0) cpu_run(c); } }
 		if (c->halted && c->left > 0) c->left = 0;
 	}
 	now_base = to; if (to >= timers_due) timers_run(to);
@@ -42,12 +65,6 @@ void nds_frame(void) {
 		until(from + LINE_CYCLES);
 	}
 	line = 0; frame_no++;
-#ifdef CHECKDUMP
-	if (frame_no == CHECKPAGE) for (int i = 0; i < 1024; i++) { u32 w = ((u32 *)main_ram)[CHECKDUMP * 1024 + i]; if (w) say("word %x: %08x", CHECKDUMP * 4096 + i * 4, w); }
-#endif
-#ifdef CHECKPAGE
-	if (frame_no == CHECKPAGE) for (int p = 0; p < 1024; p += 8) { char t[90]; int n = 0; extern int sprintf(char *, const char *, ...); for (int q = p; q < p + 8; q++) { u32 a = 0; for (int i = 0; i < 1024; i++) a = (a << 1 | a >> 31) + ((u32 *)main_ram)[q * 1024 + i]; n += sprintf(t + n, " %08x", a); } say("page %x%s", p, t); }
-#endif
 #ifdef CHECKSUMS                                    /* to see where two versions begin to differ */
 	u32 a = 0, b = 0; for (u32 i = 0; i < MAIN_SIZE / 4; i++) a = (a << 1 | a >> 31) + ((u32 *)main_ram)[i]; for (int i = 0; i < 16; i++) b = b * 33 + arm9.r[i] * 7 + arm7.r[i]; if (frame_no >= CHECKSUMS) say("sum %u: %08x %08x pc %08x %08x", frame_no, a, b, arm9.r[15], arm7.r[15]);
 #endif
@@ -60,7 +77,7 @@ static int load(Cpu *c, const u32 *h) {             /* rom offset, entry, addres
 int nds_load(void) {
 	static u32 h[128]; u8 *b = (u8 *)h; mem_init(); memset(main_ram, 0, MAIN_SIZE); memset(itcm, 0, 0x8000); memset(dtcm, 0, 0x4000); memset(wram, 0, 0x8000); memset(wram7, 0, 0x10000);
 	for (int k = 0; k < 2; k++) { Cpu *c = k ? &arm7 : &arm9; memset(c, 0, sizeof *c); c->nine = !k; c->bias = k ? 0x20000000 : 0; c->mode = 31; c->fz = 1; }
-	arm9.control = 0x00052078; arm9.dtcm_reg = 0x027C000A; arm9.itcm_reg = 0x20; mem_reset(); tcm_set(); gx_reset(); gpu_reset(); sound_reset(); now_base = 0; frame_no = 0;
+	arm9.control = 0x00052078; arm9.dtcm_reg = 0x027C000A; arm9.itcm_reg = 0x20; mem_reset(); tcm_set(); gx_reset(); gpu_reset(); sound_reset(); now_base = 0; memset(nap, 0, sizeof nap); frame_no = 0;
 	if (rom_read(0, h, 512)) return -1; if (h[11] > 4u << 20 || !h[11] || h[15] > 4u << 20) return -1;
 	if (load(&arm9, h + 8) || load(&arm7, h + 12)) return -1;
 	memcpy(main_ram + 0x3FFE00, h, 0x170); u32 id = rom_size > 8u << 20 ? 0x00000FC2 : 0x000007C2; R32(main_ram + 0x3FF800) = R32(main_ram + 0x3FF804) = R32(main_ram + 0x3FFC00) = R32(main_ram + 0x3FFC04) = id; R16(main_ram + 0x3FF850) = 0x5835; R16(main_ram + 0x3FFC10) = 0x5835; R16(main_ram + 0x3FFC40) = 1; R16(main_ram + 0x3FF808) = R16(main_ram + 0x3FFC08) = R16(b + 0x15E); R16(main_ram + 0x3FF80A) = R16(main_ram + 0x3FFC0A) = R16(b + 0x6C);

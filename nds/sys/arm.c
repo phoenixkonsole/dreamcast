@@ -118,7 +118,7 @@ static u32 cp15_read(Cpu *c, u32 k) {
 	switch (k) { case 0x000: return 0x41059461; case 0x001: return 0x0F0D2112; case 0x002: return 0x00140180; case 0x100: return c->control; case 0x910: return c->dtcm_reg; case 0x911: return c->itcm_reg; }
 	return 0;
 }
-static void cp15_write(Cpu *c, u32 k, u32 v) {
+static void cp15_write(Cpu *c, u32 k, u32 v) { watch_bad = 1;
 	switch (k) {
 	case 0x100: { u32 was = c->control; c->control = v; if ((was ^ v) & 0x50000) tcm_set(); break; }
 	case 0x910: c->dtcm_reg = v; tcm_set(); break;
@@ -261,13 +261,15 @@ void arm_one(Cpu *c, u32 op, u32 pc) {
 		u32 list = op & 0xFFFF, n = __builtin_popcount(list) * 4, base = r[rn], a, end; if (!list) { r[rn] += op & 0x800000 ? 64 : -64; return; }
 		if (op & 0x800000) { end = base + n; a = base + (op & 0x1000000 ? 4 : 0); } else { end = base - n; a = end + (op & 0x1000000 ? 0 : 4); }
 		int user = op & 0x400000 && !(op & 0x100000 && list & 0x8000); u32 m = c->mode; if (user) mode_set(c, 31);
+		u32 room = n; u32 *q = a >> 24 < 4 && !watching ? (u32 *)mem_at(c, a & ~3u, &room, 0) : NULL; if (room < n) q = NULL;      /* most lists are in plain memory */
+#define LIST_GET (q ? *q++ : rd32(c, a))
 		if (op & 0x100000) {
 			u32 keep = r[rn]; (void)keep;
-			if (op & 0x200000 && (!(list >> rn & 1) || (c->nine && (list == 1u << rn || list >> (rn + 1))))) { for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = rd32(c, a); a += 4; } r[rn] = end; }
-			else for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = rd32(c, a); a += 4; }
-			if (list & 0x8000) { u32 v = rd32(c, a); if (op & 0x400000) { back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else if (c->nine) jump(c, v); else r[15] = v & (c->thumb ? ~1u : ~3u); }
+			if (op & 0x200000 && (!(list >> rn & 1) || (c->nine && (list == 1u << rn || list >> (rn + 1))))) { for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = LIST_GET; a += 4; } r[rn] = end; }
+			else for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = LIST_GET; a += 4; }
+			if (list & 0x8000) { u32 v = LIST_GET; if (op & 0x400000) { back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else if (c->nine) jump(c, v); else r[15] = v & (c->thumb ? ~1u : ~3u); }
 		} else {
-			for (int i = 0; i < 16; i++) if (list >> i & 1) { u32 v = i == 15 ? pc + 12 : (u32)i == rn && !c->nine && op & 0x200000 && list & ((1u << i) - 1) ? end : r[i]; wr32(c, a, v); a += 4; }
+			for (int i = 0; i < 16; i++) if (list >> i & 1) { u32 v = i == 15 ? pc + 12 : (u32)i == rn && !c->nine && op & 0x200000 && list & ((1u << i) - 1) ? end : r[i]; if (q) *q++ = v; else wr32(c, a, v); a += 4; }
 			if (op & 0x200000) r[rn] = end;
 		}
 		if (user) mode_set(c, m);

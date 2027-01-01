@@ -61,7 +61,7 @@ static void wait_for(Cpu *c, int fresh, u32 mask) {
 	c->waiting = 1; c->halted = 1; c->r[15] -= c->thumb ? 2 : 4; cpu_end_slice(c); irq_check(c);
 }
 void swi(Cpu *c, int n) {
-	in_room = 0;
+	in_room = 0; watch_bad = 1;
 #ifdef SWITRACE
 	say("swi%d %02x %x %x %x %x lr %x", c->nine ? 9 : 7, n, c->r[0], c->r[1], c->r[2], c->r[3], c->r[14]);
 #endif

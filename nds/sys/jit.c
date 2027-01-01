@@ -31,6 +31,8 @@ static Block *blocks; static int nblocks; static u16 heads[4096]; static u32 **l
 static u16 *code_base, *code_end, *thunk_at, *o; static u32 *parts_at, *parts_base; static u16 epoch_; static int slows_n, island_far;
 struct JitStats { u32 blocks, bytes, flushes, faults, interp, again, voids, kills; } jit_stats;
 #define WHERE_SIZE (MAIN_SIZE + 0x8000 + 0x8000 + 0x10000)
+#define NODES 14000
+static u16 pages[(WHERE_SIZE >> 12) + 1]; static struct { u16 block, next; } *node; static int nnodes;      /* who is made from each 4 KB */
 static u32 has_code[WHERE_SIZE >> 10];             /* main, itcm, wram, wram7: a bit for each 32 bytes */
 static u16 slow_pc[64]; static u32 slow_key[256];        /* lists of registers that go to devices: left to C */
 #define KEYHASH(k) (((k) >> 1 ^ (k) >> 13) & 4095)
@@ -311,7 +313,7 @@ static void changed(u32 k, u32 n);
 static void no_places(void) { memset(jit_tables, 0xFF, sizeof jit_tables); for (int i = 0; i < 2; i++) jit_tables[i][(1 << J_HASH) - 1].key = 0; }      /* lost programs do jump to -1 */
 static void unlink_all(void) { for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; no_places(); }
 static void flush(void) {
-	nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); no_places(); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
+	nnodes = 1; memset(pages, 0, sizeof pages); nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); no_places(); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
 }
 void icache_void(void) { if (!blocks) return; jit_stats.voids++; if (++epoch_ == 0) { flush(); return; } unlink_all(); cpu_end_slice(&arm9); }
 static void apart(Block *b) {                       /* nobody gets there any more without asking find() */
@@ -330,7 +332,10 @@ void code_written(Cpu *c, u32 at, u32 n) {
 	if (from != ~0u) changed(from << 5, (k - from + 1) << 5);
 }
 static void changed(u32 k, u32 n) {                 /* only these blocks have to prove that they are still right */
-	jit_stats.voids++; for (int q = 1; q < nblocks; q++) { Block *b = &blocks[q]; if (b->dead || b->epoch != epoch_) continue; for (int w = 0; w < b->parts; w++) if (b->at[b->parts * 2 + w] - k < n || k - b->at[b->parts * 2 + w] < b->at[w * 2 + 1]) { b->epoch = epoch_ - 1; apart(b); break; } }
+	jit_stats.voids++;
+	for (u32 g = k >> 12; g <= (k + n - 1) >> 12; g++) for (u16 *l = &pages[g]; *l; ) {
+		Block *b = &blocks[node[*l].block]; if (b->dead) { *l = node[*l].next; continue; } l = &node[*l].next; if (b->epoch != epoch_) continue;
+		for (int w = 0; w < b->parts; w++) if (b->at[b->parts * 2 + w] - k < n || k - b->at[b->parts * 2 + w] < b->at[w * 2 + 1]) { b->epoch = epoch_ - 1; apart(b); break; } }
 }
 static void kill(Block *b) {                        /* it is wrong: nobody may come here any more */
 	apart(b); b->dead = 1; jit_stats.kills++;
@@ -349,7 +354,7 @@ static void pools(Cpu *c) {                         /* str rx,[pc,#n], or add ry
 }
 static Block *make(Cpu *c, u32 key) {
 	u32 pc = key & ~1u; cc_ = c; thumb_ = key & 1; start_key = key; nops = 0; lit_hi = 0; int loops = 0, wrote = 0; static u8 lens[MOST]; u32 at[24]; int parts = 0; at[0] = pc; at[1] = 0;
-	if (nblocks >= BLOCKS - 1 || (u8 *)o > (u8 *)code_end - THUNKS - 16384 || slows_n > (1 << J_SLOW) * 2 / 3 || parts_at < parts_base + 100 || nislands > 1000) flush();
+	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 40 || (u8 *)o > (u8 *)code_end - THUNKS - 16384 || slows_n > (1 << J_SLOW) * 2 / 3 || parts_at < parts_base + 100 || nislands > 1000) flush();
 	for (;;) {
 		Op *p = &ops[nops]; int n = fetch(c, pc, thumb_, p); if (!n) break; lens[nops++] = n; at[parts * 2 + 1] += n; pc += n;
 		if ((p->kind == K_MEM || p->kind == K_LDM) && !(p->op >> 20 & 1)) wrote = 1;
@@ -421,10 +426,10 @@ static Block *make(Cpu *c, u32 key) {
 	lit_out(0);
 	if (lit_hi) { parts++; at[parts * 2] = lit_lo; at[parts * 2 + 1] = lit_hi - lit_lo; }
 	Block *b = &blocks[nblocks]; b->key = key; b->nine = c->nine; b->code = entry; b->dead = 0; b->link = 0; b->epoch = epoch_; b->parts = parts + 1; parts_at -= (parts + 1) * 3; b->at = parts_at; memcpy(parts_at, at, (parts + 1) * 8);
-	for (int i = 0; i <= parts; i++) { u32 room = at[i * 2 + 1]; const u8 *p = mem_at(c, at[i * 2], &room, 0); b->at[(parts + 1) * 2 + i] = p ? where(p) : ~0u; if (p) mark(where(p), room); } b->sum = sum_of(b); int h = KEYHASH(key); b->next = heads[h]; heads[h] = nblocks++; jit_flush_icache(begin, (u8 *)o - (u8 *)begin); jit_stats.blocks++; jit_stats.bytes = (u8 *)o - (u8 *)code_base; return b;
+	for (int i = 0; i <= parts; i++) { u32 room = at[i * 2 + 1]; const u8 *p = mem_at(c, at[i * 2], &room, 0); b->at[(parts + 1) * 2 + i] = p ? where(p) : ~0u; if (p) mark(where(p), room); if (p && where(p) != ~0u) for (u32 g = where(p) >> 12; g <= (where(p) + room - 1) >> 12; g++) if (!pages[g] || node[pages[g]].block != nblocks) { node[nnodes].block = nblocks; node[nnodes].next = pages[g]; pages[g] = nnodes++; } } b->sum = sum_of(b); int h = KEYHASH(key); b->next = heads[h]; heads[h] = nblocks++; jit_flush_icache(begin, (u8 *)o - (u8 *)begin); jit_stats.blocks++; jit_stats.bytes = (u8 *)o - (u8 *)code_base; return b;
 }
 static Block *find(Cpu *c, u32 key) {
-	for (int i = heads[KEYHASH(key)]; i; i = blocks[i].next) { Block *b = &blocks[i]; if (b->key != key || b->nine != c->nine || b->dead) continue; if (b->epoch == epoch_) return b; jit_stats.again++; if (sum_of(b) == b->sum) { b->epoch = epoch_; for (int w = 0; w < b->parts; w++) mark(b->at[b->parts * 2 + w], b->at[w * 2 + 1]); return b; } b->dead = 1; }
+	u16 *to = &heads[KEYHASH(key)]; for (int i = *to; i; i = blocks[i].next) { Block *b = &blocks[i]; if (b->dead) { *to = b->next; continue; } to = &b->next; if (b->key != key || b->nine != c->nine || b->dead) continue; if (b->epoch == epoch_) return b; jit_stats.again++; if (sum_of(b) == b->sum) { b->epoch = epoch_; for (int w = 0; w < b->parts; w++) mark(b->at[b->parts * 2 + w], b->at[w * 2 + 1]); return b; } b->dead = 1; }
 	return make(c, key);
 }
 const void *jit_find(Cpu *c, u32 key) {
@@ -455,8 +460,8 @@ static u16 *thunk(u16 insn, const Acc *a) {
 	if (thunk_epoch != (int)jit_stats.flushes) { nthunks = 0; thunk_epoch = jit_stats.flushes; } for (int i = 0; i < nthunks; i++) if (thunks[i].insn == insn) return thunks[i].code;
 	if (nthunks == 512 || (u8 *)thunk_at > (u8 *)code_end - 128) return NULL; u16 *keep = o, *t; o = thunk_at; if ((uintptr_t)o & 2) E(NOP); t = o; nlits = 0;
 	if (!a->load) MOV(a->n, 3); if (a->m != 1) MOV(a->m, 1); if (a->kind == 1) ADDR(0, 1); if (a->disp) ADDI(a->disp, 1);
-	/* most often it is main memory all the same */
-	MOV(1, 0); E(0x4029); E(0x4019); E(0xC91F); CMPEQI(2); u16 *far = skip(BF_); if (a->load) NM(0x6000 | a->size, a->n, 1); else NM(0x2000 | a->size, 1, 3); E(0x000B); E(NOP); here(far);
+	/* most often it is main memory all the same, or the one of the ARM7 */
+	MOV(1, 0); E(0x4029); E(0x4019); E(0xC91E); CMPEQI(2); u16 *far = skip(BF_); if (a->load) NM(0x6000 | a->size, a->n, 1); else NM(0x2000 | a->size, 1, 3); E(0x000B); E(NOP); here(far);
 	for (int r = 4; r < 8; r++) E(0x2F06 | r << 4); E(0x4F22); STF(12, C_LEFT); MOV(1, 4); if (!a->load) MOV(3, 6); imm((u32)(uintptr_t)s_fn[a->load][a->size], 0); JSRR(0); MOV(14, 5); E(0x4F26); for (int r = 7; r > 3; r--) E(0x60F6 | r << 8);
 	if (a->load && a->n) MOV(0, a->n); E(0x000B); LDF(C_LEFT, 12); lit_out(0); thunks[nthunks].insn = insn; thunks[nthunks++].code = t; jit_flush_icache(t, (u8 *)o - (u8 *)t); thunk_at = o; o = keep; return t;
 }
@@ -480,17 +485,17 @@ void jit_fault(u32 *x) {
 	jit_slows[h].code = t; jit_slows[h].key = from; slows_n++; u16 x0 = p[-1]; p[0] = x0; p[-1] = 0xB000 | (d & 0xFFF); jit_flush_icache(p - 1, 4);
 }
 int jit_start(void) {
-	blocks = calloc(BLOCKS, sizeof *blocks); link_site = malloc(LINKS * 4); link_next = malloc(LINKS * 2); parts_base = malloc(PARTS * 4); code_base = jit_code_space(CODE_SIZE); if (!blocks || !link_site || !link_next || !parts_base || !code_base) return 0; code_end = code_base + CODE_SIZE / 2; flush(); jit_stats.flushes = 0; return 1;
+	blocks = calloc(BLOCKS, sizeof *blocks); link_site = malloc(LINKS * 4); link_next = malloc(LINKS * 2); parts_base = malloc(PARTS * 4); node = malloc(NODES * sizeof *node); code_base = jit_code_space(CODE_SIZE); if (!blocks || !link_site || !link_next || !parts_base || !node || !code_base) return 0; code_end = code_base + CODE_SIZE / 2; flush(); jit_stats.flushes = 0; return 1;
 }
 void cpu_run(Cpu *c) {
-	while (c->left > 0) { if (c->ie & c->iff && c->ime && !c->irq_off) cpu_irq(c); if (c->halted) return; const void *q = jit_find(c, c->r[15] | c->thumb); if (q) jit_enter(c, q); else arm_step(c); }
+	while (c->left > 0) { if (c->ie & c->iff && c->ime && !c->irq_off) cpu_irq(c); if (c->halted) return; const u32 key = c->r[15] | c->thumb; const Place *t = &jit_tables[c->nine][key >> 1 & ((1 << J_HASH) - 1)]; const void *q = t->key == key ? t->code : jit_find(c, key); if (q) jit_enter(c, q); else arm_step(c); }
 }
 
 
 #ifdef PROFILE
 /* which pieces of the program take the time */
 int printf(const char *, ...); static u16 *took; void jit_took(u32 pc) { if (!took) return; took[(pc - (u32)(uintptr_t)code_base) >> 5 & 0xFFFF]++; }
-void jit_took_start(void) { took = calloc(0x10000, 2); }
+void jit_took_start(void) { static u16 t[0x10000]; took = t; }
 void jit_took_end(u32 all) {
 	static u32 n[BLOCKS]; for (int i = 0; i < 0x10000; i++) if (took[i]) { u8 *at = (u8 *)code_base + i * 32 + 16; int b = 0; for (int k = 0; k < nblocks; k++) if ((u8 *)blocks[k].code <= at && (!b || blocks[k].code > blocks[b].code)) b = k; n[b] += took[i]; }
 	for (int r = 0; r < 20; r++) { int m = 0; for (int i = 0; i < nblocks; i++) if (n[i] > n[m]) m = i; if (!n[m]) break; printf("PROF block %08x %u %s\n", (unsigned)blocks[m].key, (unsigned)n[m], blocks[m].dead ? "dead" : ""); n[m] = 0; }

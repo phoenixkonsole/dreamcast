@@ -60,6 +60,7 @@ void tcm_set(void) {
 	Cpu *c = &arm9; c->itcm_size = c->control & 0x40000 ? 512u << (c->itcm_reg >> 1 & 31) : 0; if (c->itcm_size > 0x2000000) c->itcm_size = 0x2000000;
 	c->dtcm = c->dtcm_reg & 0xFFFFF000; c->dtcm_size = c->control & 0x10000 ? 512u << (c->dtcm_reg >> 1 & 31) : 0; map_changed();
 }
+static u32 back_again = 0x47704770;                  /* bx lr: some homebrew calls functions within the BIOS that have no number */
 static inline u8 *plain(Cpu *c, u32 a, u32 *room) {
 #define ROOM(mask) (*room = ((mask) + 1) - (a & (mask)))
 	if (c->nine) {
@@ -74,7 +75,7 @@ static inline u8 *plain(Cpu *c, u32 a, u32 *room) {
 		return NULL;
 	}
 	switch (a >> 24) {
-	case 0: if (a < 256) { ROOM(0xFF); return bios7 + a; } return NULL;
+	case 0: if (a < 256) { ROOM(0xFF); return bios7 + a; } if (a < 0x4000) { ROOM(3); return (u8 *)&back_again + (a & 3); } return NULL;
 	case 2: ROOM(MAIN_SIZE - 1); return main_ram + (a & (MAIN_SIZE - 1));
 	case 3: if (a & 0x800000) { ROOM(0xFFFF); return wram7 + (a & 0xFFFF); } ROOM(wram_mask7); return wram_at7 + (a & wram_mask7);
 	case 6: ROOM(0x3FFF); return vram_at(c, a);
@@ -351,15 +352,38 @@ static void io_write7(u32 o, u16 v) {
 	}
 	R16(io7 + o) = v;
 }
+/* who asks the same register again and again waits for something, and time goes on faster */
+static struct { u32 a, n; s32 left; } poll[2];
+static void waits(Cpu *c, u32 a) {
+	__typeof__(*poll) *p = &poll[c->nine]; const s32 d = p->left - c->left; if (p->a != a || d < 0 || d > 100) p->n = 0; else if (++p->n > 6 && c->left > 0) c->left -= c->left < 250 ? c->left : 250; p->a = a; p->left = c->left;
+}
+/* the clock, read over and over with next to nothing between: the same, whatever else is asked each time */
+static void clock_asked(Cpu *c) { static struct { u32 n; s32 left; } last[2]; __typeof__(*last) *p = &last[c->nine]; const s32 d = p->left - c->left; if (d < 0 || d > 1500) p->n = 0; else if (++p->n > 40 && c->left > 0) { const s32 k = d * 3; c->left -= c->left < k ? c->left : k; } p->left = c->left; }
+/* while nds.c looks whether a program goes round and round: what it writes must be the same again at the end, and what it asks may not change by itself */
+int watching, watch_bad; static struct { u32 a, v; } seen_[48]; static int nseen;
+void watch_start(void) { watching = 1; watch_bad = nseen = 0; }
+/* 1: all is the same. 2: but for one or two words that count the rounds: *n, *at */
+int watch_same(Cpu *c, int *n, u32 *at) {
+	watching = *n = 0; for (int i = 0; i < nseen; i++) { const u32 d = rd32(c, seen_[i].a) - seen_[i].v; if (!d) continue; if (d != 1 || *n == 2) { *n = 9; break; } at[(*n)++] = seen_[i].a; }
+	if (*n > 2) { watch_start(); return 0; } return *n ? 2 : 1;
+}
+static void watch_write(Cpu *c, u32 a) {
+	if (a >> 24 == 4) { if ((a & 0xFFFFFF) != 0x208) watch_bad = 1; return; } if (a >> 24 > 3) { watch_bad = 1; return; }
+	a &= ~3u; for (int i = 0; i < nseen; i++) if (seen_[i].a == a) return; if (nseen == 48) { watch_bad = 1; return; } watching = 0; seen_[nseen].a = a; seen_[nseen++].v = rd32(c, a); watching = 1;
+}
+static void watch_read(u32 a) { const u32 o = a & 0xFFFFFC; if (o != 0x208 && o != 0x210 && o != 0x214 && o != 0x180 && o != 0x184 && o != 0x130 && o != 0x600) watch_bad = 1; }
 static u32 io_read(Cpu *c, u32 a, int size) {
-	stats.io++;
+	stats.io++; const u32 o = a & 0xFFFFFF; if (o == 0x208) { poll[c->nine].a = 0; return c->ime; }
+	if (c->nine && size == 2) { if (o == 0x1A4) { poll[1].a = 0; return R32(io9 + 0x1A4); } if (o == 0x100010) return card_data(0); if (o == 0x600) { waits(c, a); return gx_read(0x600); } }
+	if (o == 0x100) clock_asked(c);
+	if (o == 4 || o == 6 || o == 0x130 || o == 0x180 || o == 0x184 || (o & ~3u) == 0x600) waits(c, a); else poll[c->nine].a = 0;
 	if ((a & 0xFFFFFF) >= 0x100000 && (a & 0xFFFFFF) < 0x100014) { if (size < 2) return 0; return (a & 0x1F) == 0x10 ? card_data(!c->nine) : (a & 0x1F) == 0 ? fifo_recv(!c->nine) : 0; }
 	u32 v = c->nine ? io_read9(a & ~1u) : io_read7(a & ~1u);
 	if (size == 2) return v | (c->nine ? io_read9((a & ~3u) + 2) : io_read7((a & ~3u) + 2)) << 16;
 	return size ? v : v >> (a & 1) * 8 & 255;
 }
 static void io_write(Cpu *c, u32 a, u32 v, int size) {
-	u32 o = a & 0xFFFFFF; stats.io++;
+	u32 o = a & 0xFFFFFF; stats.io++; poll[c->nine].a = 0; if (o == 0x208) { c->ime = v & 1; if (v & 1) irq_check(c); return; }
 	if (!c->nine && o >= 0x400 && o < 0x520) { sound_write(o, v, size); return; } if (!c->nine && o >= 0x800000) return;
 	if (c->nine && o >= 0x320 && o < 0x6A4) {
 		if (size == 2) { gx_write(o, v); if (o == 0x600) gx_irq(); return; }
@@ -386,6 +410,7 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
 }
 u32 mem_read(Cpu *c, u32 a, int size) {
+	if (a >> 24 == 4) { if (watching) watch_read(a); return io_read(c, a, size); }
 #if defined CHECKSUMS && defined JIT
 	if (a >= 0xFFFF0000) return 0;                  /* the SH-4 has registers there, and says nothing */
 #endif
@@ -398,6 +423,8 @@ u32 mem_read(Cpu *c, u32 a, int size) {
 	return size == 2 ? R32(p) : size ? R16(p) : *p;
 }
 void mem_write(Cpu *c, u32 a, u32 v, int size) {
+	if (watching) watch_write(c, a);
+	if (a >> 24 == 4) { io_write(c, a, v, size); return; }
 	u32 room; u8 *p = plain(c, a, &room);
 	if (!p) switch (a >> 24) {
 		case 4: io_write(c, a, v, size); return;

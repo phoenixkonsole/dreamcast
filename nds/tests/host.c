@@ -106,7 +106,7 @@ int main(int argc, char **argv) {
 	if (nds_load()) fatal("this is no game for the DS"); paint = 0; char want[16];
 	for (int i = 1; i <= n; i++) { keys(k); const char *s = shots; int hit = 0; sprintf(want, "%d", i); while (*s) { int m = strcspn(s, ","); if ((int)strlen(want) == m && !memcmp(s, want, m)) hit = 1; s += m; if (*s) s++; } paint = hit || (sums && i % 30 == 0); nds_frame();
 		if (hit) { char f[300]; sprintf(f, "%s/%05d.ppm", out, i); save(f); } if (sums && i % 30 == 0) { u32 h = 0; for (int q = 0; q < W * H; q++) h = h * 31 + screen[q]; printf("%d %08x %08x\n", i, h, sound_sum); } }
-	printf("%d pictures, pc9 %08x%s pc7 %08x%s, ops %u + %u, scenes %d, corners %u, 3D polygons %u, commands %u, tiles %u, textures %u, io %u, swi %u, sound peak %d\n", n, arm9.r[15], arm9.halted ? "h" : "", arm7.r[15], arm7.halted ? "h" : "", arm9.ops, arm7.ops, scenes, corners, stats.polys, stats.gxcmds, stats.tiles, stats.texs, stats.io, stats.swis, peak);
+	printf("%d pictures, pc9 %08x%s pc7 %08x%s, ops %u + %u, scenes %d, corners %u, 3D polygons %u, commands %u, tiles %u, textures %u, io %u, swi %u, naps %u, sound peak %d\n", n, arm9.r[15], arm9.halted ? "h" : "", arm7.r[15], arm7.halted ? "h" : "", arm9.ops, arm7.ops, scenes, corners, stats.polys, stats.gxcmds, stats.tiles, stats.texs, stats.io, stats.swis, stats.naps, peak);
 #ifdef JIT
 	printf("jit: %u blocks, %u bytes, %u flushes, %u faults, %u in C, %u looked at again, %u void, %u killed\n", jit_stats.blocks, jit_stats.bytes, jit_stats.flushes, jit_stats.faults, jit_stats.interp, jit_stats.again, jit_stats.voids, jit_stats.kills);
 #endif
