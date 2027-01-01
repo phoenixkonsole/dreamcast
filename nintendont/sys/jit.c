@@ -1554,7 +1554,7 @@ static void skip_cleaning(u32 pc) {                 /* the registers are where t
 	E(0x4008); E(0x4008); ADD(0, r); SUB(2, 12);
 	*none |= (int)(o - none) - 2; *late |= (int)(o - late) - 2; t_reg = -1;
 }
-/* A loop that waits, but with jumps in it: then it is in several blocks. It writes nothing, and nothing is counted from round to round */
+/* A loop that waits, in one block or, with jumps in it, in several. It writes nothing, and nothing is counted from round to round */
 static int is_back(u32 op) { int c = op >> 26; return op >> 15 & 1 && ((c >= 4 && c < 8) || (c >= 20 && c < 24) || (c == 1 && (op >> 16 & 31) < 4)); }       /* a jump back with a condition */
 static int asks(u32 pc) {                           /* by calling a function, for ever or as long as it says so: many do that when there is nothing to do */
 	for (int i = 0, calls = 0; i < 10; i++) {
@@ -1567,7 +1567,7 @@ static int asks(u32 pc) {                           /* by calling a function, fo
 	return 0;
 }
 static int waits(u32 pc) {
-	u32 set = 0, need = 0; int loads = 0, jumps = 0;
+	u32 set = 0, need = 0; int loads = 0;
 	if ((pc & 0xC0000000) != 0x80000000) return 0;
 	if (asks(pc)) return 1;
 	for (int i = 0; i < 32; i++) {
@@ -1575,7 +1575,7 @@ static int waits(u32 pc) {
 		u32 op = code_at(pc + i * 4); int c = op >> 26, k = kind_of(op); if (c == 2 || k == 3 || k == 4 || (c >= 16 && c < 20) || c >= 40) return 0;
 		loads += c >= 32; need |= reads(op) & ~set; set |= writes(op); if (need & set & ~1u) return 0;
 		if (k && c != 3) { s32 d = (s16)op + 1; if (d < -i) return 0; if (d == -i) { u32 slot = code_at(pc + i * 4 + 4); if (c >= 20 && slot >> 26 == 35 && !(reads(slot) & (set | writes(slot)))) return 1;      /* asks in the slot of a likely jump */
-			return loads && (jumps || wide_mode) && !(reads(slot) & writes(slot)) && slot >> 26 < 16; } jumps++; }
+			return loads && !(reads(slot) & writes(slot)) && slot >> 26 < 16; } }
 	}
 	return 0;
 }
@@ -1712,6 +1712,9 @@ static u16 *build(u32 pc, Block *b) {
 	memset(&q, 0, sizeof q); nlit = nouts = out_cost = 0; just = just_d = NULL; owed = 0; looked = 0; t_reg = base_reg = -1; nbases = 0; cu1_known = 0;
 	for (int h = 11; h >= 4; h--) if (!(taken >> h & 1)) bases[nbases++] = (Base){ h, -1, 0 }; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
+#ifndef CHECK
+	if (loop_pc && works[pc >> 2 & 63] != pc && waits(pc)) loop_pc = 0;      /* rather left out than fast */
+#endif
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
 	if (loop_pc) for (int i = 0; i < nins; i++) { int c = ins[i].op >> 26, f = ins[i].op & 63; if (c == 55 || c == 39 || c == 24 || c == 25 || c == 26 || c == 27 || (c == 0 && (f >= 44 || f == 16 || f == 18 || (f >= 20 && f < 24) || f >= 28) && !(f >= 32 && f < 44))) loop_pc = 0; }
 #ifdef CHECK
