@@ -110,6 +110,7 @@ int main(int n, char **a) {
 		neo.tiles = 0x8000; tiles = calloc(neo.tiles, 128);
 	}
 	if (sound) { wav = fopen(sound, "wb"); fseek(wav, 44, SEEK_SET); }
+	if (neo_arcade_only()) neo.mvs = 1;
 	draw_init(); neo_init(); neo_reset();
 	for (int i = 0; i < frames; i++) {
 		if (key) keys(key);

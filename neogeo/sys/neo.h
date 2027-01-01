@@ -70,6 +70,7 @@ int cpu_run(int cycles); void cpu_irq(int level); void cpu_reset(u32 sp, u32 pc)
 void gfx_spr_write(u32 at, const u8 *from, u32 bytes);   /* as on the disc */
 void gfx_spr_read(u32 at, u8 *to, u32 bytes);
 void gfx_fix_changed(u32 at, u32 bytes);
+int neo_arcade_only(void);
 void gfx_begin(void);
 int gfx_keep_sprite(int i, int line);                 /* this sprite changes at a line: 1 if that is kept and drawn at the end */
 int gfx_keep_colours(int n, int line);               /* the same for a table of colours */
