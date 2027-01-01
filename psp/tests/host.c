@@ -57,7 +57,12 @@ int draw_begin(void) { for (int i = 0; i < LISTS; i++) ls[i].n = 0; return 1; }
 void draw_look(const Look *l) { now = *l; if (graph) printf("look list %d tex %d pal %d depth %d write %d cull %d src %d dst %d env %d alpha %d offset %d fog %d tile %d %d %d %d\n", l->list, l->tex, l->pal, l->depth, l->write, l->cull, l->src, l->dst, l->env, l->texalpha, l->offset, l->fog, l->tile[0], l->tile[1], l->tile[2], l->tile[3]); }
 Corner *draw_room(int n) { if (n > 512) fatal("too many corners"); return room; }
 void draw_done(int n) { int k = now.list; for (int i = 0; i < n; i++) { if (ls[k].n == ls[k].room) { ls[k].room = ls[k].room * 2 + 1024; ls[k].i = realloc(ls[k].i, ls[k].room * sizeof(Item)); } ls[k].i[ls[k].n++] = (Item){ now, room[i], 0 }; if (graph) printf("  %.1f %.1f z %g uv %.3f %.3f %08x %08x%s\n", room[i].x, room[i].y, room[i].z, room[i].u, room[i].v, room[i].argb, room[i].more, room[i].flags == END ? " end" : ""); } if (n && room[n - 1].flags != END) fatal("strip without an end"); }
+u32 draw_all;
 int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph) {       /* what is not needed is pink */
+	if (format & T_TURN) {
+		static u16 b[1024 * 1024]; const u16 *p = s; u32 all = 0xFFFF; format &= 15; for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) { u32 c = p[y * w + x]; all &= c; b[y * w + x] = format == T_565 ? (c & 0x7E0) | c >> 11 | c << 11 : format == T_1555 ? (c & 0x83E0) | (c >> 10 & 31) | (c & 31) << 10 : (c & 0xF0F0) | (c >> 8 & 15) | (c & 15) << 8; }
+		draw_all = all * 0x10001; s = b;
+	}
 	int i = old; if (i < 0) { for (i = 0; i < 2048 && tx[i].used; i++) ; if (i == 2048) return -1; } struct Tx *t = &tx[i]; if (graph) printf("texture %d: %d x %d, form %d\n", i, w, h, format); free(t->px); free(t->ix); t->px = NULL; t->ix = NULL; t->w = w; t->h = h; t->format = format; t->used = 1;
 	if (format >= T_PAL4) { t->ix = calloc(w, h); if (s) for (int k = 0; k < w * h; k++) t->ix[k] = k % w >= pw || k / w >= ph ? 0 : format == T_PAL8 ? ((u8 *)s)[k] : ((u8 *)s)[k / 2] >> (k & 1) * 4 & 15; return i; }
 	t->px = malloc(w * h * 4); const u16 *p = s;

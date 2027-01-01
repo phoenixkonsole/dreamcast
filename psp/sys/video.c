@@ -31,9 +31,18 @@ static pvr_ptr_t place(int k) {                     /* for 32 << k bytes */
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 #define TWIDDLE(x, y) ((part[(y) & k] | part[(x) & k] << 1) + (((w > h ? (x) : (y)) >> lm) << (2 * lm)))
 #define OUT(q) __asm__("pref @%0" : : "r"(q) : "memory")
-static void upload(pvr_ptr_t to, const void *from, int w, int h, int bits, int pw, int ph) {
+u32 draw_all;
+static void upload(pvr_ptr_t to, const void *from, int w, int h, int bits, int pw, int ph, int turn) {       /* turn: 0, or the format + 1 */
 	int m = w < h ? w : h, k = m - 1, lm = log2_(m); u32 q0 = (u32)sq_open((u32)to);
-	if (bits == 16) {                               /* squares of 4 x 4 points at once */
+	if (bits == 16 && turn) {                               /* squares of 4 x 4 points at once */
+		const u32 *s = from; u32 all = ~0u, keep = turn == T_1555 + 1 ? 0x83E083E0 : turn == T_565 + 1 ? 0x07E007E0 : 0xF0F0F0F0, low = turn == T_4444 + 1 ? 0x000F000F : 0x001F001F; int by = turn == T_1555 + 1 ? 10 : turn == T_565 + 1 ? 11 : 8, r = w / 2;
+#define TURN(n, x) { u32 v_ = (x); all &= v_; q[n] = (v_ & keep) | (v_ & low) << by | (v_ >> by & low); }
+#define ALL_(by) for (int y = 0; y < ph; y += 4) for (int x = 0; x < pw; x += 4) { u32 *q = (u32 *)(q0 + TWIDDLE(x, y) * 2); const u32 *p = s + y * r + x / 2; \
+			u32 a0 = p[0], a1 = p[1]; p += r; u32 b0 = p[0], b1 = p[1]; p += r; u32 c0 = p[0], c1 = p[1]; p += r; u32 d0 = p[0], d1 = p[1]; \
+			TURN(0, (a0 & 0xFFFF) | b0 << 16) TURN(1, a0 >> 16 | (b0 & 0xFFFF0000)) TURN(2, (c0 & 0xFFFF) | d0 << 16) TURN(3, c0 >> 16 | (d0 & 0xFFFF0000)) TURN(4, (a1 & 0xFFFF) | b1 << 16) TURN(5, a1 >> 16 | (b1 & 0xFFFF0000)) TURN(6, (c1 & 0xFFFF) | d1 << 16) TURN(7, c1 >> 16 | (d1 & 0xFFFF0000)) OUT(q); }
+		if (by == 10) ALL_(10) else if (by == 11) ALL_(11) else ALL_(8)
+		draw_all = all;
+	} else if (bits == 16) {                               /* squares of 4 x 4 points at once */
 		const u16 *s = from; for (int y = 0; y < ph; y += 4) for (int x = 0; x < pw; x += 4) {
 			u32 *q = (u32 *)(q0 + TWIDDLE(x, y) * 2); const u16 *a = s + y * w + x, *b = a + w, *c = b + w, *d = c + w;
 #define TWO(p, r) ((p) | (u32)(r) << 16)
@@ -59,7 +68,7 @@ static int slot_for(int old, int lw, int lh, int format, int flat) {
 	if (i >= 0) draw_free(i); if (!spares) return -1; pvr_ptr_t p = place(size); if (!p) return -1;
 	i = spare[--spares]; tex[i].p = p; tex[i].lw = lw; tex[i].lh = lh; tex[i].used = 1; tex[i].format = format; tex[i].flat = flat; tex[i].size = size; return i;
 }
-int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph) { int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0 && s) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16, pw, ph); return i; }
+int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph) { int turn = format & T_TURN ? (format & 15) + 1 : 0; format &= 15; int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0 && s) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16, pw, ph, turn); return i; }
 void draw_part(int t, int x, int y, int w, int h, const u8 *s) {
 	volatile u16 *q = (volatile u16 *)tex[t].p; for (int j = 0; j < h; j += 2, s += w * 2) { u32 b = part[y + j] >> 1; for (int i = 0; i < w; i++) q[b | part[x + i]] = s[i] | s[i + w] << 8; } video_stats.texels += w * h;
 }

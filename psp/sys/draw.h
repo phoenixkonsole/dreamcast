@@ -9,7 +9,7 @@ typedef struct { u32 flags; float x, y, z, u, v; u32 argb, more; } Corner;
 #define VERTEX 0xE0000000
 #define END 0xF0000000
 enum { L_OPAQUE, L_CUT, L_BLEND, LISTS };
-enum { T_1555, T_565, T_4444, T_PAL4, T_PAL8, T_DRAWN };     /* T_DRAWN: made by draw_to_texture() */
+enum { T_1555, T_565, T_4444, T_PAL4, T_PAL8, T_DRAWN, T_TURN = 16 };     /* T_DRAWN: made by draw_to_texture(). T_TURN: with one of the first three, red and blue are as the PSP has them */
 enum { F_NEARER, F_ALWAYS, F_CLOSER, F_NEVER };     /* as near or nearer; always; only nearer */
 enum { B_ZERO, B_ONE, B_OTHER, B_NOT_OTHER, B_ALPHA, B_NOT_ALPHA, B_DST, B_NOT_DST };      /* as the PowerVR counts them */
 enum { E_REPLACE, E_MODULATE, E_DECAL, E_MODULATE_ALPHA };
@@ -18,6 +18,7 @@ void draw_look(const Look *l);
 Corner *draw_room(int n);                           /* never NULL. Strips, the last corner of each is an END */
 void draw_done(int n);
 int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph);      /* the slot, -1: no memory. Pixels in rows, T_PAL4 two to a byte, the left one low. Only the first pw x ph of them are needed */
+extern u32 draw_all;                                /* after a texture with T_TURN: the bits that all of its points have, in pairs */
 void draw_part(int t, int x, int y, int w, int h, const u8 *s);      /* into a T_PAL8 (made with s = NULL), y and h are even */
 void draw_free(int t);
 void draw_palette(int from, int n, const u32 *argb); /* of 1024 entries; valid for the picture that is made now */

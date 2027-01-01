@@ -2,7 +2,7 @@
 # The same with the recompiler, under qemu-sh4:           make -C psp/tests sh4
 # The packer for pages that are put aside:                 make -C psp/tests words
 O := ../../build/psp
-CORE := native cpu kernel hle io loader ge quake sound_hle
+CORE := native cpu kernel hle io loader ge quake own sound_hle
 F := -DFONTS='"$(abspath ../../tools/gdicreator/resources/psp/FONT)"' -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format-truncation -Wno-int-to-pointer-cast -MMD -MP
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))

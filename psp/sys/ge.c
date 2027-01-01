@@ -144,6 +144,7 @@ static int tex_make(Tex *t, int f, int w, int h, int bw, int swz, int pal_ok) { 
 	t->opaque = 1; t->binary = 1;
 	if (f < 3) {
 		u32 all = ~0u; t->binary = f == 1;
+		if (!swz && row == line && w >= 8) { int s_ = draw_texture(t->slot, w, h, (f == 0 ? T_565 : f == 1 ? T_1555 : T_4444) | T_TURN, s, pw, ph); u32 m = f == 1 ? 0x80008000 : f == 2 ? 0xF000F000 : 0; t->opaque = (draw_all & m) == m; return s_; }
 		for (int y = 0; y < ph; y += 8) { const u8 *b = band(s, y, row, swz, pl); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; u32 *o = (u32 *)d; d += w;
 			if (f == 0) for (int x = 0; x < pw; x += 2) { u32 c = *p++; *o++ = (c & 0x07E007E0) | (c & 0x001F001F) << 11 | (c >> 11 & 0x001F001F); }
 			else if (f == 1) for (int x = 0; x < pw; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0x83E083E0) | (c >> 10 & 0x001F001F) | (c & 0x001F001F) << 10; }
