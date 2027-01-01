@@ -345,7 +345,7 @@ found:
 }
 static inline u32 vram16(u32 a) { return __builtin_bswap16(*(u16 *)(Vdp2Ram + (a & 0x7FFFE))); }
 
-static u16 dots[64] __attribute__((aligned(32)));
+static u16 kept[8][64] __attribute__((aligned(32))), *dots = kept[0];      /* the last squares that were made, and the one that is made now */
 
 /* ---- the colours in the PowerVR: four times 256 */
 static u16 pal_want[1024], pal_have[1024];
@@ -498,7 +498,7 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 		if (l->split && clear) for (int i = 0; i < 16; i++) split_holes |= HAS_ZERO(b[i]) != 0;
 		if (!none) {                              /* nothing in it, that is most of many screens */
 			u32 some = 0; for (int i = 0; i < 16; i += 4) some |= b[i] | b[i + 1] | b[i + 2] | b[i + 3];
-			if (!some) { memset(dots, 0, sizeof dots); used_colors = groups; return 0; }
+			if (!some) { memset(dots, 0, 128); used_colors = groups; return 0; }
 		}
 		/* two dots, one below the other, are a word of the texture */
 		static u16 look[16]; u32 *o = (u32 *)dots; all = 0x80008000;
@@ -651,6 +651,49 @@ static void last_one_done(void) {
 	static u32 in; if (in == frame_no) return; in = frame_no;
 	pvr_wait_ready(); pvr_wait_render_done();
 }
+/* All squares of a map from the start, as numbers. What update() asks for each of them is known here: nothing was right before. 0: numbers do not do */
+static int build(const Layer *of, Ring *g, const int x0, const int y0, const int x1, const int y1, const u16 before) {
+	const Layer l = *of; const vdp2draw_struct *const i = &l.i;      /* a copy of its own, so that no write in here can change it */
+	const int mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1, lw = g->lw, lh = g->lh, big = i->patternwh == 2, size = i->patterndatasize * 2, chunk = (big ? 4 : 8) * size;
+	const int deep = i->colornumber, bytes = deep ? 64 : 32, clear = i->transparencyenable, prime = i->specialprimode, mixes = i->specialcolormode, offset = i->coloroffset;
+	const u16 now = video_now + 1; const u32 mem = g->mem; u32 *const reads = g->reads, *const need = g->dots;
+	u32 made[8] = { 0 }, last = 0; u8 kinds[8]; int group = g->group;
+	for (int y = y0; y <= y1; y++) {
+		Square *const row = g->sq + ((y & my) << lw); struct Names *const all = g->names + ((y & my) << lw >> 3); const int cy = y & l.mapy;
+		for (int x = x0; x <= x1; ) {
+			int end = x | 7; if (end > x1) end = x1;
+			const u32 a = name_at(&l, x & l.mapx, cy) & -chunk; struct Names *const c = all + ((x & mx) >> 3);
+			const int elsewhere = c->at && c->at != (a | 1) && c->time >= before;
+			const u32 *w = (const u32 *)(Vdp2Ram + (a & 0x7FFFF)); u32 sum = 0x811C9DC5;
+			for (int k = 0; k < chunk; k += 4) { sum = (sum ^ *w++) * 0x01000193; sum ^= sum >> 15; }
+			c->sum = sum; c->at = a | 1; c->mask = 255 << (x & 7) & 255 >> (7 - (end & 7)); c->time = now; c->uses = c->cells = 0;
+			reads[(a & 0x7FFFF) >> 17] |= 1u << (a >> 12 & 31);
+			for (; x <= end; x++) {
+				const Name m = name_in(&l, a + ((x & 7) >> big) * size, x & l.mapx, cy); Square *const q = row + (x & mx); const u32 key = m.key;
+				const u16 *const t = vdp2_time + (m.at >> 5);
+				if (key != last) {
+					last = key; reads[m.at >> 17] |= 1u << (m.at >> 12 & 31); reads[(m.at + bytes - 1 & 0x7FFFF) >> 17] |= 1u << (m.at + bytes - 1 >> 12 & 31); need_dots(need, m.at, bytes);
+				}
+				if (q->key == key && t[0] < q->time && !(deep && vdp2_time[(m.at + 32 & 0x7FFFF) >> 5] >= q->time)) continue;
+				const int n = key & 7; dots = kept[n];
+				if (made[n] != key) {
+					const int p = (m.pal + offset) & 0x7FF; int kind = make_numbers(&l, m.at, bytes >> 3, m.flip, deep ? 0 : p & 0xF0);
+					if (kind || !clear) { if (group < 0) g->group = group = p >> 8; if (group != p >> 8 || (deep && p & 255)) { g->time = 0; return 0; } }
+					if (prime && m.special) kind |= 4;
+					if (!mixes || m.specialc) kind |= 8;
+					kinds[n] = kind; made[n] = key;
+				}
+				const int kind = kinds[n], was = q->kind, put = (kind | was) & 3 || !q->key;
+				const int holes = (was & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
+				q->key = key; q->time = now; q->kind = kind; q->used = 0;
+				if (!put) continue;
+				if (holes || elsewhere) last_one_done();
+				put_numbers(mem + (place(x & mx, y & my, lw, lh) << 6), dots);
+			}
+		}
+	}
+	return 1;
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
@@ -682,13 +725,18 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; } }
 	if (!since) { g->turns = 0; g->span = 32; g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
 	const u16 before = g->before; u32 moved[8] = { 0 };
+	if (!since && numbers && !i->isbitmap) {
+		if (!build(l, g, x0, y0, x1, y1, before)) return 0;
+		g->calm = g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
+		return 1;
+	}
 	const int moves = g->full == frame_no ? 65 : i->isbitmap ? 0 : dots_moved(g->dots, before, bytes >> 5, moved), quiet = moves < 65;
 	if (!quiet && g->full != frame_no) g->busy = 1;
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
 	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors];
 	const u16 calm = g->calm; if (moves || fresh) g->calm = now + 1;      /* what was out of sight for a while and is older than that has to be looked at */
-	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
+	u32 made_[8] = { 0 }; u8 kinds[8], useds[8]; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
 	u32 moved_any = 0; if (moves) for (int k = 0; k < 8; k++) moved_any |= moved[k];
@@ -780,17 +828,20 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			}
 			if (!stale) continue;
 			const int asks = l->cc && i->specialcolormode == 3 && i->colornumber < 3 && !l->split;
-			if (key != made && numbers) {
-				kind = make_numbers(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, i->colornumber ? 0 : p & 0xF0); made = key;
+			const int n = (i->isbitmap ? 0 : key & 7); dots = kept[n];
+			if (key == made_[n]) kind = kinds[n], used_colors = useds[n];
+			else if (numbers) {
+				kind = make_numbers(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, i->colornumber ? 0 : p & 0xF0);
 				if (kind || !i->transparencyenable) { if (g->group < 0) g->group = p >> 8; if (g->group != p >> 8 || (i->colornumber && p & 255)) { g->time = 0; return 0; } }
 				if (i->specialprimode && special) kind |= 4;
 				if (i->specialcolormode == 0 || specialc) kind |= 8;
-			} else if (key != made) {              /* the same one again is still there */
-				int cc = 0; kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, with + p, 0, asks ? &cc : NULL); made = key;
+			} else {
+				int cc = 0; kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, with + p, 0, asks ? &cc : NULL);
 				if (l->split) kind = 2;
 				if (i->specialprimode && special) kind |= 4;
 				if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
 			}
+			made_[n] = key; kinds[n] = kind; useds[n] = used_colors;      /* the same one again is still there */
 			/* an empty one is written too when something else was there, strips run across it */
 			const int put = (kind | q->kind) & 3 || !q->key, holes = (q->kind & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
 			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors; g->uses |= used_colors;
