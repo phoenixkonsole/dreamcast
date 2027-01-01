@@ -252,6 +252,48 @@ S(jit_divs):
 	rts
 	fmov.s fr1,@-r1
 	.endm
+	.globl S(jit_word_from), S(jit_word_to)
+/* r0: where a word lies, anywhere. It comes in r0 */
+	.align 5
+S(jit_word_from):
+	tst #3,r0
+	bf/s 1f
+	mov r0,r1
+	rts
+	mov.l @r0,r0
+1:	and #3,r0
+	sub r0,r1
+	shll2 r0
+	add r0,r0
+	neg r0,r2
+	mov.l @r1+,r3
+	mov.l @r1,r0
+	shld r2,r3
+	add #32,r2
+	shld r2,r0
+	rts
+	or r3,r0
+/* r2 goes to r0 */
+	.align 5
+S(jit_word_to):
+	tst #3,r0
+	bf 1f
+	rts
+	mov.l r2,@r0
+1:	tst #1,r0
+	bf/s 2f
+	mov #2,r1
+	mov.w r2,@r0
+	shlr16 r2
+	rts
+	mov.w r2,@(r0,r1)
+2:	mov.b r2,@r0
+	shlr8 r2
+	add #1,r0
+	mov.w r2,@r0
+	shlr16 r2
+	rts
+	mov.b r2,@(r0,r1)
 	.globl S(jit_add), S(jit_sub), S(jit_mul), S(jit_div), S(jit_cmp), S(jit_cmpg), S(jit_extend), S(jit_trunc), S(jit_fromint), S(jit_toint)
 	.align 5
 S(jit_add):

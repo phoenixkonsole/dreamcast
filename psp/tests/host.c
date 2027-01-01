@@ -161,11 +161,19 @@ static int run_function(u32 at) {
 static u64 bits(double d) { u64 u; memcpy(&u, &d, 8); return u; }
 static void find_functions(void) {
 	static u8 seen[6 << 20]; static const double a[] = { 1.5, -2.25, 1e10, 3.0000000001, 0.1, 7, -7, 5 }, b[] = { 2.25, 1.5, 3, 3, -0.3, 7, 8, NAN }; enum { N = 8 };
-	static const char *name[] = { "", "ADD", "SUB", "MUL", "DIV", "CMP", "CMPG", "EXTEND", "TRUNC", "FROMINT", "TOINT" };
+	static const char *name[] = { "", "ADD", "SUB", "MUL", "DIV", "CMP", "CMPG", "EXTEND", "TRUNC", "FROMINT", "TOINT", "COPY", "FILL" };
 	struct sigaction sa = { .sa_handler = bad_address, .sa_flags = SA_NODEFER }; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
 	for (u32 pc = module.base; pc < module.end; pc += 4) {
 		u32 op = M32(pc); if (op >> 26 != 3) continue; u32 at = ((pc + 4) & 0xF0000000) | (op & 0x3FFFFFF) << 2; if (at < module.base || at >= module.end || seen[(at - RAM_BASE) / 4]) continue; seen[(at - RAM_BASE) / 4] = 1; int len = native_length(at); if (!len) continue;
-		int can = (1 << N_LAST) - 2; if (sigsetjmp(bad_, 1)) continue;
+		volatile int can = 3 << N_COPY; if (sigsetjmp(bad_, 1)) can = 0;
+		for (int i = 1; i < 60 && can; i++) {
+			static const u16 length[] = { 0, 1, 3, 4, 7, 16, 33, 64, 100, 257 }; u32 n_ = length[i % 10], to = (module.end + 0x1FFFF & ~0xFFFFu) + (i * 7 & 15), from = to + 0x8000 - (i * 7 & 15) + (i * 3 & 7), good_ = 3 << N_COPY;
+			for (u32 j = 0; j < 400; j++) { M8(to - 8 + j) = 0xEE; M8(from - 8 + j) = j * 37 + i; } cpu_reset(); cpu.r[4] = to; cpu.r[5] = from; cpu.r[6] = n_; if (!run_function(at)) { can = 0; break; }
+			if (cpu.r[2] != to) good_ = 0; for (u32 j = 0; j < 392; j++) if (M8(to - 8 + j) != (j >= 8 && j - 8 < n_ ? (u8)(j * 37 + i) : 0xEE)) good_ &= ~(1 << N_COPY);
+			for (u32 j = 0; j < 392; j++) M8(to - 8 + j) = 0xEE; cpu_reset(); cpu.r[4] = to; cpu.r[5] = 0x1A5 + i; cpu.r[6] = n_; if (can & good_ & 1 << N_COPY) good_ &= ~(1 << N_FILL); else if (can & good_ & 1 << N_FILL) { if (!run_function(at)) { can = 0; break; } if (cpu.r[2] != to) good_ &= ~(1 << N_FILL); for (u32 j = 0; j < 392; j++) if (M8(to - 8 + j) != (j >= 8 && j - 8 < n_ ? (u8)(0x1A5 + i) : 0xEE)) good_ &= ~(1 << N_FILL); }
+			can &= good_;
+		}
+		if (can) goto named; can = (1 << N_COPY) - 2; if (sigsetjmp(bad_, 1)) continue;
 		for (int i = 0; i < N && can; i++) {
 			u64 x = bits(a[i]), y = bits(b[i]); cpu_reset(); cpu.r[4] = x; cpu.r[5] = x >> 32; cpu.r[6] = y; cpu.r[7] = y >> 32; if (!run_function(at)) { can = 0; break; } u64 r = cpu.r[2] | (u64)cpu.r[3] << 32; float fr = cpu.f[0];
 			double want[5] = { 0, a[i] + b[i], a[i] - b[i], a[i] * b[i], a[i] / b[i] }; for (int k = 1; k < 5; k++) if (want[k] == want[k] && bits(want[k]) != r) can &= ~(1 << k); int c = a[i] < b[i] ? -1 : a[i] > b[i], none = b[i] != b[i];
@@ -173,6 +181,7 @@ static void find_functions(void) {
 			cpu_reset(); cpu.f[12] = a[i]; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits((float)a[i])) can &= ~(1 << N_EXTEND);
 			cpu_reset(); int in = (int)(i * 123456789u) * (i & 1 ? -1 : 1); cpu.r[4] = in; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits(in)) can &= ~(1 << N_FROMINT);
 		}
+named:
 		for (int k = 1; k < N_LAST; k++) if (can == 1 << k) printf("{ 0x%08x, N_%s },      /* %08x, %d long%s */\n", native_sum(at, len), name[k], at, len, native_at(at) ? ", known" : "");
 	}
 }
