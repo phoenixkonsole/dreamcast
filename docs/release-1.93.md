@@ -21,7 +21,7 @@ The full version of Doom 3 builds again, emulators for the Neo Geo and the PC En
 - **Sega Saturn emulator:** films are no longer cut in the middle of the picture (Grandia, Shining Force III, the Sega Flash discs)
 - **Sega Saturn emulator:** the demo of Burning Rangers holds full speed 92 instead of 67 % of the time, and Fighting Vipers is faster. Equal pictures are not drawn twice any more, which helps many games with 20 or 30 pictures a second
 - **Nintendo 64 emulator (Nintendon't):** the sound programs of seven more games run as code of the Dreamcast. Three games show 22 instead of 5, 33 instead of 12 and 25 instead of 8 pictures a second at their start. Many games need a little less computing time, and changes of scene and loading are faster. The sky was missing in some games. In others there was a frame at the edge of the picture, hidden parts shone through and lines were missing. Two racing games that share a graphics program run about twice as fast, but not at full speed everywhere. Not all games reach full speed
-- **Sonic Heroes:** the repository has a converter for the files of the PC version and a viewer with motions, things in the level, sky, shadows and stereo music. One can walk through a level there, with rings, boxes and enemies. It is no complete game and not in the creator
+- **Sonic Heroes:** the repository has a converter for the files of the PC version and a viewer with motions, things in the level, sky, shadows and stereo music. One can play through a level there, with title, menus, voices, enemies, loops and rails. It is no complete game and not in the creator
 
 ### Please note
 
