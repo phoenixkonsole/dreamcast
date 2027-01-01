@@ -46,7 +46,8 @@ static u32 plain(void) {
 	case 11: return 15u << 26 | rt << 16 | im;
 	case 12: { static const u8 o[] = { 32, 33, 35, 36, 37, 39, 55, 30, 34, 38, 26, 27 }; u32 k = o[rnd(12)]; if (k == 30) off &= ~15; if (k == 32 || k == 36) off += rnd(8); if (k == 33 || k == 37) off += rnd(4) * 2; if (k == 35) off += rnd(2) * 4; if (k == 34 || k == 38 || k == 26 || k == 27) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
 	case 13: case 14: { static const u8 o[] = { 40, 41, 43, 63, 31, 42, 46, 44, 45 }; u32 k = o[rnd(9)]; if (k == 31) off &= ~15; if (k == 40) off += rnd(8); if (k == 41) off += rnd(4) * 2; if (k == 43) off += rnd(2) * 4; if (k == 42 || k == 46 || k == 44 || k == 45) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
-	case 15: { static const u32 f[] = { 41 | 18 << 6, 9 | 14 << 6, 41 | 14 << 6, 8 | 18 << 6, 9 | 18 << 6, 40 | 18 << 6, 0, 1, 24, 25, 16, 18, 4, 9 | 8 << 6, 9 | 9 << 6, 8, 48, 48 | 1 << 6, 41 | 8 << 6, 41 | 9 << 6, 60 | 3 << 6, 41 | 19 << 6 }; u32 k = f[rnd(22)]; if (k == (41 | 18 << 6) && rnd(2)) rt = 0; return 28u << 26 | R3(k); }
+	case 15: { static const u32 f[] = { 41 | 18 << 6, 9 | 14 << 6, 41 | 14 << 6, 8 | 18 << 6, 9 | 18 << 6, 40 | 18 << 6, 0, 1, 24, 25, 16, 18, 4, 9 | 8 << 6, 9 | 9 << 6, 8, 48, 48 | 1 << 6, 41 | 8 << 6, 41 | 9 << 6, 60 | 3 << 6, 41 | 19 << 6,
+			8 | 4 << 6, 8 | 7 << 6, 8 | 26 << 6, 8 | 27 << 6, 40 | 7 << 6, 40 | 26 << 6, 40 | 27 << 6, 54 }; u32 k = f[rnd(sizeof f / sizeof *f)]; if (k == 54) k |= sa << 6; if (k == (41 | 18 << 6) && rnd(2)) rt = 0; return 28u << 26 | R3(k); }
 	case 16: return 28u << 26 | R3(rnd(2) ? 17 : 19); case 17: return (rnd(2) ? 35u : 43u) << 26 | 20 << 21 | rt << 16 | (rnd(4) * 4);      /* a device */
 	case 18: { u32 k = rd ? rd : 2; rt = rs; c[0] = k << 11 | rt << 16 | 60; c++; return k << 11 | k << 16 | sa << 6 | (rnd(2) ? 63 : 62); }
 	case 19: return 0x40 | 20 << 21 | 2 << 16 | 2 << 11 | 33;
@@ -75,7 +76,7 @@ static int run(int s, int loud) {
 	seed = s * 104729; cpu_forget();
 	for (int i = 0; i < 4096; i += 4) *(u32 *)(m0 + i) = rnd(2) ? rnd(200) - 100 : rnd(1 << 20) * 4099; if (fpu_too) for (int i = 1024; i < 3072; i += 4) *(float *)(m0 + i) = (int)rnd(40) - 20;
 	for (int i = 0; i < 128; i += 4) *(u32 *)(m0 + 0x800 + i) = 0;
-	int wide = rnd(3) == 0 || vu_too; for (int i = 1; i < 32; i++) { cpu.lo[i] = rnd(2) ? rnd(100) - 50 : rnd(1 << 20) * 4099; cpu.hi[i] = wide && rnd(2) ? rnd(1 << 20) * 4099 : (u32)((s32)cpu.lo[i] >> 31); cpu.up[i][0] = rnd(1 << 20); cpu.up[i][1] = rnd(1 << 20); }
+	int wide = rnd(3) == 0 || vu_too; for (int i = 1; i < 32; i++) { cpu.lo[i] = rnd(2) ? rnd(100) - 50 : rnd(1 << 20) * 4099; cpu.hi[i] = wide && rnd(2) ? rnd(1 << 20) * 4099 : (u32)((s32)cpu.lo[i] >> 31); cpu.up[i][0] = rnd(1 << 20) * 4099; cpu.up[i][1] = rnd(1 << 20) * 4099; }
 	for (int i = 0; i < 32; i++) { float f = (int)rnd(40) - 20; memcpy(&cpu.f[i], &f, 4); } float f = 3; memcpy(&cpu.acc, &f, 4); cpu.lo[20] = 0x10000000; cpu.hi[20] = 0; cpu.lo[29] = DATA + 0x400; cpu.hi[29] = 0; cpu.lo[19] = DATA + 0x800; cpu.hi[19] = 0; cpu.lo[15] = 1 + rnd(5); cpu.hi[15] = 0;
 	static Vu v0; if (vu_too) { memset(vu, 0, sizeof vu); for (int i = 0; i < 128; i++) vu[0].vf[i >> 2][i & 3] = (int)rnd(40) - 20; vu[0].vf[0][0] = vu[0].vf[0][1] = vu[0].vf[0][2] = 0; vu[0].vf[0][3] = 1; vu[0].q = vu[0].i = 2; for (int i = 24; i < 26; i++) { float g[4] = { 1, -2, 3, i }; memcpy(&cpu.lo[i], g, 4); memcpy(&cpu.hi[i], g + 1, 4); memcpy(cpu.up[i], g + 2, 8); } v0 = vu[0]; }
 	for (int i = 0; i < 4; i++) { cpu.mlo[i] = rnd(1 << 20); cpu.mhi[i] = rnd(1 << 20); dev[i] = i * 77777; } cpu.wide = wide; cpu.pc = CODE; cpu.sa = rnd(16); cpu.cc = 0; cpu.left = 3000; c0 = cpu; u32 d0[4]; memcpy(d0, dev, 16);

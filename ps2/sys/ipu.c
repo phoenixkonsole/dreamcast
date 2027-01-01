@@ -92,6 +92,17 @@ static inline const s16 *row_of(int y, int right) { return lace ? mb[(y & 1) * 2
 /* ---- colours */
 static inline int clip(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 static void put_points(const u8 *y, int ystep, const u8 *cb, const u8 *cr, int how) {      /* 16 x 16 points. how: 1 = 16 bits, 2 = shake, 4 = signed */
+	if (!(how & 3) && !th0 && !th1) {                /* the usual way: two lines with the same colour at once */
+		u32 *o = (u32 *)out; const u32 sign = how & 4 ? 0x80808080 ^ 0x80000000 : 0;
+		for (int v = 0; v < 16; v += 2, y += ystep * 2, o += 16) for (int u = 0; u < 8; u++, o += 2) {
+			const int b = *cb++ - 128, r = *cr++ - 128, kr = 204 * r + 64 - 16 * 149, kg = 64 - 16 * 149 - 104 * r - 50 * b, kb = 258 * b + 64 - 16 * 149; const u8 *p = y + u * 2;
+			for (int q = 0; q < 4; q++) {
+				const int l = (q & 2 ? p[ystep + (q & 1)] : p[q]) * 149; int R = (l + kr) >> 7, G = (l + kg) >> 7, B = (l + kb) >> 7;
+				if ((R | G | B) & ~255) { R = clip(R); G = clip(G); B = clip(B); } o[(q & 2) * 8 + (q & 1)] = (R | G << 8 | B << 16 | 0x80000000) ^ sign;
+			}
+		}
+		out_at = 0; out_n = 1024; return;
+	}
 	static const s8 shake[4][4] = { { -4, 0, -3, 1 }, { 2, -2, 3, -1 }, { -3, 1, -4, 0 }, { 3, -1, 2, -2 } }; u32 *o = (u32 *)out; u16 *h = (u16 *)out; const u32 sign = how & 4 ? 0x808080 : 0;
 	for (int v = 0; v < 16; v++, y += ystep) for (int u = 0; u < 16; u++) {
 		const int b = cb[(v >> 1) * 8 + (u >> 1)] - 128, r = cr[(v >> 1) * 8 + (u >> 1)] - 128, l = (y[u] - 16) * 149;

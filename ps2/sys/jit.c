@@ -538,7 +538,7 @@ static void translate(int i) {
 	case 28: if (multimedia(i)) return; break;
 	case 47: case 51: return;
 	}
-	by_c(n, c == 18 && !(n->r | n->w) ? cop2_op : ee_op);
+	by_c(n, c == 18 && !(n->r | n->w) ? cop2_op : ee_quick(n->op));
 }
 
 /* ---- conditions: T for "the jump is taken": 1 if T, 0 if not T, 2 never, 3 always */

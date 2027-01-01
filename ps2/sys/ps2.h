@@ -74,7 +74,7 @@ enum { zero_, at_, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s
 enum { C0_COUNT = 9, C0_COMPARE = 11, C0_STATUS = 12, C0_CAUSE = 13, C0_EPC = 14, C0_PRID = 15 };
 #define FC (1u << 23)                       /* where the program sees cc in fcr31 */
 #define STUB 0x000F0000u                 /* the last 64 KB of the kernel: two tiny programs, and the stack of the handlers */
-void ee_op(u32 op);                         /* one instruction that is no jump */
+void ee_op(u32 op); void (*ee_quick(u32 op))(u32);                         /* one instruction that is no jump */
 void ee_run(void);                          /* until cpu.left is used up */
 extern void (*cpu_go)(void);                /* this, or the recompiler */
 extern void (*cpu_forget)(void);            /* programs may have changed */

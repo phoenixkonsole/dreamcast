@@ -55,6 +55,9 @@
 - Picture `shots/megadrive.png`: Tideline GT for the 32X, MIT licence, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: written for this project, GPL v3 or later, license `nintendont/LICENCE.TXT`, also on each disc.
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
+- **PlayStation 2**, `ps2/1ST_READ.BIN`: written for this project, GPL v3 or later, license `ps2/LICENCE.TXT`, also on each disc. The tables of
+  codes for MPEG-2 are from **libmpeg2**, (c) 2000-2003 Michel Lespinasse, 1999-2000 Aaron Holtzman (GPL v2 or later). It holds no BIOS, no program of
+  Sony and no game, and has nothing to do with Sony. Source code: this repository, `ps2`.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: written for this project, GPL v3 or later, license `pcecd/LICENCE.TXT`, also on each disc. It holds no
   program of NEC or Hudson and no game, and has nothing to do with them: what games expect of the System Card is written anew. Its letters are the
   **Shinonome** fonts by Yasuyuki Furukawa and others and **font8x8** by Daniel Hepper, both public domain. Source code: this repository, `pcecd`.
@@ -86,7 +89,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `ps2/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -171,6 +174,9 @@
 - Bild `shots/megadrive.png`: Tideline GT für das 32X, MIT-Lizenz, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `nintendont/LICENCE.TXT`, auch auf jeder
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
+- **PlayStation 2**, `ps2/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `ps2/LICENCE.TXT`, auch auf jeder Disc. Die
+  Codetabellen für MPEG-2 stammen aus **libmpeg2**, (c) 2000-2003 Michel Lespinasse, 1999-2000 Aaron Holtzman (GPL v2 oder neuer). Es enthält weder
+  ein BIOS noch ein Programm von Sony noch ein Spiel und hat mit Sony nichts zu tun. Quelltext: dieses Repository, `ps2`.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `pcecd/LICENCE.TXT`, auch auf jeder Disc. Es
   enthält weder ein Programm von NEC oder Hudson noch ein Spiel und hat mit beiden nichts zu tun: Was Spiele von der System Card erwarten, ist neu
   geschrieben. Die Buchstaben sind die Schriften **Shinonome** von Yasuyuki Furukawa und anderen und **font8x8** von Daniel Hepper, beide
@@ -203,7 +209,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `ps2/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

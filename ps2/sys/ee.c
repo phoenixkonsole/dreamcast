@@ -186,6 +186,37 @@ static void mmi(u32 op) {
 	}
 }
 
+/* The ones that films and pictures are made of, without the way through Q: four words each. The recompiler calls these itself */
+#define FOUR const u32 s0 = cpu.lo[RS], s1 = cpu.hi[RS], s2 = cpu.up[RS][0], s3 = cpu.up[RS][1], t0 = cpu.lo[RT], t1 = cpu.hi[RT], t2 = cpu.up[RT][0], t3 = cpu.up[RT][1]; const int d = RD; (void)s0; (void)s1; (void)s2; (void)s3; (void)t0; (void)t1; (void)t2; (void)t3
+#define OUT4(a, b, c, e) { const u32 o0 = a, o1 = b, o2 = c, o3 = e; cpu.lo[d] = o0; cpu.hi[d] = o1; cpu.up[d][0] = o2; cpu.up[d][1] = o3; }
+static inline u32 max_h(u32 a, u32 b) { return (((s32)a > (s32)b ? a : b) & 0xFFFF0000) | (((s16)a > (s16)b ? a : b) & 0xFFFF); }
+static inline u32 min_h(u32 a, u32 b) { return (((s32)a < (s32)b ? a : b) & 0xFFFF0000) | (((s16)a < (s16)b ? a : b) & 0xFFFF); }
+static inline u32 add_h(u32 a, u32 b) { return ((a & 0x7FFF7FFF) + (b & 0x7FFF7FFF)) ^ ((a ^ b) & 0x80008000); }
+static inline u32 even(u32 a, u32 b) { return (a & 255) | (a >> 8 & 0xFF00) | (b & 255) << 16 | (b & 0xFF0000) << 8; }
+static inline u32 mix(u32 t, u32 s) { return (t & 255) | (s & 255) << 8 | (t & 0xFF00) << 8 | (s & 0xFF00) << 16; }
+static void f_maxh(u32 op) { FOUR; OUT4(max_h(s0, t0), max_h(s1, t1), max_h(s2, t2), max_h(s3, t3)) }
+static void f_minh(u32 op) { FOUR; OUT4(min_h(s0, t0), min_h(s1, t1), min_h(s2, t2), min_h(s3, t3)) }
+static void f_addh(u32 op) { FOUR; OUT4(add_h(s0, t0), add_h(s1, t1), add_h(s2, t2), add_h(s3, t3)) }
+static void f_ppacb(u32 op) { FOUR; OUT4(even(t0, t1), even(t2, t3), even(s0, s1), even(s2, s3)) }
+static void f_pextlb(u32 op) { FOUR; OUT4(mix(t0, s0), mix(t0 >> 16, s0 >> 16), mix(t1, s1), mix(t1 >> 16, s1 >> 16)) }
+static void f_pextub(u32 op) { FOUR; OUT4(mix(t2, s2), mix(t2 >> 16, s2 >> 16), mix(t3, s3), mix(t3 >> 16, s3 >> 16)) }
+static void f_qfsrv(u32 op) {
+	FOUR; const u32 w[8] = { t0, t1, t2, t3, s0, s1, s2, s3 }, *p = w + (cpu.sa >> 2 & 3); const int k = (cpu.sa & 3) * 8;
+	if (k) OUT4(p[0] >> k | p[1] << (32 - k), p[1] >> k | p[2] << (32 - k), p[2] >> k | p[3] << (32 - k), p[3] >> k | p[4] << (32 - k)) else OUT4(p[0], p[1], p[2], p[3])
+}
+static void f_srlh(u32 op) { FOUR; const int k = SA & 15; const u32 m = (0xFFFFu >> k) * 0x10001; OUT4(t0 >> k & m, t1 >> k & m, t2 >> k & m, t3 >> k & m) }
+static void f_por(u32 op) { FOUR; OUT4(s0 | t0, s1 | t1, s2 | t2, s3 | t3) }
+void (*ee_quick(u32 op))(u32) {
+	if (op >> 26 != 28 || !RD) return ee_op;
+	switch (op & 63) {
+	case 8: switch (SA) { case 4: return f_addh; case 7: return f_maxh; case 26: return f_pextlb; case 27: return f_ppacb; } break;
+	case 40: switch (SA) { case 7: return f_minh; case 26: return f_pextub; case 27: return f_qfsrv; } break;
+	case 41: if (SA == 18) return f_por; break;
+	case 54: return f_srlh;
+	}
+	return ee_op;
+}
+
 /* ---- FPU: there are no infinite numbers, and none that are no numbers */
 typedef union { u32 u; float f; } Fl;
 static inline float F(int r) { Fl x; x.u = cpu.f[r]; if (!(x.u & 0x7F800000)) x.u &= 0x80000000; else if ((x.u & 0x7F800000) == 0x7F800000) x.u = (x.u & 0x80000000) | 0x7F7FFFFF; return x.f; }

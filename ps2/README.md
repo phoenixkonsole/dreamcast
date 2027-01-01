@@ -1,0 +1,123 @@
+# PS2 auf der Dreamcast
+
+Ein Emulator, der Programme für die PlayStation 2 auf der Dreamcast startet, gedacht für kleine Homebrew und Demos. Er braucht **kein BIOS**:
+Was Programme vom Betriebssystem und vom zweiten Prozessor erwarten, ist neu geschrieben. Aus deinen Programmen macht der
+[Creator](../tools/gdicreator/README.md#playstation-2-1) eine Dreamcast-Disc. Programme und Spiele liegen nicht im Repository.
+
+```sh
+python tools/gdicreator/gdicreator.py PROGRAMM.elf --ps2 ZIEL --gdi     # eines
+python tools/gdicreator/gdicreator.py ORDNER --ps2 ZIEL --cdi           # viele, die Disc beginnt mit einer Liste
+```
+
+Lesbar sind `.elf`, `.zip` und `.iso` (höchstens 1 GB), einzeln oder in Ordnern. Dateien neben einem Programm kommen mit. In der Oberfläche heißt
+der Punkt „PlayStation 2“. Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
+
+Das Projekt hat nichts mit Sony zu tun.
+
+## Was zu erwarten ist
+
+**Spiele aus dem Laden laufen nicht.** Die PS2 hat 32 MB Speicher, zwei Vektoreinheiten und etwa das Zehnfache an Rechenleistung; die Dreamcast hat
+16 MB und einen Prozessor mit 200 MHz. Kleine Programme aus der Homebrew-Szene laufen, manche davon in vollem Tempo. Programme mit viel 3D laufen
+langsam oder gar nicht.
+
+## Bedienung
+
+| Dreamcast | PS2 |
+|---|---|
+| A, B, X, Y | Kreuz, Kreis, Quadrat, Dreieck |
+| Steuerkreuz, Stick | Steuerkreuz, linker Stick |
+| L, R | L1, R1 (im Menü umstellbar: L2, R2 oder beide) |
+| Start | Start |
+| L + Start | Select |
+
+**L + R + Start** öffnet das Menü: Schultertasten, Texturen weich oder in scharfen Punkten, zurück zur Liste. Texte auf Deutsch oder Englisch, je
+nach Sprache der Konsole. Was Programme auf ihre Memory Card schreiben, landet auf der der Dreamcast, soweit es dort Platz hat.
+
+Läuft ein Programm langsam, fragt es auch die Tasten selten ab. Dann hilft es, sie länger zu halten.
+
+## Technik
+
+| Teil | Lösung |
+|---|---|
+| Hauptprozessor (EE) | Recompiler nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`). Die MMU legt den Speicher der PS2 an seine eigenen Adressen, ein Zugriff kostet keine Prüfung. Seltene Befehle macht der Interpreter (`sys/ee.c`) |
+| Vektoreinheiten (VU0, VU1) | ganze Programme werden nach SH-4 übersetzt (`sys/vujit.c`), was er nicht kann, macht `sys/vu.c` |
+| Grafik (GS) | wird zu Polygonen für den PowerVR (`sys/gs.c`, `sys/video.c`). Texturen werden umgerechnet und aufgehoben. Was ein Programm Punkt für Punkt ins Bild schickt, wird zu Texturen |
+| Filme (IPU) | MPEG-2 in `sys/ipu.c`, mit allen Befehlen der PS2 |
+| Ton (SPU2) | Stimmen der PS2 spielt der AICA direkt, Tonströme laufen über einen Ring (`sys/sound.c`) |
+| Zweiter Prozessor (IOP) | wird **nicht** nachgebaut. Die üblichen Module von Sony und aus dem PS2SDK (Dateien, Controller, Memory Card, CD, Ton) sind durch eigenen Code ersetzt (`sys/iop.c`) |
+| Betriebssystem | Threads, Semaphoren, Interrupts, Alarme und der Start weiterer Programme in `sys/kernel.c` |
+
+### Speicher
+
+Für das Programm bleiben etwa 12,3 MB. Jede Seite von 64 KB gibt es erst, wenn das Programm sie anfasst. Ist alles vergeben, wird die Seite gepackt,
+die am längsten niemand gebraucht hat, und **im Videospeicher** abgelegt, danach im Speicher des Tonchips. Bei der nächsten Benutzung kommt sie
+zurück (`sys/pages.c`, `sys/words.h`). Für Texturen bleiben mindestens 1200 KB, für Ton 500 KB. So läuft auch ein Testprogramm, das 18 MB am Stück
+benutzt. Wie viel genau hineingeht, hängt davon ab, wie gut sich der Inhalt packen lässt.
+
+## Stand
+
+Alles ist in **Flycast** oder auf dem PC gemessen. **Auf einer echten Konsole ist nichts davon getestet.** Flycast rechnet den Cache kaum mit, eine
+echte Dreamcast kann also langsamer sein. Den Klang hat noch niemand mit den Ohren geprüft. „Bilder“ sind die gezeigten je Sekunde.
+
+| Programm | In Flycast |
+|---|---|
+| PSMS (Master System) | läuft, etwa 60 Bilder |
+| NeoPop (Neo Geo Pocket) | läuft bis in seine Auswahl, etwa 50 Bilder |
+| PS2 InfoGB (Game Boy) | zeigt sein Titelbild, etwa 46 Bilder |
+| Weihnachtsdemo (xmas) | läuft, etwa 14 Bilder |
+| Cruisin (Demo von Abyss) | etwa 5 Bilder, in späteren Szenen fehlen Teile |
+| VECX, VICE (VIC-20), TempGBA | starten und warten auf ROMs; VICE bleibt dabei schwarz |
+| Tennix | lädt etwa eine Minute, dann erscheint das Hauptmenü. Braucht mehr Speicher, als da ist: 83 Seiten wurden ausgelagert |
+| Megadentro (Demo) | bleibt nach dem Logo stehen |
+| p51 | bleibt schwarz, auch auf dem PC |
+
+### Demo-Discs
+
+Probiert mit der Disc PBPX-95205, die der PS2 beilag, und der Demo von Need for Speed: Hot Pursuit 2:
+
+| Programm | Auf dem PC | In Flycast |
+|---|---|---|
+| Startfilm der Disc | richtig | richtig, aber nur etwa 2 Bilder |
+| Menü der Disc | richtig, mit bewegten Filmstreifen | richtig, etwa 3 Bilder. Die Filmstreifen flackern |
+| YABASIC, aus dem Menü | startet | startet und zeigt seine Anleitung, 30 Bilder |
+| SSX, aus dem Menü | Film mit dem Logo, dann wartet es auf sein Tonprogramm | nicht probiert |
+| FIFA 2001, aus dem Menü | Ladebalken, dann ebenso | nicht probiert |
+| Hot Pursuit 2 | schwarz, wartet auf sein eigenes Modul | schwarz |
+
+Den Startfilm überspringt **A** (Kreuz), aber erst nach seinen ersten Sekunden. Bei diesem Tempo sind das gut vier Minuten; halte die Taste, bis
+ein Text erscheint. Die Filmstreifen flackern, weil das Programm fest mit einem Durchlauf je Bildwechsel rechnet und sie sonst in den falschen der
+beiden Bildspeicher schreibt.
+
+Die meisten Spiele bringen eigene Programme für den zweiten Prozessor mit, vor allem für den Ton. Ohne einen Nachbau dieses Prozessors warten sie für
+immer auf eine Antwort.
+
+### Bekannte Fehler
+
+- Was ein Programm einmal zeichnet und dann stehen lässt, verschwindet manchmal, wenn es danach nur noch kleine Teile des Bildes neu zeichnet
+- In den Zufallstests weichen wenige Programme mit Kommazahlen vom Interpreter ab (etwa 1 von 2000), ebenso einzelne der Vektoreinheiten. Bei ganzen Zahlen
+  gibt es keine Abweichung
+- Bilder in Texturen zu zeichnen geht nur in einfachen Fällen
+
+## Bauen und prüfen
+
+```sh
+source $KOS_BASE/environ.sh
+make -C ps2                         # build/ps2/ps2.elf
+make -C ps2 creator                 # Programm und Bootsektor für den Creator
+make -C ps2/tests                   # Fassung für den PC, macht Bilder
+make -C ps2/tests sh4               # dasselbe mit dem Recompiler, für qemu-sh4
+make -C ps2/tests ipu               # der Filmdecoder gegen ffmpeg
+build/ps2/host PROGRAMM.elf -n 600 -e 100 -o ZIEL -k "120:start 300:x"
+build/ps2/host PROGRAMM.elf -r ORDNER -d DISC.iso      # ein Programm von einer entpackten Disc
+qemu-sh4 build/ps2/sh4/jit 4000 1                      # Zufallsprogramme: Recompiler gegen Interpreter; f am Ende: mit Kommazahlen
+qemu-sh4 build/ps2/sh4/vu 400 1                        # dasselbe für die Vektoreinheiten
+ps2/tests/measure.sh ZIEL NAME SEKUNDEN PROGRAMM...    # baut mit STATS=1 und misst in Flycast
+python -m pytest tools/gdicreator/tests/test_ps2.py
+```
+
+`STATS=1` schreibt Zeiten auf die serielle Schnittstelle, `PROFILE=n` misst die 300 Bilder vor Bild n, `KEYS="300:start 500:x"` drückt Tasten.
+
+## Lizenz
+
+GPL v3 oder neuer. Die Codetabellen für MPEG-2 (`sys/ipu_tab.h`) stammen aus libmpeg2, (c) 2000–2003 Michel Lespinasse, 1999–2000 Aaron Holtzman,
+GPL v2 oder neuer.

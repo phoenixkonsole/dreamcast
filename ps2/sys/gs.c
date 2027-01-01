@@ -178,6 +178,14 @@ static int tex_make(Tex *t) {
 	int id = draw_texture(t->id, 1 << (half ? lw - 1 : lw + sw), 1 << (half ? lh - 1 : lh + sh), f); if (id < 0) { t->id = -1; return -1; }
 	t->id = id; t->half = half; t->format = f; static u16 rows[1024 * 16] __attribute__((aligned(32))); const u32 bh = 1u << kd->ly, bx = 1u << kd->lx;
 	stats.tex++; stats.texels += w * h;
+	if (half && psm == CT32 && f == T_565) {        /* a film: every other point of every other line, and only where there is a picture */
+		const u32 width = bw * 64 < w ? bw * 64 : w; memset(rows, 0, w / 2 * 4 * 2);
+		for (u32 y = 0; y < h; y += 8) {
+			for (u32 x = 0; x < width; x += 8) { const u32 *s = (const u32 *)block(block_at(kd, bp, bw, x, y), F_32); u16 *o = rows + x / 2; for (int j = 0; j < 4; j++, s += 16, o += w / 2) for (int i = 0; i < 4; i++) { const u32 v = s[i * 2]; o[i] = (v & 0xF8) << 8 | (v >> 5 & 0x7E0) | (v >> 19 & 31); } }
+			draw_rows(id, y / 2, 4, rows);
+		}
+		return 0;
+	}
 	for (u32 y = 0; y < h; y += bh) {
 		for (u32 x = 0; x < w; x += bx) {
 			const u8 *p = block(block_at(kd, bp, bw, x, y), kd->f); u16 *o = rows + x; const u32 cw = bx < w ? bx : w, ch = bh < h ? bh : h;
@@ -264,7 +272,7 @@ static void tiles_ask(int fb, int y0, int y1, int x0, int x1) {       /* lines a
 static void sent(u32 y0, u32 y1) {                  /* a transfer is complete: was it to a screen? */
 	if (tx.psm != CT32 && tx.psm != CT24 && tx.psm != CT16 && tx.psm != CT16S) return;
 	u32 page = tx.bp >> 5; const Kind *k = kind_of(tx.psm); int bw = tx.bw ? tx.bw : 1;
-	for (int i = 0; i < 4; i++) { int f = screens[i]; if (f < 0 || (int)page < f || disp.bw != bw) continue; u32 rows_ = (page - f) / bw, col = (page - f) % bw; if ((rows_ << k->py) >= (u32)disp.h) continue; tiles_ask(f, y0 + (rows_ << k->py), y1 + (rows_ << k->py), tx.x0 + col * 64, tx.x0 + col * 64 + tx.w); return; }
+	for (int i = 0; i < 4; i++) { int f = screens[i]; if (f < 0 || (int)page < f || disp.bw != bw || !is_screen(f)) continue; u32 rows_ = (page - f) / bw, col = (page - f) % bw; if ((rows_ << k->py) >= (u32)disp.h) continue; tiles_ask(f, y0 + (rows_ << k->py), y1 + (rows_ << k->py), tx.x0 + col * 64, tx.x0 + col * 64 + tx.w); return; }
 }
 static void display(void) {                         /* the registers of the video output have changed */
 	u32 pm = priv[0][0]; int c = pm & 2 ? 1 : 0; if (!(pm & 3)) return; u32 fbl = priv[7 + c * 2][0], dl = priv[8 + c * 2][0], dh = priv[8 + c * 2][1], sm2 = priv[2][0];

@@ -25,6 +25,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Amiga CD32](#amiga-cd32) | games and demos for the Amiga, images of your own CDs, or none, for real CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [PlayStation 2](#playstation-2) | small homebrew and demos for the PS2: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
@@ -487,6 +488,22 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### PlayStation 2
+
+An emulator for small homebrew and demos of the PS2, without a BIOS. Give it a program (`.elf`), a ZIP, an image of a disc (`.iso`, up to 1 GB) or a
+folder with them. Files beside a program come along. With more than one the disc starts with a list.
+
+Games from the shop do not run: the Dreamcast has half the memory and far less power. Memory that is not in use waits packed in the video memory, so
+that programs with more than 12 MB can run. What was measured, in Flycast only, is in [ps2/README.md](../../ps2/README.md) (German). Only pass on
+discs with programs that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_FILE --ps2 OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --ps2 OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C ps2 creator`.
+
 ### Atari Jaguar
 
 An emulator for homebrew of the Atari Jaguar and Jaguar CD, without a BIOS. Give it a cartridge or program (`.j64`, `.jag`, `.rom`, `.bin`, `.cof`,
@@ -685,6 +702,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Amiga CD32](#amiga-cd32-1) | Spiele und Demos für den Amiga, Images deiner eigenen CDs oder keine, für echte CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [PlayStation 2](#playstation-2-1) | kleine Homebrew und Demos für die PS2: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
@@ -1155,6 +1173,22 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### PlayStation 2
+
+Ein Emulator für kleine Homebrew und Demos der PS2, ohne BIOS. Gib ihm ein Programm (`.elf`), eine ZIP-Datei, das Image einer Disc (`.iso`, bis 1 GB)
+oder einen Ordner damit. Dateien neben einem Programm kommen mit. Bei mehreren beginnt die Disc mit einer Liste.
+
+Spiele aus dem Laden laufen nicht: Die Dreamcast hat halb so viel Speicher und viel weniger Leistung. Speicher, den gerade niemand braucht, liegt
+gepackt im Videospeicher, damit auch Programme mit mehr als 12 MB laufen können. Was gemessen wurde, nur in Flycast, steht in
+[ps2/README.md](../../ps2/README.md). Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_DATEI --ps2 ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --ps2 ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C ps2 creator`.
 
 ### Atari Jaguar
 
