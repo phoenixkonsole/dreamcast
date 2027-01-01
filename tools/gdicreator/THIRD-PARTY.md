@@ -47,6 +47,8 @@
   of its own that must not be sold. Terms: `threedo/LICENCE.TXT`, also on each disc. Source code: this repository, `threedo`. Beside it lies
   **opera-boot** by Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, text in `threedo/GPL2.TXT`, unchanged, source code:
   github.com/trapexit/opera-boot, commit f218d9f49ee47c261df8d015ec40c83ca5019766. It holds nothing of the 3DO Company and no game.
+  The Japanese letters in `threedo/KANJI.ROM` are those of **Shinonome** (/efont/ Project), public domain:
+  openlab.ring.gr.jp/efont/shinonome. They are converted with `threedo/tools/kanji.py`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `crazytaxi3`) and holds
@@ -145,7 +147,8 @@
   Nennung. Ein eigenes Programm, das nicht verkauft werden darf. Bedingungen: `threedo/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses
   Repository, `threedo`. Daneben liegt **opera-boot** von Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, Text in
   `threedo/GPL2.TXT`, unverändert, Quelltext: github.com/trapexit/opera-boot, Commit f218d9f49ee47c261df8d015ec40c83ca5019766. Es
-  enthält nichts von der 3DO Company und kein Spiel.
+  enthält nichts von der 3DO Company und kein Spiel. Die japanischen Schriftzeichen in `threedo/KANJI.ROM` stammen aus der Schrift
+  **Shinonome** (/efont/ Project), gemeinfrei: openlab.ring.gr.jp/efont/shinonome. Umgewandelt mit `threedo/tools/kanji.py`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `crazytaxi3`) und
