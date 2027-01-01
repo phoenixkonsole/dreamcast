@@ -45,8 +45,8 @@ extern uint8_t *ROM1;
 #define ROM1_SIZE_MASK (ROM1_SIZE - 1)
 
 extern uint8_t *ROM2;
-#define ROM2_SIZE      (ONE_KB * 128)
-#define ROM2_SIZE_MASK (ROM2_SIZE - 1)
+extern uint32_t ROM2_SIZE;       /* 1 KB of nothing, or what opera_mem_rom2_set() was given */
+extern uint32_t ROM_MASK;        /* of the one that is selected */
 
 
 enum opera_mem_cfg_t
@@ -77,6 +77,7 @@ uint32_t opera_mem_madam_red_sysbits(uint32_t const);
 void opera_mem_rom1_clear();
 void opera_mem_rom1_byteswap32_if_le();
 void opera_mem_rom2_clear();
+void opera_mem_rom2_set(uint8_t *rom, uint32_t size);     /* a power of two, allocated; as it stands in the file */
 void opera_mem_rom2_byteswap32_if_le();
 
 void opera_mem_rom_select(void *rom);

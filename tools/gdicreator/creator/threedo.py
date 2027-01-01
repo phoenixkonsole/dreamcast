@@ -166,7 +166,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
             program = f.read()
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:
             ip_bin = f.read()
-        for name in ("BOOT.ROM", "LICENCE.TXT", "GPL2.TXT"):
+        for name in ("BOOT.ROM", "KANJI.ROM", "LICENCE.TXT", "GPL2.TXT"):
             files[name] = os.path.join(FOLDER, name)
         base, made = os.path.join(target, disc_name(games)), []
         formats = [f for f in FORMATS if f in formats]

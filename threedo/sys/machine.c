@@ -32,7 +32,7 @@ static int32_t g_run;      /* cpu_left when time was last counted */
 static int32_t g_frac;     /* cycles (20.12) not yet given to the clocks */
 static int32_t g_line_acc, g_sample_acc, g_timer_acc; /* 16.16 */
 static int32_t g_per_line = 1 << 30;
-static int g_field;
+static int g_field, g_vectors;
 
 #define PAGES_SHOWN 75                                          /* 320 * 240 pixels, of 2 KB */
 #define BUFFERS 8
@@ -49,17 +49,31 @@ int opera_3do_init(opera_ext_interface_t callback) {
     if(opera_mem_cfg() == DRAM_VRAM_UNSET) { if(opera_mem_init(DRAM_VRAM_STOCK)) return -1; }
     else opera_mem_rom_select(ROM1);
     g_host = callback;
-    reset_time();
+    reset_time(); g_vectors = 0;
     opera_arm_init(); opera_vdlp_init(); opera_madam_init(); opera_xbus_init(xbus_cdrom_plugin);
     opera_clio_init(1); /* power on */
     opera_dsp_init(); opera_diag_port_init(-1);
     return 0;
 }
 void opera_3do_destroy(void) { opera_arm_destroy(); opera_xbus_destroy(); }
-void opera_3do_soft_reset(void) { opera_arm_soft_reset(); opera_madam_soft_reset(); opera_clio_soft_reset(0); opera_dsp_soft_reset(); }
+/* On a 3DO a program that writes over address 0 is stopped, and the console starts again. Some samplers rely on it: they note in the NVRAM what
+ * is to run next and crash on purpose. Here nothing protects that memory, so it is looked at after each field. */
+static void vectors_look(void) {
+    const uint32_t irq = *(uint32_t *)(DRAM + 0x18);
+    if(irq >> 24 == 0xEA || irq >> 24 == 0xE5) g_vectors = 1;
+    else if(g_vectors && irq) opera_3do_soft_reset();
+}
+void opera_3do_soft_reset(void) { g_vectors = 0; opera_arm_soft_reset(); opera_madam_soft_reset(); opera_clio_soft_reset(0); opera_dsp_soft_reset(); }
 void opera_3do_dipir_reset(void) {
     const int on = opera_arm_soft_reset(); opera_xbus_dipir_reset(); opera_clio_soft_reset(1);
     if(!on) { opera_madam_soft_reset(); opera_dsp_soft_reset(); }           /* else only the disc is another one: the sound plays on */
+}
+
+/* What a disc needs to run here. Interactive Sampler 1: its start script runs "minmem", which takes memory away until the system of a console of
+ * 1993 leaves 2.2 MB. What opera-boot starts is larger, and Orion Off-Road misses 32 KB then. */
+void machine_disc_block(uint8_t *b, uint32_t n) {
+    static const char take[] = "minmem\r\rsleep 5 #\ralias chop $boot\r";
+    if(n >= 2048 && b[0] == '#') for(int i = 0; i < 600; i++) if(b[i] == 'm' && !memcmp(b + i, take, sizeof take - 1)) { b[i] = '#'; return; }
 }
 
 void machine_sync(void) {
@@ -121,6 +135,7 @@ void opera_3do_process_frame(void) {
         }
         opera_xbus_tick();
     }
+    vectors_look();
     g_field = !g_field; machine_fields++;
 }
 
@@ -231,7 +246,7 @@ uint32_t machine_state_size(void) {
     return n;
 }
 uint32_t machine_state_save(void *to) {
-    uint8_t *d = to; int32_t h[10] = { 0x334F4431, g_field, g_frac, g_line_acc, g_sample_acc, g_timer_acc, prng16_state_get(), prng32_state_get(), machine_fields, cpu_left };
+    uint8_t *d = to; int32_t h[10] = { 0x334F4431, g_field | (ROM == ROM2) << 1, g_frac, g_line_acc, g_sample_acc, g_timer_acc, prng16_state_get(), prng32_state_get(), machine_fields, cpu_left };
     memcpy(d, h, 40); d += 40;
     #define X(P) d += P##_state_save(d);
     PARTS(X)
@@ -245,7 +260,7 @@ int machine_state_load(const void *from, uint32_t n) {
     #define X(P) if(!(k = P##_state_load(s, e - s))) return -2; s += k;
     PARTS(X)
     #undef X
-    g_field = h[1]; g_frac = h[2]; g_line_acc = h[3]; g_sample_acc = h[4]; g_timer_acc = h[5]; prng16_state_set(h[6]); prng32_state_set(h[7]); machine_fields = h[8]; g_run = cpu_left = h[9];
+    g_field = h[1] & 1; opera_mem_rom_select(h[1] & 2 ? ROM2 : ROM1); g_vectors = 0; g_frac = h[2]; g_line_acc = h[3]; g_sample_acc = h[4]; g_timer_acc = h[5]; prng16_state_set(h[6]); prng32_state_set(h[7]); machine_fields = h[8]; g_run = cpu_left = h[9];
     machine_code_written(0, 0x300000); marks_forget(); g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
     return 0;
 }

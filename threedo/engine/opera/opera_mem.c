@@ -26,6 +26,8 @@ uint8_t  *NVRAM           = NULL;
 uint8_t  *ROM             = NULL;
 uint8_t  *ROM1            = NULL;
 uint8_t  *ROM2            = NULL;
+uint32_t  ROM2_SIZE       = ONE_KB;
+uint32_t  ROM_MASK        = ROM1_SIZE_MASK;
 
 static opera_mem_cfg_t g_MEM_CFG = DRAM_VRAM_UNSET;
 
@@ -262,6 +264,17 @@ opera_mem_rom_select(void *rom_)
     rom_ = ROM1;
 
   ROM = rom_;
+  ROM_MASK = (rom_ == ROM2) ? ROM2_SIZE - 1 : ROM1_SIZE_MASK;
+}
+
+void
+opera_mem_rom2_set(uint8_t  *rom_,
+                   uint32_t  size_)
+{
+  free(ROM2);
+  ROM2      = rom_;
+  ROM2_SIZE = size_;
+  opera_mem_rom2_byteswap32_if_le();
 }
 
 uint32_t

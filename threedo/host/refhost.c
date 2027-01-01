@@ -1,7 +1,7 @@
 /* Runs the machine on the PC without a window: to compare the recompilers with, and a quick way to look into a disc.
  *
  *   refhost ROM DISC FRAMES [-k "60:start 300:a+left 320:-"] [-e EVERY] [-o DIR] [-w FILE] [-n NVRAM] [-s FRAME:DISC2] [-v]
- *           [-S FRAME:FILE] [-L FILE] [-P]
+ *           [-S FRAME:FILE] [-L FILE] [-P] [-R KANJI.ROM]
  *
  * -k keys from that frame on ("-" lets go), -e a picture every so many frames, -w sound as WAV, -s other disc at that frame,
  * -S writes the state of the machine at that frame, -L goes on from such a file,
@@ -118,6 +118,7 @@ int main(int argc, char **argv) {
         else if(i + 1 >= argc) return 2;
         else if(!strcmp(argv[i], "-S")) { save_at = atoi(argv[++i]); save_to = strchr(argv[i], ':') + 1; }
         else if(!strcmp(argv[i], "-L")) load_from = argv[++i];
+        else if(!strcmp(argv[i], "-R")) { uint8_t *r = calloc(1, 1 << 20); if(!(f = fopen(argv[++i], "rb")) || !fread(r, 1, 1 << 20, f)) return 1; fclose(f); opera_mem_rom2_set(r, 1 << 20); }
         else if(!strcmp(argv[i], "-k")) script = argv[++i];
         else if(!strcmp(argv[i], "-e")) every = atoi(argv[++i]);
         else if(!strcmp(argv[i], "-o")) out = argv[++i];

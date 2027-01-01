@@ -15,6 +15,7 @@
 #include "opera_xbus.h"
 #include "prng16.h"
 #include "prng32.h"
+#include "slots.h"
 #include <dc/flashrom.h>
 #include <dc/maple/controller.h>
 #include <dc/scif.h>
@@ -130,28 +131,45 @@ static const char *menu_text(int i) {
         case 0: return T("Go on", "Weiter");
         case 1: return T("Change the disc", "Disc wechseln");
         case 2: return T("Start another game", "Anderes Spiel starten");
-        case 3: snprintf(s, sizeof s, "%s: %s", T("Buttons", "Tasten"), layout_name()); return s;
-        case 4: snprintf(s, sizeof s, "%s: %s", T("Picture", "Bild"), video_smooth ? T("smooth", "weich") : T("sharp", "scharf")); return s;
-        case 5: snprintf(s, sizeof s, "%s: %s", T("Television", "Fernsehnorm"), pal ? "PAL 50 Hz" : "NTSC 60 Hz"); return s;
-        case 6: return T("Restart", "Neustart");
-        case 7: return T("About", "\xDC""ber");
+        case 3: return T("Save this state", "Spielstand sichern");
+        case 4: return T("Load a state", "Spielstand laden");
+        case 5: snprintf(s, sizeof s, "%s: %s", T("Buttons", "Tasten"), layout_name()); return s;
+        case 6: snprintf(s, sizeof s, "%s: %s", T("Picture", "Bild"), video_smooth ? T("smooth", "weich") : T("sharp", "scharf")); return s;
+        case 7: snprintf(s, sizeof s, "%s: %s", T("Television", "Fernsehnorm"), pal ? "PAL 50 Hz" : "NTSC 60 Hz"); return s;
+        case 8: return T("Restart", "Neustart");
+        case 9: return T("About", "\xDC""ber");
     }
     return NULL;
+}
+static int loading = -1;
+static const char *slot_text(int i) {
+    static char s[80]; if(i < 0) return NULL;
+    if(!slot[i].raw) snprintf(s, sizeof s, "%d  %s", i + 1, T("empty", "leer"));
+    else snprintf(s, sizeof s, "%d  %.28s %lu:%02lu", i + 1, slot[i].title, (unsigned long)(slot[i].fields / 3600), (unsigned long)(slot[i].fields / 60 % 60));
+    return s;
+}
+static void keep_state(int i) {
+    middle(432, WHITE, T("Saving ...", "Wird gesichert ...")); video_show(); video_show();
+    if(slot_save(i)) { say(T("No memory left for another state", "Kein Speicher mehr frei")); return; }
+    slot[i].game = playing; slot[i].fields = field; strcpy(slot[i].title, drive_game[playing].title); slot[i].pal = pal;
+    printf("3DO state %d: %lu bytes of %lu\n", i + 1, (unsigned long)slot[i].size, (unsigned long)slot[i].raw); say(T("Saved until the console is switched off", "Gesichert bis zum Ausschalten"));
 }
 static int changing;                                     /* fields until the new disc is in */
 static void put_in(int n) { drive_choose(-1); opera_xbus_device_eject(0); playing = n; changing = 60; }
 static void menu(void) {
     int at = 0, n;
     sound_pause(); video_dim = 1; released(); nvram_watch(1);
-    while((at = choose("3DO", menu_text, 8, at)) >= 0) {
+    while((at = choose("3DO", menu_text, 10, at)) >= 0) {
         if(at == 0) break;
         if(at == 1 && (n = pick(1)) >= 0) { put_in(n); break; }
         if(at == 2 && (n = pick(1)) >= 0) { playing = n; restart = 1; break; }
-        if(at == 3) layout ^= 1;
-        if(at == 4) video_smooth ^= 1;
-        if(at == 5) { pal ^= 1; restart = 1; break; }
-        if(at == 6) { restart = 1; break; }
-        if(at == 7) choose(T("About", "\xDC""ber"), about_text, 12, 0);
+        if(at == 3 && (n = choose(T("Save: kept until the console is off", "Sichern: bleibt bis zum Ausschalten"), slot_text, SLOTS, 0)) >= 0) { keep_state(n); break; }
+        if(at == 4 && (n = choose(T("Load a state", "Spielstand laden"), slot_text, SLOTS, 0)) >= 0 && slot[n].raw) { loading = n; break; }
+        if(at == 5) layout ^= 1;
+        if(at == 6) video_smooth ^= 1;
+        if(at == 7) { pal ^= 1; restart = 1; break; }
+        if(at == 8) { restart = 1; break; }
+        if(at == 9) choose(T("About", "\xDC""ber"), about_text, 12, 0);
     }
     released(); video_dim = 0;
 }
@@ -159,11 +177,12 @@ static void menu(void) {
 /* ---- the machine */
 static void *callback(int cmd, void *data) { if(cmd == EXT_DSP_TRIGGER) sound_sample(opera_dsp_loop()); return NULL; }
 extern int arm_jit_blocks, arm_jit_drops, dsp_jit_blocks;
+static int kanji;                                        /* KANJI.ROM is there: the font that the second ROM of Japanese consoles has */
 static uint8_t rom[ROM1_SIZE], *state; static int state_size;                /* STATE.BIN on the disc of a test: goes on from there */
 static void power_on(void) {
     static int again;
     if(again) { opera_3do_destroy(); memset(DRAM, 0, PORT_RAM_BLOCK); }
-    memcpy(ROM1, rom, ROM1_SIZE); opera_mem_rom1_byteswap32_if_le(); opera_mem_rom2_clear();
+    memcpy(ROM1, rom, ROM1_SIZE); opera_mem_rom1_byteswap32_if_le(); if(!kanji) opera_mem_rom2_clear();
     if(pal) opera_region_set_PAL1(); else opera_region_set_NTSC();
     prng16_seed(1); prng32_seed(1);
     drive_choose(playing); changing = 0;
@@ -174,6 +193,17 @@ static void power_on(void) {
 #endif
     again = 1;
     printf("3DO start: %s, %lu sectors, %u KB left\n", drive_game[playing].title, (unsigned long)drive_sectors(), (unsigned)(mallinfo().fordblks + 0x8D000000 - (uint32_t)sbrk(0) - 65536) >> 10);
+}
+
+/* the memory of the 3DO for scores stays as it is now: other games may have saved there since */
+static void go_on_from(int i) {
+    static uint8_t scores[NVRAM_SIZE]; int n = slot[i].game;
+    if(n >= drive_games || strcmp(drive_game[n].title, slot[i].title)) { say(T("The disc of this state is not in the drive", "Die Disc dazu liegt nicht im Laufwerk")); return; }
+    if(n != playing || changing || pal != slot[i].pal) { playing = n; pal = slot[i].pal; power_on(); }
+    memcpy(scores, NVRAM, NVRAM_SIZE);
+    int r = slot_load(i); memcpy(NVRAM, scores, NVRAM_SIZE); printf("3DO state %d loaded: %d\n", i + 1, r);
+    if(r < -1) power_on();
+    say(r ? T("This state could not be loaded", "Der Stand konnte nicht geladen werden") : T("Loaded", "Geladen"));
 }
 
 #ifdef PROFILE
@@ -193,6 +223,12 @@ static void profile(void) {
 }
 #endif
 
+static int load_kanji(void) {
+    file_t f = fs_open("/cd/KANJI.ROM", O_RDONLY); uint8_t *b; if(f < 0) return 0;
+    if(fs_total(f) == 1 << 20 && (b = memalign(32, 1 << 20))) { if(fs_read(f, b, 1 << 20) == 1 << 20) opera_mem_rom2_set(b, 1 << 20), kanji = 1; else free(b); }
+    fs_close(f); return 0;
+}
+
 int main(void) {
 #ifdef STATS
     scif_set_parameters(1562500, 1); scif_init();            /* what is measured must not wait for what it writes */
@@ -205,7 +241,7 @@ int main(void) {
     if((f = fs_open("/cd/KEYS.TXT", O_RDONLY)) >= 0) { int k = fs_read(f, keys, sizeof keys - 1); keys[k > 0 ? k : 0] = 0; fs_close(f); if(*keys == 'P') { pal = 1; *keys = ' '; } }
     if((f = fs_open("/cd/STATE.BIN", O_RDONLY)) >= 0) { state_size = fs_total(f); state = memalign(32, state_size + 32); if(state) fs_read(f, state, state_size); fs_close(f); }
 #endif
-    if(got != sizeof rom || opera_mem_init(DRAM_VRAM_STOCK) || video_init() || sound_init() || drive_init()) { printf("3DO cannot start: %d\n", got); return 1; }
+    if(got != sizeof rom || opera_mem_init(DRAM_VRAM_STOCK) || load_kanji() || video_init() || sound_init() || drive_init()) { printf("3DO cannot start: %d\n", got); return 1; }
     vblank_handler_add(blank, NULL);
     opera_cdrom_sector_there = drive_there; opera_cdrom_set_callbacks(drive_sectors, drive_seek, drive_read, NULL); opera_cdrom_set_speed(2);      /* as the drive of the 3DO: a program may rely on it */
 #ifdef GAME
@@ -220,7 +256,7 @@ int main(void) {
     for(;;) {
         uint32_t b = held(0);
         field++;
-        if((b >> 16) == 3 && b & CONT_START) { menu(); if(restart) { restart = 0; power_on(); } begun = fields_due(); made = 0; }
+        if((b >> 16) == 3 && b & CONT_START) { menu(); if(restart) { restart = 0; power_on(); } if(loading >= 0) { go_on_from(loading); loading = -1; } begun = fields_due(); made = 0; }
         opera_pbus_reset(); press(b | scripted()); if((b = maple_enum_type(1, MAPLE_FUNC_CONTROLLER) != NULL)) press(held(1)); opera_pbus_pad();
         /* the lid: the 3DO notices too, and the next disc may be another one */
         int s = drive_state();

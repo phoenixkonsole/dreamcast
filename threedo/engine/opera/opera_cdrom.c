@@ -28,6 +28,7 @@
   *  Felix Lazarev
   */
 
+#include "../../sys/machine.h"
 #include "boolean.h"
 #include "inline.h"
 #include "opera_clock.h"
@@ -1153,6 +1154,7 @@ cdrom_data_load_next_if_ready(cdrom_device_t *cd_)
 
   memset(cd_->data,0,wire_size);
   cd_->callbacks.read_sector(cd_->data,read_size);
+  machine_disc_block(cd_->data,read_size);
   LBA2MSF(cd_->current_sector,&cd_->disc.msf_current);
   cd_->data_len = wire_size;
   g_CDROM_STATE.data.active_lba = lba;

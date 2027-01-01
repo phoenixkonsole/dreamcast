@@ -15,7 +15,7 @@ from creator import image, threedo as n
 o = sys.argv[2]; d = n.discs(sys.argv[1])[0]; n.convert(d, o + "/game")
 r = lambda name: os.path.join(n.FOLDER, name)
 files = {"STATE.BIN": sys.argv[5]} if os.path.exists(sys.argv[5]) else {}
-image.write_gdi(o + "/x_GDI", {"GAME001.3DO": o + "/game", "GAMES.LST": b"GAME001.3DO|" + d.title.encode() + b"\n", "BOOT.ROM": r("BOOT.ROM"), "KEYS.TXT": sys.argv[4].encode(), **files},
+image.write_gdi(o + "/x_GDI", {"GAME001.3DO": o + "/game", "GAMES.LST": b"GAME001.3DO|" + d.title.encode() + b"\n", "BOOT.ROM": r("BOOT.ROM"), "KANJI.ROM": r("KANJI.ROM"), "KEYS.TXT": sys.argv[4].encode(), **files},
                 open(sys.argv[3], "rb").read(), open(r("IP.BIN"), "rb").read(), lambda *a: None, "3DO", b"")
 os.remove(o + "/game")
 P

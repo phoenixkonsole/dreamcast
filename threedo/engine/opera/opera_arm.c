@@ -204,8 +204,8 @@ arm_seq_cycles(uint32_t addr_, bool read_)
       if(addr_ < g_CPU_DIRECT_RAM_LIMIT)
         return RAM_SCYCLE;
       if((addr_ < g_ROM_OVERLAY_READ_LIMIT) ||
-         ((addr_ ^ 0x03000000) <= ROM1_SIZE_MASK) ||
-         ((addr_ ^ 0x06000000) <= ROM1_SIZE_MASK))
+         ((addr_ ^ 0x03000000) <= ROM_MASK) ||
+         ((addr_ ^ 0x06000000) <= ROM_MASK))
         return ROM_SCYCLE;
     }
 
@@ -253,18 +253,18 @@ mfetchw(uint32_t const addr_)
   if(addr < g_ROM_OVERLAY_READ_LIMIT)
     {
       CYCLES = -ROM_SCYCLE;
-      return *(uint32_t*)&ROM[addr & ROM1_SIZE_MASK];
+      return *(uint32_t*)&ROM[addr & ROM_MASK];
     }
 
   index = (addr ^ 0x03000000);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     {
       CYCLES = -ROM_SCYCLE;
       return *(uint32_t*)&ROM[index];
     }
 
   index = (addr ^ 0x06000000);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     {
       CYCLES = -ROM_SCYCLE;
       return *(uint32_t*)&ROM[index];
@@ -2146,7 +2146,7 @@ mreadw(uint32_t const addr_)
     return opera_mem_read32(addr);
 
   if(addr < g_ROM_OVERLAY_READ_LIMIT)
-    return *(uint32_t*)&ROM[addr & ROM1_SIZE_MASK];
+    return *(uint32_t*)&ROM[addr & ROM_MASK];
 
   index = (addr ^ 0x03300000);
   if(!(index & ~0xFFFFF))
@@ -2183,12 +2183,12 @@ mreadw(uint32_t const addr_)
 
   /* Standard ROM */
   index = (addr ^ 0x03000000);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     return *(uint32_t*)&ROM[index];
 
   /* ANVIL ROM */
   index = (addr ^ 0x06000000);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     return *(uint32_t*)&ROM[index];
 
   index = (addr ^ 0x03100000);
@@ -2248,20 +2248,20 @@ mreadb(uint32_t const addr_)
   if(addr_ < g_ROM_OVERLAY_READ_LIMIT)
     {
 #if IS_BIG_ENDIAN
-      return ROM[addr_ & ROM1_SIZE_MASK];
+      return ROM[addr_ & ROM_MASK];
 #else
-      return ROM[(addr_ ^ 3) & ROM1_SIZE_MASK];
+      return ROM[(addr_ ^ 3) & ROM_MASK];
 #endif
     }
 
   /* Standard ROM */
   index = (addr_ ^ 0x03000003);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     return ROM[index];
 
   /* ANVIL ROM */
   index = (addr_ ^ 0x06000003);
-  if(!(index & ~ROM1_SIZE_MASK))
+  if(!(index & ~ROM_MASK))
     return ROM[index];
 
   index = (addr_ ^ 0x03100003);
