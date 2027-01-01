@@ -43,7 +43,7 @@ Geo CD selbst, in beliebiger Folge. In Flycast erprobt: Emulator ohne Spiel → 
 | Bild | der PowerVR zeichnet Sprites und Schrift als Polygone, die Farbtabellen sind seine eigenen (`sys/video.c`). Brauchen Sprites mehr als 56 Tabellen (weniger, wenn die Schrift viele braucht), kommen komprimierte Texturen dazu, deren Farbbuch die Farbtabelle ist |
 | verkleinerte Sprites | in bis zu drei Stücken je Richtung, so bleiben genau die Zeilen und Spalten übrig wie beim Original. Manche Demos zeichnen nur in diese |
 | Effekte mitten im Bild | Farben und Sprites, die ein Programm während des Bildes ändert, werden mit ihrer Zeile gemerkt und stückweise gezeichnet |
-| große Module | Kacheln werden gepackt und in Seiten von 32 KB von der Disc nachgeladen. Bei einem Szenenwechsel hält das Spiel dafür kurz an |
+| große Module | Kacheln werden gepackt und in Seiten von 32 KB von der Disc nachgeladen. Bei einem Szenenwechsel bleibt das letzte Bild kurz stehen, bis sie da sind; Spiel und Ton laufen weiter |
 | Musik der Discs | läuft als CD-Spur |
 
 Kommt die Konsole nicht nach, lässt sie Bilder aus, höchstens zwei nacheinander. Spiel und Ton laufen weiter.
@@ -58,88 +58,88 @@ Gemessen mit **59 Homebrew-Spielen und Demos in 67 Fassungen** (acht gibt es als
 
 | Ergebnis | Fassungen |
 |---|---|
-| mindestens 99 % Tempo und 99 % der Bilder gezeigt | 59 |
-| weniger | 8 |
+| mindestens 99 % Tempo und 99 % der Bilder gezeigt | 64 |
+| weniger | 3 |
 
 Die Titel mit Abstrichen:
 
 | Titel | Tempo | gezeigt | Rechenzeit | höchstens |
 |---|---|---|---|---|
-| Chunky Mode | 93,0 % | 73,2 % | 90 % | 168 % |
-| Chunky Mode, HiColor | 94,2 % | 74,6 % | 88 % | 171 % |
-| Xmas 2017 (Modul) | 99,8 % | 85,0 % | 98 % | 101 % |
-| Xmas 2017 | 99,8 % | 85,8 % | 96 % | 102 % |
-| BioLab | 99,3 % | 88,0 % | 77 % | 121 % |
-| We love Alice | 98,3 % | 96,1 % | 60 % | 147 % |
-| Wolf3D | 96,8 % | 99,8 % | 44 % | 62 % |
-| Citadel | 98,7 % | 99,9 % | 41 % | 56 % |
+| Wolf3D | 99,8 % | 94,3 % | 44 % | 53 % |
+| Shadow League | 99,9 % | 98,0 % | 53 % | 67 % |
+| Citadel | 99,8 % | 98,2 % | 42 % | 55 % |
 
-Die letzte Änderung am Recompiler kam nach dieser Messung; damit neu gemessen sind Alice, BioLab, Maiya (CD), Shadow League und Sky Lance.
-Der Ton setzt nur bei Chunky, beim Start von BioLab und beim Start von Alice kurz aus, bei allen anderen in der ganzen Messung nie.
+Alle drei laufen mit vollem Tempo. Beim Nachladen bleibt das letzte Bild kurz stehen, während Spiel und Ton weiterlaufen; daher die fehlenden Bilder.
+Der Ton setzte in der ganzen Messung ein einziges Mal kurz aus, bei Maiya (Modul).
 
 <details><summary>Alle anderen Titel</summary>
 
 | Titel | Tempo | gezeigt | Rechenzeit | höchstens |
 |---|---|---|---|---|
-| 2 Player Tetris | 99,8 % | 100,0 % | 20 % | 24 % |
-| 2048 | 99,8 % | 100,0 % | 16 % | 16 % |
+| 2 Player Tetris | 99,8 % | 100,0 % | 20 % | 23 % |
+| 2048 | 99,8 % | 100,0 % | 16 % | 17 % |
 | 3D Line Sprite | 99,8 % | 100,0 % | 18 % | 18 % |
-| 3D Line Sprite Chain | 99,8 % | 100,0 % | 18 % | 18 % |
-| 3D Line Sprite, scrolling | 99,8 % | 100,0 % | 22 % | 24 % |
+| 3D Line Sprite Chain | 99,8 % | 100,0 % | 18 % | 19 % |
+| 3D Line Sprite, scrolling | 99,8 % | 100,0 % | 22 % | 25 % |
 | ADPCM-B Demo | 99,8 % | 100,0 % | 41 % | 51 % |
-| Baja Outrun (neodrift) | 99,8 % | 100,0 % | 43 % | 55 % |
-| Blutengel | 99,8 % | 100,0 % | 44 % | 49 % |
-| Century XI | 99,8 % | 99,8 % | 22 % | 38 % |
+| Baja Outrun (neodrift) | 99,8 % | 100,0 % | 43 % | 56 % |
+| BioLab | 99,8 % | 99,5 % | 73 % | 97 % |
+| Blutengel | 99,8 % | 100,0 % | 45 % | 50 % |
+| Century XI | 99,8 % | 99,8 % | 22 % | 34 % |
 | Chaos | 99,8 % | 100,0 % | 22 % | 22 % |
+| Chunky Mode | 99,8 % | 99,5 % | 60 % | 64 % |
+| Chunky Mode, HiColor | 99,8 % | 99,6 % | 61 % | 65 % |
 | DATlib-Demo | 99,8 % | 100,0 % | 17 % | 21 % |
-| 'DIFF' | 99,8 % | 100,0 % | 45 % | 67 % |
+| 'DIFF' | 99,8 % | 100,0 % | 40 % | 68 % |
 | Eira | 99,8 % | 100,0 % | 43 % | 44 % |
 | ESRG | 99,8 % | 100,0 % | 53 % | 57 % |
-| Fieras Fighters | 99,7 % | 99,8 % | 68 % | 87 % |
+| Fieras Fighters | 99,7 % | 99,8 % | 67 % | 86 % |
 | Flappy Chicken | 99,8 % | 100,0 % | 48 % | 54 % |
-| Frog Feast | 99,8 % | 100,0 % | 18 % | 21 % |
+| Frog Feast | 99,8 % | 100,0 % | 18 % | 20 % |
 | Frog Feast, Neo Geo CD | 99,8 % | 100,0 % | 16 % | 17 % |
-| Galerie 68 | 99,8 % | 99,2 % | 36 % | 66 % |
+| Galerie 68 | 99,8 % | 99,8 % | 34 % | 52 % |
 | Green Space | 99,8 % | 100,0 % | 16 % | 16 % |
-| Hello (Homebrew Kit) | 99,8 % | 100,0 % | 49 % | 50 % |
-| Hello (NeoDev) | 99,8 % | 100,0 % | 21 % | 21 % |
+| Hello (Homebrew Kit) | 99,8 % | 100,0 % | 50 % | 50 % |
+| Hello (NeoDev) | 99,8 % | 100,0 % | 21 % | 22 % |
 | Hello World (PeterLemon) | 99,8 % | 100,0 % | 19 % | 19 % |
-| Ion Rift | 99,8 % | 100,0 % | 43 % | 58 % |
-| Looptris | 99,8 % | 100,0 % | 57 % | 68 % |
+| Ion Rift | 99,8 % | 99,5 % | 43 % | 59 % |
+| Looptris | 99,8 % | 100,0 % | 57 % | 69 % |
 | Looptris, Neo Geo CD | 99,8 % | 99,7 % | 56 % | 67 % |
 | Mahjong Demo | 99,8 % | 100,0 % | 49 % | 53 % |
-| Maiya | 99,8 % | 99,9 % | 21 % | 42 % |
-| Maiya Luna | 99,8 % | 100,0 % | 50 % | 60 % |
-| Maiya Luna, Neo Geo CD | 99,9 % | 100,0 % | 16 % | 22 % |
-| Maiya, Neo Geo CD | 99,8 % | 99,7 % | 20 % | 34 % |
-| Neo 3D | 99,8 % | 100,0 % | 36 % | 39 % |
-| Neo Pétanque | 99,8 % | 100,0 % | 70 % | 82 % |
-| NeoDev Sprites | 99,8 % | 100,0 % | 22 % | 22 % |
+| Maiya | 99,8 % | 99,6 % | 22 % | 37 % |
+| Maiya Luna | 99,8 % | 100,0 % | 50 % | 58 % |
+| Maiya Luna, Neo Geo CD | 99,8 % | 100,0 % | 16 % | 21 % |
+| Maiya, Neo Geo CD | 99,8 % | 100,0 % | 19 % | 26 % |
+| Neo 3D | 99,8 % | 100,0 % | 37 % | 39 % |
+| Neo Pétanque | 99,8 % | 100,0 % | 70 % | 80 % |
+| NeoDev Sprites | 99,8 % | 100,0 % | 22 % | 23 % |
 | NeoThunder | 99,8 % | 100,0 % | 22 % | 29 % |
-| No Signal | 99,8 % | 100,0 % | 51 % | 56 % |
-| No Signal, Neo Geo CD | 99,2 % | 100,0 % | 18 % | 37 % |
-| NoneOnoParty | 99,8 % | 100,0 % | 52 % | 53 % |
-| Ntris 3D | 99,8 % | 100,0 % | 73 % | 77 % |
-| Nyan MVS | 99,8 % | 100,0 % | 15 % | 15 % |
-| Pixel Dungeon | 99,8 % | 100,0 % | 12 % | 15 % |
-| Puzzle (ngdevkit) | 99,8 % | 100,0 % | 30 % | 33 % |
+| No Signal | 99,8 % | 99,8 % | 51 % | 60 % |
+| No Signal, Neo Geo CD | 99,2 % | 100,0 % | 17 % | 38 % |
+| NoneOnoParty | 99,8 % | 100,0 % | 51 % | 52 % |
+| Ntris 3D | 99,8 % | 100,0 % | 73 % | 74 % |
+| Nyan MVS | 99,8 % | 100,0 % | 15 % | 16 % |
+| Pixel Dungeon | 99,8 % | 100,0 % | 13 % | 15 % |
+| Puzzle (ngdevkit) | 99,8 % | 100,0 % | 30 % | 31 % |
 | Rapid Fire | 99,8 % | 100,0 % | 36 % | 37 % |
 | Red Space | 99,8 % | 100,0 % | 18 % | 18 % |
-| Refrain | 99,8 % | 100,0 % | 20 % | 43 % |
-| Seven Wonders | 99,8 % | 100,0 % | 53 % | 59 % |
-| Shadow League | 99,8 % | 99,6 % | 53 % | 65 % |
-| Sky Lance | 99,8 % | 99,8 % | 24 % | 41 % |
-| Sky Lance, Neo Geo CD | 99,8 % | 100,0 % | 19 % | 32 % |
+| Refrain | 99,8 % | 100,0 % | 20 % | 44 % |
+| Seven Wonders | 99,8 % | 100,0 % | 53 % | 57 % |
+| Sky Lance | 99,8 % | 99,9 % | 24 % | 36 % |
+| Sky Lance, Neo Geo CD | 99,8 % | 100,0 % | 19 % | 28 % |
 | Sound Loop | 99,8 % | 100,0 % | 46 % | 47 % |
-| SubSpecies | 99,8 % | 100,0 % | 63 % | 69 % |
-| Twister in a mirror | 99,8 % | 100,0 % | 67 % | 69 % |
-| Twister in a mirror (Modul) | 99,8 % | 100,0 % | 69 % | 71 % |
-| Vaporous | 99,8 % | 100,0 % | 39 % | 48 % |
+| SubSpecies | 99,8 % | 100,0 % | 55 % | 57 % |
+| Twister in a mirror | 99,8 % | 100,0 % | 68 % | 70 % |
+| Twister in a mirror (Modul) | 99,8 % | 100,0 % | 70 % | 71 % |
+| Vaporous | 99,8 % | 100,0 % | 39 % | 49 % |
 | Video Dump | 99,8 % | 100,0 % | 15 % | 15 % |
 | VU Meter | 99,8 % | 100,0 % | 28 % | 28 % |
+| We love Alice | 99,8 % | 100,0 % | 47 % | 48 % |
 | World Racer | 99,8 % | 100,0 % | 47 % | 51 % |
-| Xeno Fighters | 99,8 % | 100,0 % | 54 % | 64 % |
-| YM2610 Test | 99,8 % | 100,0 % | 47 % | 49 % |
+| Xeno Fighters | 99,8 % | 99,9 % | 55 % | 64 % |
+| Xmas 2017 | 99,8 % | 100,0 % | 89 % | 95 % |
+| Xmas 2017 (Modul) | 99,8 % | 100,0 % | 91 % | 95 % |
+| YM2610 Test | 99,8 % | 100,0 % | 48 % | 49 % |
 
 </details>
 
@@ -147,9 +147,9 @@ Bekannte Grenzen:
 
 - **Refrain** und **Sea Fighter** sind unfertige Spiele: Refrain endet auf der leeren Seite „How to play“, Sea Fighter zeigt Titel und steuerbares
   Schiff. Die Datei `seafighter.neo` im Projekt des Autors ist leer und bleibt schwarz, der Satz im Ordner `cartridge` läuft (99,8 % Tempo, nicht mitgezählt)
-- Demos, die mit sehr vielen Farben je Zeile arbeiten (Xmas 2017, Alice, BioLab, Chunky), lassen Bilder aus
+- Demos, die mit sehr vielen Farben je Zeile arbeiten (Xmas 2017, BioLab), brauchen in Flycast bis zu 97 % der Zeit; auf echter Hardware lassen sie vermutlich Bilder aus
 - **Ntris 3D** auf Disc hat ein defektes Tonprogramm
-- Große Module laden nach: im ersten Moment einer neuen Szene können Kacheln fehlen
+- Große Module laden nach: bei Shadow League, Wolf3D und Citadel können im ersten Moment einer neuen Szene noch einzelne Kacheln fehlen
 - Kommerzielle Spiele wurden nicht getestet, Mehrspieler über Kabel gibt es nicht
 
 ## Ersatz für das, was im BIOS steckt
