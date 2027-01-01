@@ -25,8 +25,14 @@ darfst. Das Projekt hat nichts mit The 3DO Company oder Panasonic zu tun.
 
 Der Stick wirkt wie das Steuerkreuz. Zwei Controller gehen.
 
-**L + R + Start** öffnet das Menü: Disc wechseln, anderes Spiel starten, Tasten, Bild weich oder scharf, 50 oder 60 Hz, Neustart. Texte auf
+**L + R + Start** öffnet das Menü: Disc wechseln, anderes Spiel starten, Spielstand sichern und laden, Tasten, Bild weich oder scharf, 50 oder 60 Hz, Neustart. Texte auf
 Deutsch oder Englisch, je nach Sprache der Konsole. Was Spiele im Speicher des 3DO sichern, landet auf der Memory Card in A.
+
+### Spielstände
+
+Im Menü sicherst du das Spiel an jeder Stelle und lädst es später wieder, auch aus einem anderen Spiel derselben Disc heraus. Es gibt drei Plätze. Ein
+Stand ist gepackt 1 bis 2,5 MB groß und damit zu viel für eine Memory Card. Er liegt deshalb im Speicher und ist **weg, wenn du die Konsole
+ausschaltest**. Was das Spiel selbst sichert, bleibt auf der Memory Card, auch wenn du einen älteren Stand lädst.
 
 ### Discwechsel
 
@@ -40,36 +46,32 @@ Testen nicht zur Verfügung, und den Deckel kann Flycast hier nicht nachstellen.
 
 ## Stand
 
-Das Ziel war volles Tempo überall. **Erreicht ist es nicht:** Die meisten Titel laufen voll, schwere 3D-Spiele nicht.
+Gemessen in Flycast an 109 Titeln: freie Homebrew (\*) und offizielle Demo- und Sampler-Discs, je 20 bis 45 Sekunden Rechenzeit ab einer Stelle im
+Spiel oder in seiner Demo. Volles Tempo heißt: 60 (PAL: 50) Halbbilder des 3DO in jeder Sekunde, Spiel und Ton laufen also so schnell wie am
+Original. Als voll zählen 97 % und mehr im Mittel. Die Zahlen gelten nur für die gemessene Stelle, ganze Spiele hat niemand durchgespielt.
 
-Gemessen in Flycast mit 100 Titeln: freie Homebrew (\*) und offizielle Demo- und Sampler-Discs, je 45 Sekunden Rechenzeit ab einer Stelle im
-Spiel oder in seiner Demo. 100 % heißt: 60 (PAL: 50) Halbbilder des 3DO in jeder Sekunde. In Klammern steht das mittlere Tempo in Prozent, einzelne
-Sekunden können darunter liegen. Die Zahlen gelten nur für die gemessene Stelle, ganze Spiele hat niemand durchgespielt.
+86 davon sind Spiele. **85 laufen mit vollem Tempo,** 29 davon mit Hilfe:
 
-83 davon sind Spiele:
-
-| Tempo | Spiele |
+| | Spiele |
 |---|---|
-| voll (97 % und mehr) | **48**: 3DO Breakout\*, Alone in the Dark, Astropatank\*, Biofury\*, Bizarro Untergrund\*, Chiki Chiki Machine Mou Race 2, Cyberia, Dragon's Lair, Evil Australians\*, Flying Nightmares, Gex, Heli Copt3rs\*, HouseKeeper, Icebreaker, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Megadas, Montana Jones, Noggin Knockers 2\*, Noggin Knockers\*, Out of This World, PO'ed, Phoenix 3, Pinball, Puzzle Bobble, Shanghai, Soccer Kid, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Starblade, Super Street Fighter II X, Syndicate, T&E VR Golf Masters, Tetris 1H\*, Tetris 2\*, The Daedalus Encounter, Theme Park, Trip'D, V Goal Soccer '96, Vector Vigil\*, WD\*, Warp World, Yu Yu Hakusho, Yuujou Densetsu: The Doraemons |
-| 90 bis 96 % | **10**: Alone in the Dark 2 (93), AutoBahn Tokio (91), BattleSport (94), Perfect World (91), Pretty Soldier Sailor Moon S (92), Pro Yakyuu Virtual Stadium (92), Sewer Shark (92), Star Control II (93), Stellar 7: Draxon's Revenge (95), Wolfenstein 3D (92) |
-| 75 bis 89 % | **9**: Ballz (75), Captain Quazar (88), Gridders (85), Kingdom: The Far Reaches (82), Pebble Beach Golf Links (88), Return Fire (78), Shock Wave (84), Shock Wave: Operation JumpGate (76), The Horde (79) |
-| 50 bis 74 % | **13**: Abadia Extensum\* (74), BladeForce (54), Dead Money\* (74), Olympic Games (64), OverDrivin' (58), PaTaank (59), Road Race (53), Road Rash (67), Scramble Cobra (60), Space Hulk (67), Star Fighter (55), Total Eclipse (55), Way of the Warrior (53) |
-| unter 50 % | **3**: Color Echo (25), Crystal Borg in Hyperspace\* (34), Shadow: War of Succession (49) |
+| volles Tempo | **56**: 3DO Breakout\*, Alone in the Dark, Astropatank\*, AutoBahn Tokio, BattleSport, Biofury\*, Bizarro Untergrund\*, Chiki Chiki Machine Mou Race 2, Color Echo, Crystal Borg in Hyperspace\*, Dead Money\*, Dragon's Lair, Evil Australians\*, Flopon World, Gex, Gridders, Heli Copt3rs\*, HouseKeeper, Icebreaker, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Montana Jones, Noggin Knockers 2\*, Noggin Knockers\*, Phoenix 3, Pinball, PO'ed, Pretty Soldier Sailor Moon S, Pro Yakyuu Virtual Stadium, Puzzle Bobble, Real 3DO Tetris 1\*, Real 3DO Tetris 2\*, Road Race, Road Rash, Scramble Cobra, Shadow: War of Succession, Shanghai, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Starblade, Stellar 7: Draxon's Revenge, Sword & Sorcery, T&E VR Golf: Masters, Theme Park, Trip'd, V-Goal Soccer '96, Vector Vigil\*, Warp World, WD\*, Wolfenstein 3D, Yu Yu Hakusho, Yuujou Densetsu: The Doraemons |
+| volles Tempo, mit weniger Takt (Prozent) | **29**: Abadia Extensum\* (65), Alone in the Dark (Japan) (77), Alone in the Dark 2 (84), Ballz (80), BladeForce (72), Captain Quazar (96), Cyberia (76), Flying Nightmares (59), Kingdom: The Far Reaches (76), Megadas (94), Olympic Games (65), Orion Off-Road (84), Out of This World (64), OverDrivin' (92), PaTaank (94), Perfect World (90), Return Fire (95), Sewer Shark (77), Shock Wave (76), Shock Wave: Operation JumpGate (85), Soccer Kid (87), Space Hulk (84), Star Control II (93), Star Fighter (76), Super Street Fighter II X (90), Syndicate (97), The Horde (90), Total Eclipse (75), Way of the Warrior (60) |
+| langsamer (Tempo in Prozent) | **1**: Pebble Beach Golf Links (93) |
 
-Die übrigen 17 sind auf den Discs nur Filme, Vorschauen oder Programme, und keine Probe für das Spiel selbst: 3D Atlas, Batman, Casper, D, ESPN Golf, Hakone Tower, Myst, NBA-Basketball, Photo Quiz, Policenauts Pilot Disk, Shock Wave 2, Slam 'n Jam, Slopestyle, Striker: World Cup Special, Waialae Country Club Golf, Waterworld, ein Zeichentrickprogramm. Bis auf ESPN Golf (80)
-laufen sie voll.
+**Weniger Takt** heißt: Reicht die Dreamcast nicht, bekommt der Prozessor des 3DO automatisch weniger zu tun, im Mittel so viel wie in der
+Klammer, mindestens 60 %. Spiel und Ton behalten ihr Tempo, aber das Spiel macht weniger Bilder in der Sekunde und ruckelt mehr als am
+Original. Am meisten trifft das BladeForce, Flying Nightmares und Way of the Warrior mit rund 20 Bildern in der Sekunde. Wird Luft frei, steigt der Takt wieder.
+Bei einem Szenenwechsel kann das Tempo trotzdem für ein, zwei Sekunden einbrechen, und der Ton hat dann Lücken.
 
-Unter 100 % läuft das Spiel langsamer, und der Ton hat Lücken. Ist die Konsole knapp dran, lässt sie erst Bilder aus, höchstens drei nacheinander.
+Die übrigen 23 sind auf den Discs nur Filme, Vorschauen oder Programme, und keine Probe für das Spiel selbst: 3D Atlas, 3DO Magazine, 3DO Soft News, Batman, Casper, D, ein Zeichentrickprogramm, ESPN Golf (93), Flugsimulator, Hakone Tower, Harrier, Myst, NBA-Basketball, Photo Quiz, Policenauts Pilot Disk, Shock Wave 2, Slam 'n Jam, Slopestyle, Striker: World Cup Special, The Daedalus Encounter, Vorspann von Road Rash, Waialae Country Club Golf, Waterworld (91).
+Bis auf die mit Zahl laufen sie voll.
 
-Das geht nicht:
+Fünf Titel, die anfangs nicht liefen, tun es jetzt: Orion Off-Road, Sword & Sorcery, das japanische Alone in the Dark, Road Rash vom deutschen Sampler und
+Gex von einer Werbe-Disc.
 
-- **Orion Off-Road:** bricht mit Speichermangel ab, im Original von Opera auch
-- **Sword & Sorcery** und die japanische Fassung von **Alone in the Dark**: brauchen das Zeichen-ROM japanischer Konsolen, das hier fehlt
-- **Road Rash / Need for Speed** auf dem deutschen Sampler: bleibt schwarz. Die Demo von Road Rash auf einer anderen Disc läuft
-- **Gex** auf einer Werbe-Disc von Panasonic: bleibt schwarz, in Opera auch. Von einer anderen Disc läuft es
-
-Auf einer echten Konsole ist **nichts** davon getestet. Flycast bildet Cache und Speicher nicht genau nach, eine echte Dreamcast kann langsamer
-sein. Den Klang hat noch niemand mit den Ohren geprüft.
+Auf einer echten Konsole ist **nichts** davon getestet. Flycast bildet Cache und Speicher nicht genau nach und rechnet nicht mit, wie lange der
+PowerVR selbst zum Zeichnen braucht. Eine echte Dreamcast kann langsamer sein. In Flycast war für die Messung eine kleine Korrektur nötig: Bilder,
+die der PowerVR in eine Textur zeichnet, mischt er dort jetzt mit 8 Bit je Farbe wie das Original. Den Klang hat noch niemand mit den Ohren geprüft.
 
 ## Technik
 
@@ -77,10 +79,13 @@ sein. Den Klang hat noch niemand mit den Ohren geprüft.
 |---|---|
 | ARM60 | Recompiler nach SH-4 (`sys/arm_jit.c`), Seltenes übernimmt der Interpreter von Opera |
 | DSP | eigener Recompiler (`sys/dsp_jit.h`). Zahlen und Sprünge, die das System im laufenden Programm ändert, liest der übersetzte Code nach |
-| Cel-Engine | `sys/cel.h` und Assembler in `sys/cel_loops.h`: getrennte Wege für gerade, skalierte, gedrehte und frei verzerrte Cels. Farben und Mischungen kommen aus Tabellen. Gleiche Pixelformen werden nur einmal berechnet |
+| Cel-Engine | Der PowerVR zeichnet die Cels als Polygone in eine Textur (`sys/gpu.c`, `sys/cel_gpu.h`), mit Mischung, Farbverlauf und Verzerrung. Liest ein Programm das Bild aus dem Speicher oder will etwas, das er nicht kann, übernimmt die CPU |
+| Cels in der CPU | `sys/cel.h` und Assembler in `sys/cel_loops.h`: getrennte Wege für gerade, skalierte, gedrehte und frei verzerrte Cels. Farben und Mischungen kommen aus Tabellen |
 | Zeit | mehrere Zeilen werden zusammen gerechnet, Timer und Unterbrechungen bleiben genau (`sys/machine.c`). Wartende Programme überspringen die Zeit |
+| Tempo | Kommt die Konsole länger nicht nach, sinkt der Takt des ARM schrittweise bis auf 60 % (`sys/main.c`) |
 | Bild | der PowerVR zeigt das fertige Bild (`sys/video.c`). Kommt die Konsole nicht nach, fallen Bilder weg. Gezeichnet werden sie nur dann nicht, wenn feststeht, dass das Programm jedes Bild ganz neu malt |
 | Ton | zwei Stimmen des AICA spielen einen Ring (`sys/sound.c`) |
+| Schrift | Japanische Programme finden ihre Schriftzeichen in `KANJI.ROM`. Die Zeichen sind aus der freien Schrift Shinonome (`tools/kanji.py`) |
 | Disc | eigene Discs des Creators oder eine echte 3DO-CD (`sys/drive.c`; die CD ist ungetestet) |
 
 ## Bauen und prüfen
@@ -103,6 +108,7 @@ Der Port ist von Pascal Papara und benutzt Teile von **FreeDO** und **Opera**:
 
 - FreeDO: Alexander Troosh, Maxim Grishin, Allen Wright, John Sammons, Felix Lazarev
 - Opera: Antonio SJ Musumeci (trapexit) und Mitwirkende, https://github.com/libretro/opera-libretro
+- Shinonome: gemeinfreie Schrift, https://openlab.ring.gr.jp/efont/shinonome/, daraus `KANJI.ROM`
 - opera-boot: Antonio SJ Musumeci, GPL 2.0, eine eigene Datei (`BOOT.ROM`), Quelltext in [opera-boot](opera-boot)
 
 Die Lizenz von FreeDO ist eine geänderte LGPL. Sie erlaubt **nur nicht kommerzielle Nutzung** und verlangt, alle Beteiligten zu nennen. Beide
