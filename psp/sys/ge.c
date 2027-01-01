@@ -41,7 +41,7 @@ static float top_next(void) { top *= STEP; if (top > TOP_LAST) top = TOP_LAST; r
 #define TARGETS 12
 static struct Target { u32 addr, width, when; int slot, w, h, fresh; } target[TARGETS];
 static u32 shown_addr, shown_width, shown_format, shown_when, drawn_when; static int cpu_slot = -1, over_slot = -1, ge_used;
-static u32 recent[4];                               /* buffers that were on the screen */
+int draw_early; static u32 recent[4];                               /* buffers that were on the screen */
 static struct Target *target_at(u32 a) { for (int i = 0; i < TARGETS; i++) if (target[i].slot >= 0 && target[i].addr == a) return &target[i]; return NULL; }
 static void plain(Look *l) { memset(l, 0, sizeof *l); l->tex = -1; l->depth = F_ALWAYS; l->write = 1; l->src = B_ONE; l->env = E_MODULATE_ALPHA; l->tile[2] = 19; l->tile[3] = 14; }
 static void quad(float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, u32 c) {
@@ -245,19 +245,23 @@ static void unit(float *v) { float l = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; 
 static u32 clampc(float x) { return x <= 0 ? 0 : x >= 1 ? 255 : (u32)(x * 255 + .5f); }
 static struct { int type, comp; float p[3], d[3], k[3], exp, cut, amb[3], dif[3], spec[3]; } light[4]; static int lights; static float m_em[3], m_amb[4], m_dif[3], m_spec[3], m_coef, g_amb[4]; static int shade_ls[2];
 static void rgb(float *d, u32 c) { for (int i = 0; i < 3; i++) d[i] = (c >> i * 8 & 255) / 255.f; }
+/* x to the power of m_coef for 0 to 1, from a table with straight lines between */
+static float shine[130], shine_of = -1;
+static void shine_set(void) { if (shine_of == m_coef) return; shine_of = m_coef; for (int i = 0; i < 130; i++) shine[i] = i ? powf(i / 128.f, m_coef) : m_coef == 0; }
+static inline float shiny(float x) { if (x >= 1) return 1; x *= 128; int i = x; return shine[i] + (shine[i + 1] - shine[i]) * (x - i); }
 static void lights_set(void) {
-	rgb(m_em, VAL(0x54)); rgb(m_amb, VAL(0x55)); m_amb[3] = (VAL(0x58) & 255) / 255.f; rgb(m_dif, VAL(0x56)); rgb(m_spec, VAL(0x57)); m_coef = f24(VAL(0x5B)); rgb(g_amb, VAL(0x5C)); g_amb[3] = (VAL(0x5D) & 255) / 255.f; lights = 0;
+	rgb(m_em, VAL(0x54)); rgb(m_amb, VAL(0x55)); m_amb[3] = (VAL(0x58) & 255) / 255.f; rgb(m_dif, VAL(0x56)); rgb(m_spec, VAL(0x57)); m_coef = f24(VAL(0x5B)); rgb(g_amb, VAL(0x5C)); g_amb[3] = (VAL(0x5D) & 255) / 255.f; lights = 0; shine_set();
 	for (int i = 0; i < 4; i++) { if (!(VAL(0x18 + i) & 1)) { light[i].type = -1; continue; } lights = 1; light[i].type = VAL(0x5F + i) >> 8 & 3; light[i].comp = VAL(0x5F + i) & 3; for (int k = 0; k < 3; k++) { light[i].p[k] = f24(VAL(0x63 + i * 3 + k)); light[i].d[k] = f24(VAL(0x6F + i * 3 + k)); light[i].k[k] = f24(VAL(0x7B + i * 3 + k)); } light[i].exp = f24(VAL(0x87 + i)); light[i].cut = f24(VAL(0x8B + i)); rgb(light[i].amb, VAL(0x8F + i * 3)); rgb(light[i].dif, VAL(0x90 + i * 3)); rgb(light[i].spec, VAL(0x91 + i * 3)); if (light[i].type == 0) unit(light[i].p); unit(light[i].d); }
 }
 static u32 lit(const Raw *r, const float *wp, const float *n, u32 *spec) {
 	float a[4], d[3], s[3], o[3], so[3] = { 0 }; int cm = vf.c ? VAL(0x53) & 7 : 0; memcpy(a, m_amb, 16); memcpy(d, m_dif, 12); memcpy(s, m_spec, 12); if (cm & 1) { rgb(a, r->c); a[3] = (r->c >> 24) / 255.f; } if (cm & 2) rgb(d, r->c); if (cm & 4) rgb(s, r->c);
 	for (int k = 0; k < 3; k++) o[k] = m_em[k] + g_amb[k] * a[k];
 	for (int i = 0; i < 4; i++) {
-		if (light[i].type < 0) continue; float l[3], att = 1; if (light[i].type == 0) memcpy(l, light[i].p, 12); else { for (int k = 0; k < 3; k++) l[k] = light[i].p[k] - wp[k]; float q = l[0] * l[0] + l[1] * l[1] + l[2] * l[2], e = sqrtf(q); att = 1 / (light[i].k[0] + light[i].k[1] * e + light[i].k[2] * q); att = att != att || att > 1 ? 1 : att < 0 ? 0 : att; if (e > 0) for (int k = 0; k < 3; k++) l[k] /= e; }
+		if (light[i].type < 0) continue; float l[3], att = 1; if (light[i].type == 0) memcpy(l, light[i].p, 12); else { for (int k = 0; k < 3; k++) l[k] = light[i].p[k] - wp[k]; float q = l[0] * l[0] + l[1] * l[1] + l[2] * l[2], e = q > 0 ? q * inv_sqrt(q) : 0; att = 1 / (light[i].k[0] + light[i].k[1] * e + light[i].k[2] * q); att = att != att || att > 1 ? 1 : att < 0 ? 0 : att; if (e > 0) { e = 1 / e; for (int k = 0; k < 3; k++) l[k] *= e; } }
 		if (light[i].type == 2) { float c = -(l[0] * light[i].d[0] + l[1] * light[i].d[1] + l[2] * light[i].d[2]); if (c < 0) c = -c; att *= c >= light[i].cut ? powf(c, light[i].exp) : 0; }
-		float nl = n[0] * l[0] + n[1] * l[1] + n[2] * l[2]; if (light[i].comp == 2 && nl > 0) nl = powf(nl, m_coef); if (nl < 0) nl = 0;
+		float nl = n[0] * l[0] + n[1] * l[1] + n[2] * l[2]; if (light[i].comp == 2 && nl > 0) nl = shiny(nl); if (nl < 0) nl = 0;
 		for (int k = 0; k < 3; k++) o[k] += att * (light[i].amb[k] * a[k] + light[i].dif[k] * d[k] * nl);
-		if (light[i].comp == 1 && nl > 0) { float h[3] = { l[0], l[1], l[2] + 1 }; unit(h); float nh = n[0] * h[0] + n[1] * h[1] + n[2] * h[2]; if (nh > 0) { nh = powf(nh, m_coef) * att; for (int k = 0; k < 3; k++) so[k] += light[i].spec[k] * s[k] * nh; } }
+		if (light[i].comp == 1 && nl > 0) { float h[3] = { l[0], l[1], l[2] + 1 }; unit(h); float nh = n[0] * h[0] + n[1] * h[1] + n[2] * h[2]; if (nh > 0) { nh = shiny(nh) * att; for (int k = 0; k < 3; k++) so[k] += light[i].spec[k] * s[k] * nh; } }
 	}
 	if (VAL(0x5E) & 1) *spec = clampc(so[0]) << 16 | clampc(so[1]) << 8 | clampc(so[2]); else for (int k = 0; k < 3; k++) o[k] += so[k];
 	return clampc(a[3] * g_amb[3]) << 24 | clampc(o[0]) << 16 | clampc(o[1]) << 8 | clampc(o[2]);
@@ -408,16 +412,18 @@ static void clear_picture(int prim, u32 n) {        /* clear mode: colours and d
 	u32 m = VAL(0xD3); Raw a, b; raw_get(&a, index_at(0)); raw_get(&b, index_at(n - 1)); float x0 = a.p[0], y0 = a.p[1], x1 = b.p[0], y1 = b.p[1]; for (u32 i = 0; i < n && i < 128; i++) { Raw r; raw_get(&r, index_at(i)); if (r.p[0] < x0) x0 = r.p[0]; if (r.p[0] > x1) x1 = r.p[0]; if (r.p[1] < y0) y0 = r.p[1]; if (r.p[1] > y1) y1 = r.p[1]; }
 	int all = x0 <= 0 && y0 <= 0 && x1 >= 479 && y1 >= 271 && !cut; (void)prim;
 	if (m & 0x100) {
-		if (all) { if (scene.any) { int k = scene.live; picture_new(); scene.live &= k | 1; } }
+		if (all) { if (scene.any && !draw_sent()) { int k = scene.live; picture_new(); scene.live &= k | 1; } }
 		Look l; plain(&l); l.tile[0] = look.tile[0]; l.tile[1] = look.tile[1]; l.tile[2] = look.tile[2]; l.tile[3] = look.tile[3]; draw_look(&l);
 		if (x0 < clip_x0) x0 = clip_x0; if (y0 < clip_y0) y0 = clip_y0; if (x1 > clip_x1) x1 = clip_x1; if (y1 > clip_y1) y1 = clip_y1; u32 c = c32(b.c) | 0xFF000000;
 		if (x0 < x1 && y0 < y1) { quad(view_ox + x0 * view_sx, view_oy + y0 * view_sy, view_ox + x1 * view_sx, view_oy + y1 * view_sy, top_next(), 0, 0, 0, 0, c); scene.any = 1; }
 	}
 	if (m & 0x400) depth_new();
 }
+#define KNOWN 128                                   /* corners that were calculated already: with indices most are used several times */
+static Vtx known[KNOWN]; static u32 known_ix[KNOWN];
 static void prim(u32 v) {
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
-	target_ready(); if (!scene.live && scene.any && !(VAL(0xD3) & 1)) goto skip;
+	target_ready(); draw_early = scene.addr == recent[0] || scene.addr == recent[1] || scene.addr == recent[2] || scene.addr == recent[3]; if (!scene.live && scene.any && !(VAL(0xD3) & 1)) goto skip;
 	if (VAL(0xD3) & 1) { int t = CMD(0x1E); st.c[0x1E] = 0; int ok = look_set(kind); st.c[0x1E] = t; if (ok) clear_picture(kind, n); goto skip; }
 	if (!look_set(kind)) goto skip; scene.any = 1;
 	if (vf.through) {
@@ -449,9 +455,14 @@ static void prim(u32 v) {
 	mat_load((matrix_t *)clip_m);
 #endif
 	{
+		if (vf.i) for (int i = 0; i < KNOWN; i++) known_ix[i] = ~0u;
 		int keep = 0, group = kind == 6 || kind == 1 ? 2 : kind == 3 ? 3 : 1, step = MOST / group * group; if (kind == 4) step &= ~1; u32 done = 0;
 		while (done < n) {
-			int k = 0; for (; k < step - (keep && kind != 4 ? 0 : 0) && done < n; k++, done++) { Raw r; raw_get(&r, index_at(done)); transform(&tv[keep + k], &r); if (how.twice & 2) alpha_fixed(&tv[keep + k]); if (look.offset && how.tme && (VAL(0xC9) & 7) == 4) { tv[keep + k].more |= tv[keep + k].argb & 0xFFFFFF; tv[keep + k].argb |= 0xFFFFFF; } }
+			int k = 0; for (; k < step - (keep && kind != 4 ? 0 : 0) && done < n; k++, done++) {
+				u32 ix = index_at(done); Vtx *t = &tv[keep + k]; int slot = ix & (KNOWN - 1); if (vf.i && known_ix[slot] == ix) { *t = known[slot]; continue; }
+				Raw r; raw_get(&r, ix); transform(t, &r); if (how.twice & 2) alpha_fixed(t); if (look.offset && how.tme && (VAL(0xC9) & 7) == 4) { t->more |= t->argb & 0xFFFFFF; t->argb |= 0xFFFFFF; }
+				if (vf.i) { known[slot] = *t; known_ix[slot] = ix; }
+			}
 			int m = keep + k; keep = 0;
 			if (kind >= 3 && kind < 6) { emit(kind, m); if (kind == 4 && done < n) { tv[0] = tv[m - 2]; tv[1] = tv[m - 1]; keep = 2; } else if (kind == 5) { tv[1] = tv[m - 1]; keep = 2; } }
 			else {

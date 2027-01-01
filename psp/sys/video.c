@@ -75,17 +75,19 @@ void draw_fog(u32 c) { fog_ = c & 0xFFFFFF; }
 #ifndef CHUNKS
 #define CHUNKS 80
 #endif
-static Corner *pool; static int pool_n;
+static Corner *pool; static s16 room[CHUNKS]; static int rooms, sent;     /* sent: the scene has begun, and the list of the opaque ones is open */
 static struct { s16 first, last, look_ok; Look look; } list[LISTS]; static s16 next_of[CHUNKS]; static u16 fill[CHUNKS];
 static int now_list; static Look current; static int lost; static Corner nowhere[CHUNK + 4] __attribute__((aligned(32)));
 static const u8 kind[LISTS] = { 0, 4, 2 };          /* opaque, punch-through, translucent */
 static int white = -1, font = -1;
-static void clear(void) { pool_n = 0; for (int i = 0; i < LISTS; i++) { list[i].first = list[i].last = -1; list[i].look_ok = 0; } lost = 0; }
+static void scene_start(void), corners_out(int l, int small), scene_end(void);
+static void clear(void) { if (sent) scene_end(); rooms = CHUNKS; for (int i = 0; i < CHUNKS; i++) room[i] = CHUNKS - 1 - i; for (int i = 0; i < LISTS; i++) { list[i].first = list[i].last = -1; list[i].look_ok = 0; } lost = 0; }
 static Corner *space(int l, int n) {
 	int c = list[l].last;
 	if (c < 0 || fill[c] + n > CHUNK) {
-		if (pool_n == CHUNKS) { lost = 1; video_stats.lost++; return NULL; }
-		c = pool_n++; next_of[c] = -1; fill[c] = 0; if (list[l].last < 0) list[l].first = c; else next_of[list[l].last] = c; list[l].last = c;
+		if (!rooms && draw_early && list[L_OPAQUE].first >= 0) { if (!sent) { scene_start(); pvr_list_begin(PVR_LIST_OP_POLY); sent = 1; } corners_out(L_OPAQUE, 0); }
+		if (!rooms) { lost = 1; video_stats.lost++; return NULL; }
+		c = room[--rooms]; next_of[c] = -1; fill[c] = 0; if (list[l].last < 0) list[l].first = c; else next_of[list[l].last] = c; list[l].last = c;
 	}
 	return pool + c * CHUNK + fill[c];
 }
@@ -134,9 +136,9 @@ static void overlay(void) {
 
 /* ---- the picture is complete */
 static const u8 order[LISTS] = { L_OPAQUE, L_BLEND, L_CUT };
-static void send_list(int l, int small) {
-	static Corner half[CHUNK] __attribute__((aligned(32))); pvr_list_begin(l == L_OPAQUE ? PVR_LIST_OP_POLY : l == L_CUT ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY); const float kx = 1 / view_sx, ky = 1 / view_sy;
-	for (int c = list[l].first; c >= 0; c = next_of[c]) if (fill[c]) {
+static void corners_out(int l, int small) {
+	static Corner half[CHUNK] __attribute__((aligned(32))); const float kx = 1 / view_sx, ky = 1 / view_sy;
+	for (int c = list[l].first; c >= 0; room[rooms++] = c, c = next_of[c]) if (fill[c]) {
 		Corner *s = pool + c * CHUNK; video_stats.corners += fill[c];
 		if (small) {
 			memcpy(half, s, fill[c] * sizeof(Corner)); s = half;
@@ -144,14 +146,18 @@ static void send_list(int l, int small) {
 		}
 		sq_fast_cpy(sq_open(PVR_TA_INPUT), s, fill[c]); sq_close();
 	}
-	pvr_list_finish();
+	list[l].first = list[l].last = -1; list[l].look_ok = 0;
 }
+static void send_list(int l, int small) { if (!(sent && l == L_OPAQUE)) pvr_list_begin(l == L_OPAQUE ? PVR_LIST_OP_POLY : l == L_CUT ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY); corners_out(l, small); pvr_list_finish(); }
+static void scene_start(void) { u64 t = timer_us_gettime64(); pvr_wait_ready(); video_stats.us_wait += timer_us_gettime64() - t; pal_out(); PVR_SET(PVR_FOG_VERTEX_COLOR, fog_); pvr_scene_begin(); }
+static void scene_end(void) { for (int i = 0; i < LISTS; i++) send_list(order[i], 0); pvr_scene_finish(); sent = 0; scene_no++; }
+int draw_sent(void) { return sent; }
 void draw_show(void) {
-	over_picture(); overlay(); u64 t = timer_us_gettime64(); pvr_wait_ready(); u64 t2 = timer_us_gettime64(); video_stats.us_wait += t2 - t;
-	pal_out(); PVR_SET(PVR_FOG_VERTEX_COLOR, fog_); pvr_scene_begin(); for (int i = 0; i < LISTS; i++) send_list(order[i], 0); pvr_scene_finish();
-	video_stats.us_send += timer_us_gettime64() - t2; video_stats.shown++; scene_no++; collect(0);
+	over_picture(); overlay(); if (sent) pal_out(); else scene_start(); u64 t2 = timer_us_gettime64(); scene_end();
+	video_stats.us_send += timer_us_gettime64() - t2; video_stats.shown++; collect(0);
 }
 int draw_to_texture(int old, int w, int h) {
+	if (sent) { clear(); return old; }                  /* has never been on the screen so far, but now it is */
 	int i = slot_for(old, log2_(w), log2_(h), T_DRAWN, 1); if (i < 0) { clear(); return -1; } int rw = w < 480 ? w : 480, rh = h < 272 ? h : 288;
 	pvr_wait_ready(); pal_out(); PVR_SET(PVR_FOG_VERTEX_COLOR, fog_); if (!pvr_scene_begin_rtt(tex[i].p, rw, rh, w)) { for (int k = 0; k < LISTS; k++) send_list(order[k], 1); pvr_scene_finish(); scene_no++; } clear(); return i;
 }

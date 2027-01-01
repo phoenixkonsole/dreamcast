@@ -22,6 +22,8 @@ void draw_free(int t);
 void draw_palette(int from, int n, const u32 *argb); /* of 1024 entries; valid for the picture that is made now */
 void draw_fog(u32 argb);
 int draw_begin(void);                               /* an empty picture. 0: this one will not be shown, there is no time */
+extern int draw_early;                              /* this picture will be on the screen: it may go to the chip in parts when there is no more room */
+int draw_sent(void);                                /* that has happened: it cannot start anew */
 void draw_show(void);
 int draw_to_texture(int old, int w, int h);         /* what was drawn becomes a texture of this size (points of the PSP). The slot */
 int draw_frame(int old, const void *at, int width, int format);      /* the 480 x 272 points at this place as a texture of 512 x 512 */

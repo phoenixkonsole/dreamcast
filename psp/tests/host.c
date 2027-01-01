@@ -92,6 +92,7 @@ static void render(void) { memset(zb, 0, sizeof zb); for (int i = 0; i < W * H; 
 static u32 pic_hash;
 static void picture(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return; fprintf(f, "P6\n%d %d\n255\n", W, H); for (int i = 0; i < W * H; i++) { u32 c = flat[i]; fputc(c >> 16, f); fputc(c >> 8, f); fputc(c, f); } fclose(f); }
 static int seen_pictures, wanted;
+int draw_sent(void) { return 0; }
 void draw_show(void) { if (graph) printf("show %d\n", pictures); seen_pictures++; wanted = 1; static int at, n; if (at != pictures) { at = pictures; n = 0; } if (pictures >= last_pic - 3 || *shots || (n++ < 2 && ls[0].n + ls[1].n + ls[2].n < 200)) render(); }
 int draw_to_texture(int old, int w, int h) {
 	if (graph) printf("to texture\n"); static u32 seen[W * H]; memcpy(seen, cb, sizeof cb); render(); u32 *p = malloc(w * h * 4); u32 was = old; struct Tx *t; if (old < 0) { static u16 none[64]; old = draw_texture(-1, 8, 8, T_565, none); } (void)was; t = &tx[old];
