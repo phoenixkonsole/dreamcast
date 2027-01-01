@@ -492,7 +492,10 @@ int main(void) {
 		s64 late = now - due;
 		{ static u64 last; u64 at = timer_us_gettime64(); u32 took = at - last > 200000 ? step : at - last; last = at; saturn_sound = took * 256 / (u32)step; if (saturn_sound < 32) saturn_sound = 32; }
 		saturn_skip = late > (s64)step && skipped < 3; skipped = saturn_skip ? skipped + 1 : 0;
-		/* down at once, the further behind the more, and up again slowly: hard parts often come back after a second */
+		/* Most of the time between the lines goes into the change from one part of the machine to the next (Sonic R: 100 ms of a second).
+		 * So that is saved first, for two seconds after the last delay. Then the speed of both SH-2: down at once, the further behind the
+		 * more, and up again slowly: hard parts often come back after a second */
+		if (late > (s64)step) saturn_coarse = 120; else if (saturn_coarse) saturn_coarse--;
 		if (late > (s64)step && skipped == 3) { saturn_clock -= late > 3 * (s64)step ? 16 : 6; if (saturn_clock < SLOWEST) saturn_clock = SLOWEST; }
 		else if (late < (s64)step && saturn_clock < 256 && frames & 1) saturn_clock++;
 		if (late > 200000) due = now;

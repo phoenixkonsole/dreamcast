@@ -20,8 +20,8 @@ enum { ADD, SUB, CMP, AND, OR, EOR };
 typedef struct { u8 m, r, xr, xl; s32 x; } Ea;
 typedef struct { u8 kind, op, size, len, cyc, cc, rd, wr; Ea s, d; u32 to; s32 by; } Op;
 
-static u16 soft[32]; static u8 soft_n[32];      /* words that change: address / 16, how often */
-static int is_soft(u32 a) { for (int i = 0; i < 32; i++) if (soft_n[i] > 6 && soft[i] == a >> 4) return 1; return 0; }
+static u16 soft[32]; static u8 soft_n[32]; static int softs;      /* words that change: address / 16, how often. softs: there are any, each look at an instruction asks */
+static int is_soft(u32 a) { if (softs) for (int i = 0; i < 32; i++) if (soft_n[i] > 6 && soft[i] == a >> 4) return 1; return 0; }
 static u16 word(u32 a) { return *(u16 *)(SoundRam + (a & 0x7FFFE)); }
 static u32 dword(u32 a) { return word(a) << 16 | word(a + 2); }
 
@@ -717,7 +717,7 @@ void m68k_code_written(u32 a) {
 	flush_wanted = 1;
 	if (!inside) return;
 	m68_stop = 1; int free = 0;
-	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255) soft_n[i]++; return; } if (soft_n[i] < soft_n[free]) free = i; }
+	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255) soft_n[i]++; if (soft_n[i] > 6) softs = 1; return; } if (soft_n[i] < soft_n[free]) free = i; }
 	soft[free] = a >> 4; soft_n[free] = 1;
 }
 

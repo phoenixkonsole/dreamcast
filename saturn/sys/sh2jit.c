@@ -723,6 +723,12 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	const u32 at = fixed(f, off, 0);
 	if (at) { literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 1); E(0x6000 | size | rd << 8 | 1 << 4); if (size == 2) SWAPW(rd, rd); return; }
 	if ((d = divider_at(f, off)) >= 0) { literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2); return; }
+	/* Which interrupts came. While the 20 for the end of the DSP's program is there nobody waits, and the register is only looked at:
+	 * Sonic R does for each of its quads. Without it the call finds out about waiting, see waits_for_dsp() */
+	u16 *there = NULL;
+	if (size == 2 && !f->index && known[g].k == 2 && (target_of(f, off) & 0x1FFFFFFF) == 0x05FE00A4) {
+		lose_t(); use_r0(); literal((u32)&ScuRegs->IST, 1); E(0x6112); MOV(1, 0); E(0xC820); there = o; E(BF);      /* mov.l @r1,r1; tst #32,r0 */
+	}
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
@@ -734,7 +740,7 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 			literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2);
 			end = o; E(0xA000); E(NOP); lands(no);
 		}
-		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
+		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); if (there) { MOV(0, 1); lands(there); if (rd != 1) MOV(1, rd); } else MOV(0, rd);
 		if (end) lands(end);
 		return;
 	}

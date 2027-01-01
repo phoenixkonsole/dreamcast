@@ -1875,6 +1875,68 @@ static void v_user(u8 *ram, Vdp1 *r) { r->userclipX1 = v1(r->addr + 12); r->user
 static void v_system(u8 *ram, Vdp1 *r) { r->systemclipX1 = r->systemclipY1 = 0; r->systemclipX2 = v1(r->addr + 20); r->systemclipY2 = v1(r->addr + 22); }
 static void v_local(u8 *ram, Vdp1 *r) { r->localX = v1(r->addr + 12); r->localY = v1(r->addr + 14); }
 
+/* The whole list. Most of it are quads, and some hundreds of these lie beside the picture (Sonic R: 50000 commands a second): their corners
+ * are looked at first, and only what is seen is written down. All others, and quads that may clear the picture or are cut to the outside of
+ * the window, go the way above. The jumps are those of Vdp1DrawCommands() */
+extern int vdp1_spins;
+static inline u32 halves(u32 v) { v = __builtin_bswap32(v); return v << 16 | v >> 16; }
+static void read_list(void) {
+	Vdp1 *const r = Vdp1Regs; u8 *const ram = Vdp1Ram; struct Frame *const f = frame + back; u32 at = r->addr, home = ~0u; const u32 stamp = (video_now + 1) << 16;
+	struct { int l, t, e, b; u32 w[2]; } in[2]; int lx, ly, new_places = 1;      /* what is seen: without and with the window of the program */
+	for (int count = 0; count < 2000; count++) {
+		const u32 *const w = (const u32 *)(ram + at); const u32 head = __builtin_bswap32(w[0]), ctrl = head >> 16, type = ctrl & 15;
+		if (ctrl & 0x8000) break;
+		__builtin_prefetch(w + 8);
+		if (ctrl & 0x4000) ;
+		else if (type - 2 < 6) {
+			if (new_places) {
+				new_places = 0; lx = r->localX; ly = r->localY;
+				s16 c[4] = { 0, 0, r->systemclipX2 + 1, r->systemclipY2 + 1 };
+				for (int k = 0; k < 2; k++) {
+					in[k].l = c[0]; in[k].t = c[1]; in[k].e = c[2]; in[k].b = c[3]; memcpy(in[k].w, c, 8);
+					if (r->userclipX1 > c[0]) c[0] = r->userclipX1; if (r->userclipY1 > c[1]) c[1] = r->userclipY1;
+					if (r->userclipX2 + 1 < c[2]) c[2] = r->userclipX2 + 1; if (r->userclipY2 + 1 < c[3]) c[3] = r->userclipY2 + 1;
+				}
+			}
+			const u32 pmod_colr = halves(w[1]), pmod = pmod_colr & 0xFFFF;
+			if ((pmod & 0x600) == 0x600 || (type == 4 && !(pmod & 0x8107))) { r->addr = at; v_quad(ram, r, NULL); goto next; }
+			const __typeof__(*in) *const c = in + (pmod >> 10 & 1); const int l = c->l, t = c->t, e = c->e, b = c->b;
+			if ((pmod & 0x400) && (l >= e || t >= b)) goto next;
+			const u32 p0 = __builtin_bswap32(w[3]), p1 = __builtin_bswap32(w[4]), p2 = __builtin_bswap32(w[5]), p3 = __builtin_bswap32(w[6]);
+			const int x0 = (s16)((p0 >> 16) + lx), x1 = (s16)((p1 >> 16) + lx), x2 = (s16)((p2 >> 16) + lx), x3 = (s16)((p3 >> 16) + lx);
+			if (((x0 - e) | (x1 - e) | (x2 - e) | (x3 - e)) >= 0 || ((x0 - l) & (x1 - l) & (x2 - l) & (x3 - l)) < 0) goto next;
+			const int y0 = (s16)(p0 + ly), y1 = (s16)(p1 + ly), y2 = (s16)(p2 + ly), y3 = (s16)(p3 + ly);
+			if (((y0 - b) | (y1 - b) | (y2 - b) | (y3 - b)) >= 0 || ((y0 - t) & (y1 - t) & (y2 - t) & (y3 - t)) < 0 || f->n >= ITEMS) goto next;
+			Item *const i = f->item + f->n++; u32 *const to = (u32 *)i;
+			dcache_alloc_block(to, 0); dcache_alloc_block(to + 8, 0);      /* all of both is written: nothing has to be read before */
+			const u32 grda = __builtin_bswap32(w[7]) >> 16;
+			to[0] = ctrl | stamp; to[1] = pmod_colr; to[2] = halves(w[2]); to[3] = p0 << 16 | p0 >> 16; to[4] = p1 << 16 | p1 >> 16; to[5] = p2 << 16 | p2 >> 16; to[6] = p3 << 16 | p3 >> 16;
+			to[7] = grda | (type & 7) << 16;
+			to[8] = (x0 & 0xFFFF) | x1 << 16; to[9] = (x2 & 0xFFFF) | x3 << 16; to[10] = (y0 & 0xFFFF) | y1 << 16; to[11] = (y2 & 0xFFFF) | y3 << 16;
+			to[12] = c->w[0]; to[13] = c->w[1];
+			if (pmod & 4) { const u32 *const g = (const u32 *)(ram + (grda << 3 & 0x7FFF8)); to[14] = halves(g[0]); to[15] = halves(g[1]); } else to[14] = to[15] = 0;
+		} else {
+			r->addr = at;
+			switch (type) {
+			case 0: v_normal(ram, r, NULL); break;
+			case 1: v_scaled(ram, r, NULL); break;
+			case 8: case 11: v_user(ram, r); new_places = 1; break;
+			case 9: v_system(ram, r); new_places = 1; break;
+			case 10: v_local(ram, r); new_places = 1; break;
+			default: r->EDSR |= 2; r->LOPR = r->COPR = at >> 3; return;
+			}
+		}
+	next:
+		switch (ctrl >> 12 & 3) {
+		case 0: at += 32; break;
+		case 1: { const u32 to = (head & 0xFFFF) * 8; if (to == at) { vdp1_spins = 1; r->addr = at; return; } at = to; break; }
+		case 2: if (home == ~0u) home = at + 32; at = (head & 0xFFFF) * 8; break;
+		case 3: if (home != ~0u) { at = home; home = ~0u; } else at += 32; break;
+		}
+	}
+	r->addr = at;
+}
+
 extern int vdp1_frame_written; extern u8 *Vdp1FrameBuffer;
 static void erased(struct Frame *f) {
 	f->n = 0; f->erase = Vdp1Regs->EWDR;
@@ -1928,10 +1990,13 @@ static void read_new(struct Frame *f) {
 		for (int n = first > 0 ? first : 0; any && n < f->n; n++) {
 			const vdp1cmd_struct *c = &f->item[n].c; const int mode = c->CMDPMOD >> 3 & 7, tw = (c->CMDSIZE >> 8 & 0x3F) * 8, th = c->CMDSIZE & 0xFF;
 			if (f->item[n].shape > 3 || !tw || !th) continue;
+			/* hundreds have the same few textures: what was not new for one is not for the next */
+			static struct { u32 k0, k1, in; } not_new[64]; const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = mode | c->CMDCOLR << 16; __typeof__(*not_new) *const m = not_new + ((k0 ^ k0 >> 6 ^ k0 >> 17) & 63);
+			if (m->k0 == k0 && m->k1 == k1 && m->in == video_now + 1) continue;
 			const u32 a = (c->CMDSRCA << 3 & 0x7FFFF) >> 7, e = ((c->CMDSRCA << 3 & 0x7FFFF) + (mode < 2 ? tw >> 1 : mode < 5 ? tw : tw * 2) * th - 1) >> 7; u32 hit = 0;
 			for (u32 k = a >> 5; k <= e >> 5 && !hit; k++) hit = fresh[k & 127] & (k == a >> 5 ? ~0u << (a & 31) : ~0u) & (k == e >> 5 ? ~0u >> (31 - (e & 31)) : ~0u);
 			if (mode == 1) { const u32 l = (c->CMDCOLR << 3 & 0x7FFFF) >> 7; hit |= fresh[l >> 5] >> (l & 31) & 1; }
-			if (!hit) continue;
+			if (!hit) { m->k0 = k0; m->k1 = k1; m->in = video_now + 1; continue; }
 			if (!began) { began = 1; textures_begin(); }
 			texture(c, tw, th);
 		}
@@ -1949,7 +2014,7 @@ static void v_start(void) {
 	f->kept = f->n > 0;
 	if (hides && f->n + drawn_last > ITEMS - 64) f->n = 0;
 	f->first = f->n;
-	Vdp1DrawCommands(Vdp1Ram, Vdp1Regs, NULL);
+	read_list();
 	if (f->n < f->first) f->first = 0;
 	const int now = f->n - f->first;
 	if (hides && now * 10 >= drawn_last * 7) forget_old(f);
