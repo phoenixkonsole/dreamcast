@@ -32,10 +32,11 @@ static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_tab
 #define BLOCKS 8192
 #define MOST 64                                     /* instructions in a block */
 #define PARTS 8                                     /* pieces of the program in it */
-typedef struct { u32 pc; u16 *code; u32 sum; u16 next; u8 mode, parts; u16 way; struct { u32 at : 21, n : 11; } part[PARTS]; } Block;
+typedef struct { u32 pc; u16 *code; u32 sum; u16 next; u8 mode, parts; u16 way, born; struct { u32 at : 21, n : 11; } part[PARTS]; } Block;
 static Block *blocks; static int nblocks; static u16 heads[2048]; static u16 *code_base, *code_end, *o; static int full;
 #define HEAD(pc, m) (((pc) >> 2 ^ (pc) >> 13 ^ (m) << 10) & 2047)
 static u8 slow_at[65536];                           /* by address of the instruction: this access was none to memory */
+static u16 slow_count;                              /* a block that was born at another count may be older than what is known of its accesses */
 #define SLOW(pc) slow_at[(pc) >> 5 & 65535]
 struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 static jmp_buf too_long;
@@ -667,7 +668,7 @@ static Block *make(u32 pc) {
 	return b;
 }
 static void keep(Block *b) {
-	b->sum = sum_of(b); const int h = HEAD(b->pc, b->mode); b->next = heads[h]; heads[h] = nblocks++; jit_flush_icache(b->code, (o - b->code) * 2); jit_stats.blocks++; jit_stats.bytes = (o - code_base) * 2;
+	b->born = slow_count; b->sum = sum_of(b); const int h = HEAD(b->pc, b->mode); b->next = heads[h]; heads[h] = nblocks++; jit_flush_icache(b->code, (o - b->code) * 2); jit_stats.blocks++; jit_stats.bytes = (o - code_base) * 2;
 }
 static Block *get(u32 pc) {
 	const int m = cpu.wide != 0; for (int i = heads[HEAD(pc, m)]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == m) return &blocks[i];
@@ -710,9 +711,12 @@ static void slow_from_now(u32 pc) {                 /* the block anew, with a ca
 	int lo = 1, hi = nblocks - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; if ((u32)(uintptr_t)blocks[m].code <= pc) lo = m; else hi = m - 1; }
 	Block *b = &blocks[lo]; if (hi < 1 || full) return;
 	u16 *from = o; while ((uintptr_t)from & 31) from++;
-	wide_mode = b->mode; watch = from + ((u16 *)(uintptr_t)pc - b->code); u16 *was = o; Block *n = make(b->pc); u32 at_ = watch_pc; watch = NULL; o = was; if (!n) return;
-	if (SLOW(at_) >> (at_ >> 2 & 7) & 1) return;      /* it is done already, and this is the old block */
-	SLOW(at_) |= 1 << (at_ >> 2 & 7); n = make(b->pc); if (!n) return; keep(n);
+	wide_mode = b->mode; Block *n; if (b->born != slow_count) { n = make(b->pc); if (!n) return; goto new; }
+	watch = from + ((u16 *)(uintptr_t)pc - b->code); u16 *was = o; n = make(b->pc); u32 at_ = watch_pc; watch = NULL; o = was; if (!n) return;
+	if (SLOW(at_) >> (at_ >> 2 & 7) & 1) return;
+	SLOW(at_) |= 1 << (at_ >> 2 & 7); slow_count++; n = make(b->pc); if (!n) return;
+new:
+	keep(n);
 	b->code[0] = 0xA000 | ((b->way - 8) & 0xFFF); b->code[1] = 9; *(u32 *)(b->code + b->way) = (u32)(uintptr_t)n->code; jit_flush_icache(b->code, 4);
 	Place *t = &tables[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) t->code = n->code;
 }
