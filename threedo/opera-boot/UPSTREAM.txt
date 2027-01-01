@@ -1,0 +1,8 @@
+opera-boot by Antonio SJ Musumeci (trapexit), GPL v2:
+https://github.com/trapexit/opera-boot, commit f218d9f49ee47c261df8d015ec40c83ca5019766
+
+Changed on 2027-01-01 for this project: the third-party 3DO logo and the letters "3DO" of the boot screen are removed
+(src/logo_data.h, src/banner.c, assets/splash.png and the texts about them). Nothing else is changed.
+
+The binary is tools/gdicreator/resources/threedo/BOOT.ROM, a file of its own beside the emulator. It was made from the
+binary of the unchanged source with threedo/tools/plain_boot.py, which makes the same change.
