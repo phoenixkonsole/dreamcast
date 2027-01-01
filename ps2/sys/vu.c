@@ -110,8 +110,8 @@ void vu_run(int n) {
 	for (;; step++) {
 		const u32 lo = *(u32 *)(v->code + pc), up = *(u32 *)(v->code + pc + 4); pc = (pc + 8) & mask; ops++;
 		/* what it waits for: registers that are not ready */
-		u32 op = up, w = cyc; { u32 *a = ready[FS], *b = ready[FT]; int bc = (op & 63) < 0x1C || ((op & 63) >= 0x3C && (op >> 4 & 0x7C) < 0x10) || ((op & 63) >= 0x3C && (op >> 4 & 0x7C) == 0x18) ? (int)(op & 3) : -1;
-			if ((op & 0x7FF) != 0x2FF) { EACH { if (a[i] > w) w = a[i]; if (bc < 0 && b[i] > w) w = b[i]; } if (bc >= 0 && b[bc] > w) w = b[bc]; } }
+		u32 op = up, w = cyc; { u32 *a = ready[FS], *b = ready[FT]; int bc = (op & 63) < 0x1C || ((op & 63) >= 0x3C && (op >> 4 & 0x7C) < 0x10) || ((op & 63) >= 0x3C && (op >> 4 & 0x7C) == 0x18) ? (int)(op & 3) : -1; const int uk = (op & 63) >= 0x3C ? (int)((op & 3) | (op >> 4 & 0x7C)) : -1, one = ((op & 63) >= 0x1C && (op & 63) < 0x28) || (uk >= 0x10 && uk < 0x18) || (uk >= 0x1C && uk < 0x1F) || (uk >= 0x20 && uk < 0x28); if (uk == 0x1F) bc = 3;
+			if ((op & 0x7FF) != 0x2FF) { EACH { if (a[i] > w) w = a[i]; if (bc < 0 && !one && b[i] > w) w = b[i]; } if (bc >= 0 && b[bc] > w) w = b[bc]; } }
 		const int li = up >> 31; op = lo; const int l7 = op >> 25, lk = l7 == 0x40 && (op & 63) >= 0x3C ? (int)((op & 3) | (op >> 4 & 0x7C)) : -1;
 		if (!li) {
 			u32 *a = ready[FS], *b = ready[FT];
@@ -163,7 +163,7 @@ void vu_run(int n) {
 				break;
 			}
 			if (wr > 0) { had_vi = wr; had_x = before; had_at = step; iready[wr] = cyc + (l7 == 4 || lk == 0x3E ? 4 : 1); }
-			if (l7 == 0 || lk == 0x30 || lk == 0x31 || lk == 0x34 || lk == 0x36 || lk == 0x3D || lk == 0x41 || lk == 0x40 || lk == 0x64) EACH ready[FT][i] = cyc + 4;
+			if (l7 == 0 || lk == 0x30 || lk == 0x31 || lk == 0x34 || lk == 0x36 || lk == 0x3D || lk == 0x41 || lk == 0x40 || lk == 0x64) if (FT) EACH ready[FT][i] = cyc + 4;
 		}
 		op = up; if (ud) { EACH { v->vf[ud][i] = got[i]; ready[ud][i] = fc + 4; } }
 		cyc++;
@@ -177,7 +177,8 @@ void vu_run(int n) {
 	v->mac = mac[nm].x; v->status = (sta[nm].x & ~0xC30u) | (v->status & 0xC30); v->clip = cli[nc].x; v->pc = pc; stats.vu_ops += ops;
 }
 void vu_start(int n, u32 pc) { vu[n].pc = pc; vu_go(n); }
-void vu_code_changed(int n) { (void)n; }
+u32 vu_version[2];
+void vu_code_changed(int n) { vu_version[n]++; }
 void vu_reset(void) {
 	memset(vu, 0, sizeof vu); for (int i = 0; i < 2; i++) { vu[i].vf[0][3] = 1; vu[i].mask = i ? 0x3FFF : 0xFFF; vu[i].code = mem_base + VUMEM_AT + (i ? 0x8000 : 0); vu[i].data = mem_base + VUMEM_AT + (i ? 0xC000 : 0x4000); vu[i].r = 1; vu[i].q = 1; }
 }

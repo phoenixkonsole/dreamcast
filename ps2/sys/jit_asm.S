@@ -258,3 +258,75 @@ f_c:	.long S(jit_fault)
 #ifdef __linux__
 .section .note.GNU-stack,"",%progbits
 #endif
+
+	.text
+/* ---- programs of the vector units, see vujit.c. r4: code, r5: the registers, r6: VuX, r7: data */
+	.globl S(vu_enter), S(vu_leave), S(vu_call)
+	.align 5
+S(vu_enter):
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	mov.l r12,@-r15
+	mov.l r13,@-r15
+	mov.l r14,@-r15
+	sts.l pr,@-r15
+	fmov.s fr12,@-r15
+	fmov.s fr13,@-r15
+	fmov.s fr14,@-r15
+	fmov.s fr15,@-r15
+#ifdef __linux__
+	mov #4,r1
+	shll16 r1
+	lds r1,fpscr
+#endif
+	mov r4,r0
+	mov r5,r14
+	add #64,r14
+	add #64,r14             /* registers 0 to 15 */
+	mov r14,r13
+	add #127,r13
+	add #127,r13
+	add #2,r13              /* 16 to 31 */
+	mov r6,r12
+	jmp @r0
+	mov r7,r11
+S(vu_leave):
+#ifdef __linux__
+	mov #8,r1
+	shll16 r1
+	lds r1,fpscr
+#endif
+	fmov.s @r15+,fr15
+	fmov.s @r15+,fr14
+	fmov.s @r15+,fr13
+	fmov.s @r15+,fr12
+	lds.l @r15+,pr
+	mov.l @r15+,r14
+	mov.l @r15+,r13
+	mov.l @r15+,r12
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	rts
+	mov.l @r15+,r8
+/* r2: a function in C */
+S(vu_call):
+#ifdef __linux__
+	sts.l pr,@-r15
+	mov #8,r1
+	shll16 r1
+	lds r1,fpscr
+	jsr @r2
+	nop
+	mov #4,r1
+	shll16 r1
+	lds r1,fpscr
+	lds.l @r15+,pr
+	rts
+	nop
+#else
+	jmp @r2
+	nop
+#endif

@@ -51,7 +51,7 @@ void tty(const char *s, int n) {                    /* what the program says; th
 #define GIVEN(p) ((p) | 0x1A4)                      /* valid, 64 KB, the system may read and write, written to already */
 static u32 none[256], ram[2][256], vumem[256], iopmem[256], gsmem[256], spumem[256], scratch[256]; u32 *page_top[256];      /* by bits 24 to 31, then 16 to 23 */
 static u8 *pool; static u32 pool_used; u32 mem_taken, mem_most;
-extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void);
+extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void); int vujit_start(void);
 extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats; static u32 zeros_skipped;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
 void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return p; }
@@ -309,7 +309,7 @@ int main(int argc, char **argv) {
 	vid_set_mode(DM_640x480, PM_RGB565); make_icon(); if (video_init() || sound_init()) { printf("PS2 no memory\n"); return 1; }
 	set_load(); video_smooth = set.smooth; look_for_games(); choose();
 	snprintf(root, sizeof root, "/cd/%s", game[chosen].folder); keep_load();
-	if (mem_init() || !jit_start()) fatal("no memory");
+	if (mem_init() || !jit_start() || !vujit_start()) fatal("no memory");
 	say("%s: %lu KB for the program", game[chosen].title, (unsigned long)mem_most >> 10);
 	if (machine_boot(game[chosen].file)) fatal(T("This program cannot be loaded", "Dieses Programm ist nicht lesbar"));
 	pads[0].there = 1; u64 second = timer_us_gettime64(); u32 of = frames;

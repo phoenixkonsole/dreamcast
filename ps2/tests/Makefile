@@ -15,10 +15,12 @@ $(O)/pc/%.o: %.c Makefile
 SH := sh4-linux-gnu-gcc
 SHO := $(O)/sh4
 SHF := $(F) -DJIT -ffp-contract=off -static -Wl,-Ttext-segment=0x60000000
-sh4: $(SHO)/host $(SHO)/jit
-$(SHO)/host: $(addprefix $(SHO)/,$(addsuffix .o,$(CORE) jit jit_asm sh host))
+sh4: $(SHO)/host $(SHO)/jit $(SHO)/vu
+$(SHO)/host: $(addprefix $(SHO)/,$(addsuffix .o,$(CORE) jit jit_asm vujit sh host))
 	$(SH) $(SHF) -o $@ $^ -lm
 $(SHO)/jit: $(addprefix $(SHO)/,$(addsuffix .o,ee jit jit_asm sh test))
+	$(SH) $(SHF) -o $@ $^ -lm
+$(SHO)/vu: $(addprefix $(SHO)/,$(addsuffix .o,vu vujit jit_asm vutest))
 	$(SH) $(SHF) -o $@ $^ -lm
 $(SHO)/%.o: ../sys/%.c Makefile
 	@mkdir -p $(dir $@)

@@ -51,7 +51,7 @@ void vif_data(int n, const u32 *p, u32 words) {
 		if (f->left) {
 			const u32 cmd = f->code >> 24 & 0x7F; u32 k = e - p; if (k > f->left) k = f->left;
 			if (cmd >= 0x60) { unpack(n, p, k); if (f->left == k) f->np = f->num = 0; }
-			else if (cmd == 0x4A) { memcpy(v->code + (f->at & v->mask), p, k * 4); f->at += k * 4; if (f->left == k) vu_code_changed(n); }
+			else if (cmd == 0x4A) { u8 *to = v->code + (f->at & v->mask); if (memcmp(to, p, k * 4)) { memcpy(to, p, k * 4); vu_code_changed(n); } f->at += k * 4; }
 			else if (cmd == 0x20) f->mask = *p;
 			else if (cmd == 0x30) { for (u32 i = 0; i < k; i++) f->row[4 - f->left + i] = p[i]; }
 			else if (cmd == 0x31) { for (u32 i = 0; i < k; i++) f->col[4 - f->left + i] = p[i]; }
