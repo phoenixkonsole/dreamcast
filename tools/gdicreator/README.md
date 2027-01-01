@@ -22,6 +22,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -226,6 +227,24 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 OUTPUT DEMO --cdi
 ```
 
 After changes: `make -C crazytaxi3/game creator`.
+
+### PureReality
+
+Makes a disc from a level of **your own game with the Unreal Engine 4**: its place, figures and movements, and in it a day by PureReality
+with work, a shop, drawers to search, keys to press in time, sparring, day and night. The story and the rules of the game do not come along.
+Choose the folder of the game or its `.pak` file and, if you like, one level.
+
+It needs a game that is not encrypted (many are, and the creator does not open those), Unreal Engine 4.12 to 4.27, and a grown person with
+movements for standing and walking. A large level takes one to three minutes and needs about 2 GB of memory. The images contain data of
+your game and are only for yourself. Tested in Flycast only, not on a real console.
+Controls and limits: [purereality/README.md](../../purereality/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py GAME --purereality OUTPUT --gdi
+python tools/gdicreator/gdicreator.py GAME --purereality OUTPUT --maps LEVEL --cdi
+```
+
+After changes: `make -C purereality/dc creator`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -559,6 +578,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -766,6 +786,24 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 ZIEL DEMO --cdi
 ```
 
 Nach Änderungen: `make -C crazytaxi3/game creator`.
+
+### PureReality
+
+Macht eine Disc aus einem Level **deines eigenen Spiels mit der Unreal Engine 4**: mit seinem Ort, seinen Figuren und Bewegungen, und darin
+ein Tag von PureReality mit Arbeit, Laden, Schubladen, schnellen Tastenfolgen, Übungskampf, Tag und Nacht. Handlung und Regeln des Spiels
+kommen nicht mit. Wähle den Ordner des Spiels oder seine `.pak`-Datei und auf Wunsch ein Level.
+
+Nötig sind ein unverschlüsseltes Spiel (viele sind verschlüsselt, der Creator öffnet diese nicht), Unreal Engine 4.12 bis 4.27 und eine
+erwachsene Figur mit Bewegungen zum Stehen und Gehen. Ein großes Level dauert ein bis drei Minuten und braucht etwa 2 GB Speicher. Die
+Images enthalten Daten deines Spiels und sind nur für dich selbst. Nur in Flycast getestet, nicht auf einer echten Konsole.
+Steuerung und Grenzen: [purereality/README.md](../../purereality/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL --purereality ZIEL --gdi
+python tools/gdicreator/gdicreator.py SPIEL --purereality ZIEL --maps LEVEL --cdi
+```
+
+Nach Änderungen: `make -C purereality/dc creator`.
 
 ### Wolfenstein: Enemy Territory
 

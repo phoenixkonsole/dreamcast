@@ -319,3 +319,15 @@ def test_program():
     for bad in (b"MZ", bytes(program.SIZE), bytes(b)):
         with pytest.raises(ValueError):
             program.bodies(bad)
+
+
+def test_no_tables_of_the_demo():
+    """no long rows of places of the city in the sources: they belong to the demo and are read from it"""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    for folder in ("game", "tools", "tools/ctdata"):
+        for name in os.listdir(os.path.join(root, folder)):
+            if name.endswith((".py", ".c", ".h")):
+                with open(os.path.join(root, folder, name), encoding="utf-8") as f:
+                    text = re.sub(r"STEP = np.array\(.*?\]\)", "", f.read(), flags=re.S)       # but the steps of ADPCM, which all share
+                for row in re.findall(r"(?:-?\d+(?:\.\d*)?f?[\s,(){}]+){60,}", text):
+                    assert len(re.findall(r"\b\d{4,}(?:\.\d*)?f?\b", row)) < 20, name

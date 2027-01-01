@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, neogeo, nintendont, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, neogeo, nintendont, purereality, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -147,6 +147,10 @@ def run():
         assert all(crazytaxi3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
         from ctdata import convert as ct_convert       # with all its parts, and miniaudio for the music
         assert ct_convert.convert and ct_convert.sound.adpcm([0, 1000, 0, -1000])
+        assert all(purereality._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", *purereality.MUSIC))
+        import numpy as np
+        import alltag                                  # with the language of its world
+        assert purereality._choose().make and len(alltag.pack(alltag.build(np.zeros((60, 60), "<i2"), (-1500, -1500), 50, (0, 0, 0), scene=True))) > 9000
         assert all(racer._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENSE"))
         from racerdata import convert as racer_convert, disc as racer_disc
         assert racer_convert.track and racer_disc.build
