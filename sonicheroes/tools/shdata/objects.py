@@ -507,7 +507,7 @@ def used(things):
     for p in parts:
         archive, name, *rest = p.model
         flip = [(archive, f"{name[:-2]}{i + 1:02}", *rest) for i in range(p.row)] if p.row > 1 else [p.model]
-        models += [m for m in flip + [p.far] if m not in models]
+        models += [m for m in dict.fromkeys(flip + [p.far]) if m not in models]
     return models, sorted({m for p in parts for m in (p.motion, p.then) if m} | {m for t in things if t.walker for m in Walker.MOTIONS})
 
 
