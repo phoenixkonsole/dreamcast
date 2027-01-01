@@ -188,7 +188,7 @@ void video_again(void) {                            /* the menu, before a plain 
 }
 void video_reset(void) { clear(); }
 int video_init(void) {
-	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 1024 * 1024, 0, 0, 1, 2, 0 };
+	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 768 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-12f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
 	for (int i = 0; i < 512; i++) { u32 v = 0; for (int b = 0; b < 9; b++) v |= (i >> b & 1) << (2 * b); part[i] = v; }

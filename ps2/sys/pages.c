@@ -51,8 +51,9 @@ static void give(u32 *e, u32 now_) { frame[places_free++] = FRAME(e); *e = now_;
 /* more places. Also in the middle of an exception: nobody reaches for memory of the PS2 while he is in pvr_mem_malloc */
 static void slot_new(u8 *m) { int b = 0; while (slot[b]) b++; slot[b] = m; for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
 static void slots_more(void) {
-	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > LEAVE + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000)); }
-	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(0xA0800000 + m)); }
+	const u32 less = pieces_free < PIECES ? 2 : 0;      /* better fewer textures and voices than none of it */
+	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > LEAVE / (1 + less) + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000)); }
+	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND / (1 + less / 2) + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(0xA0800000 + m)); }
 }
 static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
 static void piece_read(int s, u32 *to) { if (SOUND(s / PIECES)) { g2_read_block_32(to, (u32)PLACE(s), PIECE / 4); return; } const volatile u32 *from = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
@@ -130,7 +131,7 @@ void pages_back(void) {                             /* for the next program */
 	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e) *e = WAITING; slot_off(i); pg[i].disc = 0; pg[i].stuck = 0; } tlb_off(); dirty = 1;
 }
 void pages_report(void) {                           /* when there was not enough */
-	int n[6] = { 0 }, sl = 0; for (int i = 0; i < PAGES; i++) { const u32 e = *entry(i); if (e & VALID) n[0]++; else if (e == AWAY) n[1]++; else if (e == ONDISC) n[2]++; if (e & VALID && pg[i].stuck) n[3]++; if (e == AWAY && pg[i].raw) n[4]++; if (e == AWAY && i >= first[4]) n[5]++; } for (int b = 0; b < SLOTS; b++) sl += slot[b] && SOUND(b);
+	int n[6] = { 0 }, sl = 0; for (int i = 0; i < PAGES; i++) { const u32 e = *entry(i); if (e & VALID) n[0]++; else if (e == AWAY) n[1]++; else if (e == ONDISC) n[2]++; if (e & VALID && pg[i].stuck) n[3]++; if (e == AWAY && pg[i].raw == 1) n[4]++; if (e == AWAY && i >= first[4]) n[5]++; } for (int b = 0; b < SLOTS; b++) sl += slot[b] && SOUND(b);
 	printf("PS2 pages: %d here, %d put aside (%d as they are, %d of the graphics chip), %d left to the disc, %d did not fit; %d places of 64 KB in the video memory, %d in that of the sound, %d KB free in them; %lu KB and %lu KB free elsewhere\n", n[0], n[1], n[4], n[5], n[2], n[3], slots - sl, sl, pieces_free * 4, (unsigned long)pvr_mem_available() >> 10, (unsigned long)snd_mem_available() >> 10);
 }
 u32 pages_taken(void) { return (places - places_free) * PAGE; }
