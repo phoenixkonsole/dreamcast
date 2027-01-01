@@ -77,7 +77,11 @@ static void wrote(u32 at, u32 n) {
 	if (n > 256) { flush_wanted = 1; if (n >= 0x20000) memset(soft, 0, sizeof soft); return; }
 	if (at >= SH2_SDRAM) {
 		int c = at - SH2_SDRAM >> 16, k = 0; u16 *l = cached[c];
-		for (int i = 0; i < ncached[c]; i++) { Block *b = blocks + l[i]; if (!b->dead && in_block(b, at, n)) kill_block(l[i]); if (!b->dead) l[k++] = l[i]; }
+		u32 w = at - SH2_SDRAM & 0xFFFF;             /* in the cache the place is known without the map */
+		for (int i = 0; i < ncached[c]; i++) {
+			Block *b = blocks + l[i]; if (b->dead) continue; u32 p = b->pc & 0xFFFF, e = p + (b->end - b->pc);
+			if (w < e && w + n > p || b->lit_end > b->lit && ((b->lit ^ b->pc) >> 16 ? in_block(b, at, n) : w < (b->lit & 0xFFFF) + (b->lit_end - b->lit) && w + n > (b->lit & 0xFFFF))) kill_block(l[i]); else l[k++] = l[i];
+		}
 		ncached[c] = k;
 	} else for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && in_block(blocks + i, at, n)) kill_block(i);
 	for (u32 i = at >> 1; i <= (at + n - 1) >> 1; i++) { if (sh2_code[i >> 3] >> (i & 7) & 1) soft[i >> 3] |= 1 << (i & 7); sh2_code[i >> 3] &= ~(1 << (i & 7)); }
