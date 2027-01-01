@@ -1640,7 +1640,7 @@ static int circles(u32 top, int sure_) {
 /* Who waits is there when an event comes: that is where to look for other ways of waiting, with functions and a stack */
 static u32 stands[64];
 static void look_where(void) {
-	static u32 turn; if (++turn & 15) return;
+	static u32 turn; if (++turn & 63) return;
 	const u32 pc = cpu.pc; if (cpu.npc != pc + 4 || cpu.wide || (pc & 0xC0000000) != 0x80000000 || stands[pc >> 2 & 63] == pc || works[pc >> 2 & 63] == pc || !circles(pc, 0)) return;
 	stands[pc >> 2 & 63] = pc; forget_at(code_place(pc));
 }
