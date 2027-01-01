@@ -26,16 +26,21 @@ void jit_sync(void *p, uint32_t n);
 #define J68_WARM 10                     /* times code is met before it is translated: that takes as long as Musashi needs for some twenty rounds */
 #endif
 #define J68_HOT 60                      /* and if so many blocks were made in this picture already */
-#define J68_EACH 200
+#define J68_EACH 40
+#ifndef J68_OFTEN
+#define J68_OFTEN 60                    /* and where the program changes its code again and again: so many since it did */
+#endif
 #define J68_MAX 28                      /* instructions of one block */
+#ifndef J68_CHUNK
 #define J68_CHUNK 0x8000u
+#endif
 #ifndef J68_LIMIT
-#define J68_LIMIT 0x100000u              /* bytes of translated code, then all is dropped */
+#define J68_LIMIT 0x100000u              /* bytes of translated code, then the oldest goes */
 #endif
 #ifndef J68_MOST
-#define J68_MOST 0x280000u               /* and for a program that needs more than that again and again */
+#define J68_MOST 0x380000u               /* and for a program that needs more than that again and again */
 #endif
-#define J68_SOON 60                     /* pictures: all was dropped just now */
+#define J68_SOON 300                    /* pictures: what is younger should not go yet */
 #define J68_BLOCKS 8192
 #define J68_HASH 4096
 #define J68_PAGES 4096
@@ -51,15 +56,15 @@ static int j68_debug;
 #endif
 typedef struct { uint32_t pc; uint8_t *code; } j68_jumpto;
 typedef struct j68_exit { uint8_t *code, *stub; struct j68_exit *next; uint32_t pc, end; } j68_exit;   /* in the literals; end: behind the jump */
-typedef struct j68_block { uint32_t pc, end; uint8_t *code; j68_exit *in; struct j68_block *hnext; int spin; } j68_block;      /* spin: a loop back to it may be one that only waits, looked at so many times more */
+typedef struct j68_block { uint32_t pc, end; uint8_t *code; j68_exit *in; struct j68_block *hnext; int spin; uint32_t size, page; uint16_t pages, exits; j68_exit *exit[2]; } j68_block;      /* spin: a loop back to it may be one that only waits, looked at so many times more */
 typedef struct j68_pref { j68_block *b; struct j68_pref *next; } j68_pref;
 static struct {
     j68_block *hash[J68_BLOCKS];
     j68_pref *page[J68_PAGES]; uint32_t mask[J68_PAGES][4];     /* a bit for 2 bytes of the 256: code */
     uint8_t warm[8192], churn[J68_PAGES];
     uint8_t *all[J68_MOST / J68_CHUNK], *chunk, *map;
-    uint32_t dropped, shut; unsigned limit;     /* when that was; since then nothing new is translated; chunks allowed */
-    unsigned miss, made, one; uint32_t when;              /* one: what is there can never be translated, but behind it goes on */
+    uint32_t since[J68_MOST / J68_CHUNK]; unsigned fill[J68_MOST / J68_CHUNK], at, limit, gone;       /* when each was begun, how full it is; the one in use, how many are allowed, how often one was emptied */
+    unsigned made, one, need; uint32_t pressed; uint32_t when;              /* one: what is there can never be translated, but behind it goes on */
     struct { uint32_t pc; uint16_t op; } ones[256];             /* such places, and what is there: a program may write something else */
     unsigned nall, nuse, used, blocks, killed, flushes, off;
     uint32_t ram, runs;
@@ -70,6 +75,7 @@ _Static_assert(offsetof(F68, n) == 64 && offsetof(F68, x) == 80 && offsetof(F68,
 
 uint32_t jit_info(int i) { return i == 2 ? j68.flushes : i ? j68.nuse * J68_CHUNK : j68.blocks; }
 /* ---------------------------------------------------------------- code that changes */
+static int j68_churns(uint32_t pc) { return pc < 0x800000 && j68.churn[pc >> 8 & (J68_PAGES - 1)] >= 60; }
 static void j68_kill(j68_block *b)
 {
     j68_block **p = &j68.hash[(b->pc >> 1 ^ b->pc >> 12) & (J68_BLOCKS - 1)];
@@ -79,6 +85,7 @@ static void j68_kill(j68_block *b)
     for (x = b->in; x; x = x->next) x->code = x->stub;
     b->in = NULL;
     if (t->pc == b->pc) t->pc ^= 2;
+    if (j68_churns(b->pc)) j68.warm[(b->pc >> 1 ^ b->pc >> 13) & 8191] = 0;
     b->pc = J68_DEAD;
     j68.killed++;
 }
@@ -127,12 +134,12 @@ static void j68_drop(void)
     j68_empty();
     memset(j68.hash, 0, sizeof j68.hash); memset(j68.page, 0, sizeof j68.page); memset(j68.mask, 0, sizeof j68.mask);
     memset(j68.map, 0, (j68.ram + 255) >> 8); memset(j68.churn, 0, sizeof j68.churn);
-    j68.chunk = NULL; j68.nuse = 0; j68.flushes++;
+    j68.chunk = NULL; j68.nuse = j68.at = 0; j68.need = J68_WARM; j68.flushes++;
 }
 /* ---------------------------------------------------------------- the decoder */
 enum { JN = 1, JZ = 2, JV = 4, JC = 8, JX = 16, JALL = 31 };
 enum { K_NOP, K_MOVE, K_MOVEA, K_ALU, K_ALUM, K_ALUA, K_QA, K_NEG, K_NOT, K_CLR, K_TST, K_EXT, K_SWAP, K_LEA, K_PEA, K_LINK, K_UNLK, K_MOVEM, K_SHIFT, K_ADDX, K_MULW, K_MULL,
-    K_BIT, K_SCC, K_EXG, K_EXEC, K_JCC, K_DBCC, K_JMP, K_BSR, K_JSR, K_JMPR, K_RTS, K_BAD };
+    K_BIT, K_SCC, K_EXG, K_EXEC, K_JCC, K_DBCC, K_JMP, K_BSR, K_JSR, K_JMPR, K_RTS, K_SYS, K_BAD };       /* K_SYS: Musashi does it, and the program goes on wherever that leads */
 enum { A_ADD, A_SUB, A_CMP, A_AND, A_OR, A_EOR };
 enum { E_DN, E_AN, E_IND, E_INC, E_DEC, E_DISP, E_IDX, E_ABS, E_IMM };          /* E_ABS: the address is in v; E_IDX: base reg (16: none) + index + v */
 typedef struct { uint8_t k, r, x, xl, xs; uint32_t v; } j68_ea;                 /* r: 0-15, D0-A7 */
@@ -327,13 +334,20 @@ static void j68_decode1(const uint8_t *p, j68_op *o)
     }
     o->k = (uint8_t)k;
 }
+/* what belongs to the system: TRAP, RTE, the whole SR, USP, MOVEC, RTR, RTD. Its words do not matter, for the block ends here */
+static int j68_system(unsigned op)
+{
+    if ((op & 0xFFF0) == 0x4E40 || (op & 0xFFF0) == 0x4E60 || op == 0x4E73 || op == 0x4E77 || op == 0x4E74 || (op & 0xFFFE) == 0x4E7A) return 1;
+    if (op == 0x007C || op == 0x027C || op == 0x0A7C) return 1;
+    return ((op & 0xFFC0) == 0x40C0 || (op & 0xFFC0) == 0x46C0) && (op >> 3 & 7) != 1 && (op & 63) <= (op & 0x0600 ? 0x3C : 0x39);
+}
 static void j68_decode(const uint8_t *p, uint32_t pc, j68_op *o)
 {
     memset(o, 0, sizeof *o);
     o->pc = pc; o->op = (uint16_t)G16(0); o->len = 2; o->k = K_BAD;
     j68_decode1(p, o);
     if (o->full && o->k != K_BAD) { o->k = o->k < K_JCC ? K_EXEC : K_BAD; o->fr = JALL; o->fw = 0; }
-    if (o->k == K_BAD) { o->fr = JALL; o->fw = 0; }
+    if (o->k == K_BAD) { o->fr = JALL; o->fw = 0; if (j68_system(o->op)) o->k = K_SYS; }
     else if (o->k != K_EXEC) {
         unsigned n = (o->s.k >= E_IND && o->s.k <= E_ABS) + (o->d.k >= E_IND && o->d.k <= E_ABS) * (o->k == K_ALUM || o->k == K_BIT ? 2u : 1u);
         if (o->k == K_LEA || o->k == K_PEA || o->k == K_JMP || o->k == K_JMPR || o->k == K_JSR || o->k == K_BSR) n = 0;
@@ -379,7 +393,7 @@ static uint32_t j68_flags_at(F68 *s, uint32_t pc, int depth)
 #ifdef __sh__
 /* ---------------------------------------------------------------- the ways in and out */
 extern int j68_enter(uint8_t *code, F68 *s) __asm__("j68_enter");
-extern uint8_t j68_x_exit[] __asm__("j68_exit"), j68_x_jump[] __asm__("j68_jump"), j68_x_unlinked[] __asm__("j68_unlinked"), j68_x_exec[] __asm__("j68_exec"), j68_x_quit[] __asm__("j68_quit"),
+extern uint8_t j68_x_exit[] __asm__("j68_exit"), j68_x_jump[] __asm__("j68_jump"), j68_x_unlinked[] __asm__("j68_unlinked"), j68_x_exec[] __asm__("j68_exec"), j68_x_quit[] __asm__("j68_quit"), j68_x_sys[] __asm__("j68_sys"),
     j68_x_call[] __asm__("j68_call"), j68_x_ld1[] __asm__("j68_ld1"), j68_x_ld2[] __asm__("j68_ld2"), j68_x_ld4[] __asm__("j68_ld4"),
     j68_x_st1[] __asm__("j68_st1"), j68_x_st2[] __asm__("j68_st2"), j68_x_st4[] __asm__("j68_st4");
 #define J68_OK(v) ((uint64_t)1 << 32 | (uint32_t)(v))
@@ -438,6 +452,21 @@ __attribute__((used)) uint32_t j68h_exec(F68 *s, uint32_t next)
     m68k_from_state(); m68k_cd32_step(); m68k_to_state();
     J68_LOG(" -> %x left %d x %x\n", s->pc, s->left, s->x);
     return s->pc == next && j68.killed == k && j68.flushes == f && !m68k_cd32_stopped();
+}
+/* an instruction of the system: where it goes on, or 0 */
+static j68_block *j68_find(uint32_t pc);
+__attribute__((used)) uint8_t *j68h_sys(F68 *s)
+{
+    j68_jumpto *t; j68_block *b;
+    if (!m68k_cd32_trap(4 * J68_SLOWER)) {
+        m68k_from_state(); m68k_cd32_step(); m68k_to_state();
+        if (m68k_cd32_stopped()) { if (s->left > 0) s->left = 0; return NULL; }
+    }
+    if (s->left <= 0) return NULL;
+    t = &j68_table[s->pc >> 1 & (J68_HASH - 1)];
+    if (t->pc == s->pc) return t->code;
+    if (!(b = j68_find(s->pc))) return NULL;
+    t->pc = s->pc; return t->code = b->code;
 }
 /* 68000 shifts and rotations the generator has no short way for: n 0-63 */
 static uint32_t j68_shifted(F68 *s, uint32_t v, unsigned z, unsigned kind, int left, unsigned n)
@@ -504,6 +533,10 @@ __asm__(".text\n .align 2\n"
 " .align 2\nj68_exec:\n mov #64,r0\n mov.l r1,@(r0,r6)\n" J68_SPILL
 " sts.l pr,@-r15\n mov.l r6,@-r15\n mov.l r3,@-r15\n mov #68,r0\n mov.l r3,@(r0,r6)\n mov.l 1f,r0\n mov r4,r5\n mov r6,r4\n jsr @r0\n add #-20,r4\n"
 " mov.l @r15+,r3\n mov.l @r15+,r6\n mov r0,r1\n mov #68,r0\n mov.l @(r0,r6),r3\n tst r1,r1\n lds.l @r15+,pr\n bt j68_out\n" J68_FILL " rts\n nop\n .align 2\n1: .long " J68_C(j68h_exec) "\n"
+/* R1: the address of an instruction of the system */
+" .align 2\nj68_sys:\n mov #64,r0\n mov.l r1,@(r0,r6)\n" J68_SPILL
+" mov.l r6,@-r15\n mov #68,r0\n mov.l r3,@(r0,r6)\n mov.l 1f,r0\n mov r6,r4\n jsr @r0\n add #-20,r4\n"
+" mov.l @r15+,r6\n mov r0,r1\n mov #68,r0\n tst r1,r1\n bt/s 2f\n mov.l @(r0,r6),r3\n" J68_FILL " jmp @r1\n nop\n2: bra j68_out\n nop\n .align 2\n1: .long " J68_C(j68h_sys) "\n"
 /* R0: the place of a function and its last argument; fn(s, R4, R2, k); its result in R2. It may not look at the registers */
 " .align 2\nj68_call:\n sts.l pr,@-r15\n mov.l r3,@-r15\n mov.l r5,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov r4,r5\n mov r6,r4\n add #-20,r4\n mov r2,r6\n mov.l @r0,r1\n jsr @r1\n mov.l @(4,r0),r7\n"
 " mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r5\n mov.l @r15+,r3\n lds.l @r15+,pr\n rts\n mov r0,r2\n"
@@ -1093,31 +1126,67 @@ static unsigned j68_end(j68_gen *g, j68_op *o)
         if (j68_uses(&o->s, 15)) { r = j68_addr(g, &o->s); S_MOV(r, 1); S_MOVI(92, 0); S_STX(2, 1, 6); se_const(e, next, 2); j68_push(g, 2); S_MOVI(92, 0); S_LDX(2, 6, 1); }
         else { se_const(e, next, 2); j68_push(g, 2); r = j68_addr(g, &o->s); S_MOV(r, 1); }
         se_ldlit(e, J68_LIT(j68_x_jump), 0); S_JMP(0); S_NOP(); return 0;
+    case K_SYS: se_const(e, o->pc, 1); se_ldlit(e, J68_LIT(j68_x_sys), 0); S_JMP(0); S_NOP(); return 0;
     case K_BAD: se_const(e, o->pc, 1); se_ldlit(e, J68_LIT(j68_x_quit), 0); S_JMP(0); S_NOP(); return 0;
     default: j68_go(g, 0, o->pc); return 1;
     }
 }
 #undef e
 
-static uint8_t *j68_space(unsigned n)
-{
-    if (j68.used + n > J68_CHUNK || !j68.chunk) {
-        if (j68.nuse >= j68.limit) return NULL;
-        if (j68.nuse == j68.nall) {
-            uint8_t *m;
-            m = (uint8_t *)J68_NEW(J68_CHUNK);
-            if (!m || m == (uint8_t *)-1) return NULL;
-            j68.all[j68.nall++] = m;
-        }
-        j68.chunk = j68.all[j68.nuse++]; j68.used = 0;
-    }
-    return j68.chunk + j68.used;
-}
 static j68_block *j68_find(uint32_t pc)
 {
     j68_block *b = j68.hash[(pc >> 1 ^ pc >> 12) & (J68_BLOCKS - 1)];
     while (b && b->pc != pc) b = b->hnext;
     return b;
+}
+/* empties chunk i: nothing outside may point into it any more */
+static void j68_evict(unsigned i)
+{
+    uint8_t *const from = j68.all[i], *const to = from + j68.fill[i], *q;
+    unsigned k;
+    /* when it is still young there is more code than room: then only what runs often is worth it */
+    if (frames - j68.since[i] < J68_SOON) { j68.need *= 2; if (j68.need > 240) j68.need = 240; j68.pressed = frames; }
+    for (q = from; q < to; q += ((j68_block *)(void *)q)->size) {
+        j68_block *b = (j68_block *)(void *)q;
+        if (b->pc != J68_DEAD) { j68.warm[(b->pc >> 1 ^ b->pc >> 13) & 8191] = 0; j68_kill(b); }
+    }
+    for (q = from; q < to; q += ((j68_block *)(void *)q)->size) {
+        j68_block *b = (j68_block *)(void *)q, *t;
+        for (k = 0; k < b->exits; k++) {                        /* the ways to blocks that stay */
+            j68_exit *x = b->exit[k], **p;
+            if (x->code == x->stub || !(t = j68_find(x->pc))) continue;
+            for (p = &t->in; *p; p = &(*p)->next) if (*p == x) { *p = x->next; break; }
+        }
+        for (k = 0; k < b->pages; k++) {
+            j68_pref *r = (j68_pref *)(b + 1) + k, **p = &j68.page[(b->page + k) & (J68_PAGES - 1)], *o; int left = 0;
+            while ((o = *p)) {
+                if (o == r) { *p = o->next; continue; }
+                if (o->b->pc != J68_DEAD && o->b->page <= b->page + k && o->b->page + o->b->pages > b->page + k) left = 1;
+                p = &o->next;
+            }
+            if (!left) j68.map[b->page + k] = 0;
+        }
+    }
+    j68.gone++;
+}
+static uint8_t *j68_space(unsigned n)
+{
+    if (!j68.chunk || j68.used + n > J68_CHUNK) {
+        unsigned next = j68.chunk ? j68.at + 1 : 0;
+        if (j68.chunk) j68.fill[j68.at] = j68.used;
+        if (next >= j68.nuse) {
+            /* all are in use: more of them if the oldest is still young, or that one is emptied */
+            if (next >= j68.limit && j68.limit < J68_MOST / J68_CHUNK && frames - j68.since[0] < J68_SOON) j68.limit += 8;
+            if (j68.limit > J68_MOST / J68_CHUNK) j68.limit = J68_MOST / J68_CHUNK;
+            if (next < j68.limit && next == j68.nall) {
+                uint8_t *m = (uint8_t *)J68_NEW(J68_CHUNK);
+                if (m && m != (uint8_t *)-1) j68.all[j68.nall++] = m; else { if (!j68.nall) return NULL; j68.limit = j68.nall; }
+            }
+            if (next < j68.limit && next < j68.nall) j68.nuse = next + 1; else { next = 0; j68_evict(0); }
+        } else j68_evict(next);
+        j68.at = next; j68.chunk = j68.all[next]; j68.used = 0; j68.fill[next] = 0; j68.since[next] = frames;
+    }
+    return j68.chunk + j68.used;
 }
 static void j68_link(j68_exit *x, j68_block *b) { x->code = b->code; x->next = b->in; b->in = x; }
 /* x jumps back to t. Is that a loop that perhaps only waits? Then the way stays open and j68_run looks at each round */
@@ -1137,15 +1206,6 @@ static j68_block *j68_translate(F68 *s, uint32_t pc)
     unsigned i, n, count, entry, exits, size, npref;
     j68_block *b, *t;
     j68_pref *r;
-    if (j68.shut) {                                             /* code that runs once in a picture is left to Musashi; but what runs often has to be translated: begin anew */
-        uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
-        if (*w < 255) ++*w;
-        if (*w > J68_WARM + 100) j68.miss++;
-        if (frames - j68.shut < 16) return NULL;
-        if (j68.miss > 1000) { j68.shut = 0; j68.dropped = frames; j68_drop(); }
-        else { j68.shut = frames; memset(j68.warm, J68_WARM, sizeof j68.warm); j68.miss = 0; return NULL; }
-    }
-    if (pc < 0x800000 && j68.churn[pc >> 8 & (J68_PAGES - 1)] >= 60) return NULL;
     g->e = e; g->s = s;
     for (n = 0; n < J68_MAX; ) {
         j68_op *o = &g->op[n];
@@ -1171,7 +1231,7 @@ again:
     }
     g->next = n; g->t = -1; g->ncold = 0;
     e->n = e->np = e->nf = e->nc = 0; e->bad = 0;
-    for (count = i = 0; i < n; i++) if (g->op[i].k == K_BAD) g->op[i].cy = 0; else if (g->op[i].k != K_EXEC) count += g->op[i].cy;
+    for (count = i = 0; i < n; i++) if (g->op[i].k == K_BAD || g->op[i].k == K_SYS) g->op[i].cy = 0; else if (g->op[i].k != K_EXEC) count += g->op[i].cy;
     se_const(e, pc, 1); se_ldlit(e, se_word(e, J68_HOST(j68_x_exit)), 0); S_JMP(0); S_NOP();
     if (e->n & 1) S_NOP();
     entry = e->n;
@@ -1192,19 +1252,7 @@ again:
     size = se_size(e);
     a = g->op[n - 1].pc + g->op[n - 1].len; if (a == pc) a++;
     npref = pc >= 0x800000 ? 0 : ((a - 1) >> 8) - (pc >> 8) + 1;
-    if (!(to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) {
-        uint32_t t = frames;
-        if (j68.flushes && t - j68.dropped < J68_SOON * (1 + j68.limit * J68_CHUNK / J68_LIMIT)) {  /* more code than room: get more, or let Musashi do the rest for a while */
-            unsigned had = j68.limit;
-            if (j68.limit < J68_MOST / J68_CHUNK) j68.limit += 8;
-            if (j68.limit > J68_MOST / J68_CHUNK) j68.limit = J68_MOST / J68_CHUNK;
-            if (had < j68.limit && (to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) goto room;
-            j68.limit = had; j68.shut = t ? t : 1; j68.miss = 0; memset(j68.warm, J68_WARM, sizeof j68.warm); return NULL;
-        }
-        j68.dropped = t; j68_drop();
-        if (!(to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) return NULL;
-    }
-room:
+    if (!(to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) return NULL;
     b = (j68_block *)(void *)to; r = (j68_pref *)(b + 1); to = (uint8_t *)(((uintptr_t)(r + npref) + 31) & ~(uintptr_t)31);
     if (!se_done(e, to)) {
         if (n <= 2) return NULL;
@@ -1213,6 +1261,8 @@ room:
     }
     j68.used = (unsigned)((to + size - j68.chunk + 7) & ~7u);
     j68.blocks++;
+    b->size = (uint32_t)(j68.chunk + j68.used - (uint8_t *)b); b->page = pc >> 8; b->pages = (uint16_t)npref; b->exits = (uint16_t)exits;
+    if (g->op[n - 1].k == K_JMP && !g->op[n - 1].len && j68.need <= J68_WARM) { uint32_t q = g->op[n - 1].to; j68.warm[(q >> 1 ^ q >> 13) & 8191] = J68_WARM; }       /* only too long for one block: what follows runs as often */
     b->pc = pc; b->end = a; b->code = to + entry * 2; b->in = NULL; b->spin = 0;
     { j68_block **h = &j68.hash[(pc >> 1 ^ pc >> 12) & (J68_BLOCKS - 1)]; b->hnext = *h; *h = b; }
     for (i = 0; i < npref; i++) {
@@ -1223,7 +1273,7 @@ room:
     to += e->n * 2;
     for (i = 0; i < exits; i++) {
         j68_exit *x = (j68_exit *)(void *)(to + g->ext[i] * 4);
-        x->code = x->stub = to - e->n * 2 + g->stub[i];
+        x->code = x->stub = to - e->n * 2 + g->stub[i]; b->exit[i] = x;
         if ((t = j68_find(x->pc)) && !j68_waits(t, x)) j68_link(x, t);
     }
     J68_SYNC(to - e->n * 2, size);
@@ -1234,17 +1284,47 @@ room:
 void jit_trim(void)
 {
     if (j68.nall <= J68_LIMIT / J68_CHUNK) return;
-    j68_drop(); j68.limit = J68_LIMIT / J68_CHUNK; j68.shut = 0;
+    j68_drop(); j68.limit = J68_LIMIT / J68_CHUNK;
 #ifndef __linux__
     while (j68.nall > j68.limit) free(j68.all[--j68.nall]);
 #endif
 }
 static void j68_init(void)
 {
-    j68.ram = RAM_SIZE; j68.limit = J68_LIMIT / J68_CHUNK;
+    j68.need = J68_WARM; j68.ram = RAM_SIZE; j68.limit = J68_LIMIT / J68_CHUNK;
     j68.map = code_map = (uint8_t *)calloc(1, (RAM_SIZE >> 8) + 2);
     cs.map = j68.map; cs.m = ram;
     j68_empty();
+}
+#ifdef J68_COUNT                                                /* tests: what Musashi has to do, and why: cold, never translated, left from a block */
+#include <stdio.h>
+static uint16_t *j68_n[3]; static uint32_t j68_all[3], j68_why[3];
+static void j68_count(int why, uint32_t pc)
+{
+    const uint8_t *p = j68_at(&cs, pc);
+    if (!j68_n[0]) { int i; for (i = 0; i < 3; i++) j68_n[i] = (uint16_t *)calloc(0x10000, 2); }
+    if (!why) j68_why[pc < 0x800000 && j68.churn[pc >> 8 & (J68_PAGES - 1)] >= 60 ? 1 : 2]++;
+    if (p) { j68_all[why]++; if (j68_n[why][p[0] << 8 | p[1]] < 65535) j68_n[why][p[0] << 8 | p[1]]++; }
+}
+void j68_counted(int show)
+{
+    int i, k; unsigned o;
+    if (show) printf("COUNT cold: %u evicted, %u of %u chunks, need %u, changes %u, new %u\n", j68.gone, j68.nuse, j68.limit, j68.need, (unsigned)j68_why[1], (unsigned)j68_why[2]); memset(j68_why, 0, sizeof j68_why);
+    for (i = 0; i < 3 && j68_n[0]; i++) {
+        if (show) printf("COUNT %d all %u:", i, (unsigned)j68_all[i]);
+        for (k = 0; show && k < 14; k++) { unsigned m = 0; for (o = 1; o < 65536; o++) if (j68_n[i][o] > j68_n[i][m]) m = o; if (j68_n[i][m]) printf(" %04x %u", m, j68_n[i][m]); j68_n[i][m] = 0; }
+        if (show) printf("\n"); memset(j68_n[i], 0, 131072); j68_all[i] = 0;
+    }
+}
+#else
+#define j68_count(a, b) (void)0
+#endif
+/* while there is more code than room: how often something runs counts by the picture; and after a while the next try */
+static void j68_relax(void)
+{
+    static uint32_t last; unsigned i;
+    if (frames - last >= 16) { last = frames; for (i = 0; i < sizeof j68.warm; i++) j68.warm[i] /= 2; }
+    if (frames - j68.pressed >= 64) { j68.pressed = frames; j68.need /= 2; if (j68.need < J68_WARM) j68.need = J68_WARM; }
 }
 static void j68_run(void)
 {
@@ -1253,22 +1333,26 @@ static void j68_run(void)
     if (!(++j68.runs & 0x3FFF)) { unsigned i; for (i = 0; i < J68_PAGES; i++) j68.churn[i] /= 2; }
     while (s->left > 0) {
         uint32_t pc = s->pc;
-        unsigned drops = j68.flushes;
+        unsigned drops = j68.flushes + j68.gone;
         j68_block *b = NULL;
         if (j68.ones[pc >> 1 & 255].pc == pc) { const uint8_t *p = j68_at(s, pc); if (p && (p[0] << 8 | p[1]) == j68.ones[pc >> 1 & 255].op) { j68.one = 1; goto musashi; } }
         b = j68_find(pc);
         if (!b) {
             uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
-            if (j68.when != frames) { j68.when = frames; j68.made = 0; }
-            if (*w >= (j68.made < J68_EACH || j68.shut ? J68_WARM : J68_HOT)) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
+            if (j68.when != frames) { j68.when = frames; j68.made = 0; if (j68.need > J68_WARM) j68_relax(); }
+            unsigned need = j68.need;
+            if (need < J68_HOT && j68.made >= J68_EACH) need = J68_HOT;
+            if (need < J68_OFTEN && j68_churns(pc)) need = J68_OFTEN;
+            if (*w >= need) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
             if (!b) {                                           /* up to the next jump */
                 unsigned k;
                 if (j68.one) { const uint8_t *p = j68_at(s, pc); if (p) { j68.ones[pc >> 1 & 255].pc = pc; j68.ones[pc >> 1 & 255].op = (uint16_t)(p[0] << 8 | p[1]); } }
 musashi:
                 link = NULL;
                 m68k_from_state();
-                for (k = j68.one ? 23 : 0; k < 24 && s->left > 0; k++) {
+                for (k = j68.one ? 199 : 0; k < 200 && s->left > 0; k++) {
                     uint32_t p = s->pc;
+                    j68_count(j68.one, p);
                     m68k_cd32_step();
                     if (s->pc < p || s->pc > p + 12) break;
                 }
@@ -1277,22 +1361,23 @@ musashi:
                 continue;
             }
         }
-        if (link && drops == j68.flushes && j68_waits(b, link)) {
+        if (link && drops == j68.flushes + j68.gone && j68_waits(b, link)) {
             int n = poll_spin(pc);
             if (n > 0) { if (b->spin != 32) b->spin = 32; if ((s->left -= n << 2) < 0) s->left = 0; if (!s->left) return; }
             else if (!--b->spin) b->spin = -1;
-        } else if (link && drops == j68.flushes) j68_link(link, b);
+        } else if (link && drops == j68.flushes + j68.gone) j68_link(link, b);
         else { j68_jumpto *t = &j68_table[pc >> 1 & (J68_HASH - 1)]; t->pc = pc; t->code = b->code; }
-        s->link = 0; s->bail = 0; drops = j68.flushes;
+        s->link = 0; s->bail = 0; drops = j68.flushes + j68.gone;
 #ifdef J68_WHERE
         { static unsigned n; if (n++ > J68_WHERE) printf("%x>%p m %p map %p\n", (unsigned)pc, b->code, s->m, s->map); }
 #endif
         j68_enter(b->code, s);
         J68_LOG("block %x -> pc %x left %d bail %x n %x z %x v %x c %x x %x\n", pc, s->pc, s->left, s->bail, s->n, s->z, s->v, s->c, s->x);
-        link = drops == j68.flushes ? (j68_exit *)(uintptr_t)s->link : NULL;
+        link = drops == j68.flushes + j68.gone ? (j68_exit *)(uintptr_t)s->link : NULL;
         if (link && link->code != link->stub) link = NULL;
         if (s->bail) {
             link = NULL;
+            j68_count(2, s->pc);
             m68k_from_state(); m68k_cd32_step(); m68k_to_state();
             if (m68k_cd32_stopped()) { if (s->left > 0) s->left = 0; return; }
         }

@@ -243,22 +243,40 @@ static void __attribute__((noinline)) four(uint32_t *w, const uint32_t *const *p
     h = w[3]; w[3] = (h & ~m) | (f >> 4 & m); w[7] = (h & m) << 4 | (f & m);
 }
 /* ---- a whole line at once: 32 pixels in each step, from the planes to their colours */
-static void __attribute__((noinline)) direct(uint16_t *o, int bytes, const uint16_t *c)
+static const uint32_t *pl[8];           /* the planes of this line, each from a multiple of 4 on */
+/* k: so many pixels the planes of `late` (a bit each) come after the others */
+static void planes_ready(int bytes, int k, unsigned late)
 {
     static const uint32_t none[80];
-    static uint32_t even[8][64] __attribute__((aligned(32)));
-    const uint32_t *p[8];
-    int i, n = (bytes + 3) >> 2, k = L.planes;
+    static uint32_t even[8][80] __attribute__((aligned(32)));
+    int i, n = (bytes + 3) >> 2;
     for (i = 0; i < 8; i++) {
         const uint8_t *q = ram + L.pt[i];
-        if (i >= k) { p[i] = none; continue; }
+        if (i >= L.planes) { pl[i] = none; continue; }
         if (L.pt[i] + (uint32_t)bytes + 4 > CHIP_SIZE) q = ram;
-        if ((uintptr_t)q & 3) {
+        if (k) {                                                /* moved by bits; what is behind the line is 0 */
+            uint32_t *d = even[i]; const uint16_t *a = (const uint16_t *)(const void *)q; int m = bytes >> 1, to = (bytes + (k + 7) / 8 + 3) >> 2, j;
+            uint32_t was = 0; const int s = late >> i & 1 ? k : 0;
+            for (j = 0; j < s >> 5; j++) *d++ = 0;
+            for (; j < to; j++) {
+                uint32_t v = 0; const int b = s & 31;
+                if (m >= 2) { v = (uint32_t)BE16(a[0]) << 16 | BE16(a[1]); a += 2; m -= 2; } else if (m) { v = (uint32_t)BE16(a[0]) << 16; m = 0; }
+                { uint32_t o = b ? was << (32 - b) | v >> b : v; *d++ = BE32(o); }
+                was = v;
+            }
+            pl[i] = even[i];
+        } else if ((uintptr_t)q & 3) {
             const uint16_t *a = (const uint16_t *)(const void *)q, *e = a + n * 2; uint16_t *d = (uint16_t *)(void *)even[i];
             while (a < e) { d[0] = a[0]; d[1] = a[1]; d += 2; a += 2; }
-            p[i] = even[i];
-        } else p[i] = (const uint32_t *)(const void *)q;
+            pl[i] = even[i];
+        } else pl[i] = (const uint32_t *)(const void *)q;
     }
+}
+/* n times 32 pixels from the i-th on */
+static void __attribute__((noinline)) direct(uint16_t *o, int at, int n, const uint16_t *c)
+{
+    const uint32_t *p[8]; int i; const int k = L.planes;
+    for (i = 0; i < 8; i++) p[i] = pl[i] + at;
     if (k <= 4 && !((uintptr_t)o & 2)) {
         /* two pixels are one of 256: a table of pairs, if the colours stay for a while */
         static uint32_t pair[256], sum_ = 1, of; static int calm; const uint32_t now_ = c == R.c565 ? 0 : tables;
@@ -314,6 +332,29 @@ static int delay(unsigned c, int z, int r)
 }
 static void sprites_draw(uint16_t *out, int r, int raw0, int from, int to);
 
+/* the numbers of the pixels, but only where sprites are, which have to know what is in front of them */
+static void under_sprites(uint8_t *px, int x, int bytes, int r)
+{
+    uint32_t done = 0; int i, n = (bytes + 3) >> 2; const int end = x + bytes * 8;
+    for (i = 0; i < nvis; i++) {
+        int a = (vis[i].x0 - X0) * r, b = a + vis[i].w * 8 * r + 1;
+        if (a < 0) a = 0; if (b > XN * r) b = XN * r;
+        if (a < b) memset(px + a, 0, (size_t)(b - a));
+    }
+    for (i = 0; i < nvis; i++) {
+        int a = (vis[i].x0 - X0) * r, b = a + vis[i].w * 8 * r + 1, g;
+        if (a < 0) a = 0; if (b > XN * r) b = XN * r;
+        if (b > end) b = end;
+        if (a < x) a = x;
+        if (a >= b) continue;
+        for (g = (a - x) >> 5; g <= (b - 1 - x) >> 5 && g < n; g++) if (!(done >> g & 1)) {
+            uint32_t w[8]; uint8_t *o = px + x + g * 32; int j, k;
+            done |= 1u << g;
+            if (L.planes > 4) four(w, pl, g); else four_low(w, pl, g);
+            for (j = 0; j < 8; j++) { uint32_t v = w[j]; for (k = 0; k < 4; k++, v >>= 8) if (o + j + k * 8 < px + end) o[j + k * 8] = (uint8_t)v; }
+        }
+    }
+}
 static void used_area(int y)
 {
     int hs = C.diwstrt & 255, he = (C.diwstop & 255) | 256;
@@ -374,33 +415,65 @@ void lisa_line(void)
         for (i = 0; i < L.n && L.e[i].h * 2 < L.ddf * 2 + 16; i++) if (L.e[i].r == 0x102) c1 = L.e[i].v;
         d1 = delay((c1 & 0x0F) | (c1 & 0x0C00) | (c1 & 0x300), 0, r); d2 = delay((c1 >> 4 & 0x0F) | (c1 >> 4 & 0x0C00) | (c1 >> 4 & 0x300), 0, r);
         start *= r;
-        fast = !touch && L.res < 2 && (d1 == d2 || L.planes < 2) && !(R.con0 & 0x800) && start + d1 > -192;
-        {                                                       /* sprites in front of everything are laid over it afterwards */
-            int front = (int)(R.con2 & 7) < (int)(R.con2 >> 3 & 7) ? (int)(R.con2 & 7) : (int)(R.con2 >> 3 & 7);
-            for (i = 0; fast && i < L.n; i++) { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) { if ((int)(g - 0x140) >> 4 >= front) fast = 0; } else if ((L.e[i].h * 2 + 1 - X0) * r < wx1) fast = 0; }
-            for (i = 0; fast && i < 8; i++) if (R.s[i].armed && i >> 1 >= front) fast = 0;
+        fast = !touch && L.res < 2 && !(R.con0 & 0x800) && start + (d1 < d2 ? d1 : d2) > -192;
+        {                                                       /* how many pieces has it? */
+            int k = 0, was = -1;
+            for (i = 0; fast && i < L.n; i++) {
+                const unsigned g = L.e[i].r; int at;
+                if ((g >= 0x140 && g < 0x180) || g == 0x102) continue;
+                at = (L.e[i].h * 2 + 1 - X0) * r;
+                if (at >= wx1) break;
+                if (g == 0x100 && L.e[i].v & 0x800) fast = 0;
+                if (at > wx0 && at != was && (was = at, ++k > 8)) fast = 0;
+            }
         }
-        if (fast && (R.con0 >> 12 & 7 || R.con0 & 16) && !((R.con3 & 0x20) && (R.con0 & 1))) {
-            /* the whole line in one go */
-            int bpu = (R.con0 >> 12 & 7) | (R.con0 >> 1 & 8); const uint16_t *t = colours(bpu, bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6);
-            uint16_t bg = R.c565[0], none = t[0];
-            x = start + d1; most = (XN * r - x) / 8 + 1; if (bytes > most) bytes = most;
-            if (bytes > 0 && wx1 > wx0) {
-                direct(out + x, bytes, t);
-                for (i = wx0; i < x; i++) out[i] = none;
-                for (i = x + bytes * 8; i < wx1; i++) out[i] = none;
-            } else for (i = wx0; i < wx1; i++) out[i] = none;
-            for (i = 0; i < wx0; i++) out[i] = bg;
-            for (x = wx1, i = 0; ; i++) {                       /* behind the window the ground may still change */
-                int to = i < L.n ? (L.e[i].h * 2 + 1 - X0) * r : XN * r;
-                if (to > XN * r) to = XN * r;
-                bg = (R.con3 & 0x20) && (R.con0 & 1) ? 0 : R.c565[0];
-                for (; x < to; x++) out[x] = bg;
-                if (i == L.n) break;
-                { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, L.e[i].h * 2); else apply(g, L.e[i].v); }
+        if (fast) {
+            const int late = L.planes > 1 ? d1 < d2 ? d2 - d1 : d1 - d2 : 0, w = XN * r;
+            int e = 0, from = 0, n;
+            x = start + (late && d2 < d1 ? d2 : d1); most = (w - x) / 8 + 1; if (bytes > most) bytes = most;
+            if (bytes < 0) bytes = 0;
+            planes_ready(bytes, late, d1 < d2 ? 0xAA : 0x55);
+            if (late) { bytes += (late + 7) / 8; if (bytes > most) bytes = most; }
+            n = (bytes + 3) >> 2;
+            while (from < w || e < L.n) {
+                int to = w, a, b; uint16_t bg;
+                for (; e < L.n; e++) {
+                    const unsigned g = L.e[e].r; const int at = (L.e[e].h * 2 + 1 - X0) * r;
+                    if (g >= 0x140 && g < 0x180) { sprite_write(g, L.e[e].v, L.e[e].h * 2); continue; }
+                    if (at > from && from < w && g != 0x102) { to = at < w ? at : w; break; }
+                    apply(g, L.e[e].v);
+                }
+                if (from >= w) { if (e >= L.n) break; continue; }
+                {
+                    const int bpu = (R.con0 >> 12 & 7) | (R.con0 >> 1 & 8);
+                    bg = (R.con3 & 0x20) && (R.con0 & 1) ? 0 : R.c565[0];
+                    a = wx0 > from ? wx0 : from; b = wx1 < to ? wx1 : to;
+                    if (!bpu || a >= b) a = b = to;
+                    for (i = from; i < a; i++) out[i] = bg;
+                    if (a < b) {
+                        const uint16_t *t = colours(bpu, bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6); const uint16_t none = t[0];
+                        int g0 = a > x ? (a - x) >> 5 : 0, g1 = b > x ? (b - x + 31) >> 5 : 0, k;
+                        if (g1 > n) g1 = n;
+                        if (g0 < g1) {                          /* what the piece before has drawn stays */
+                            uint16_t keep[32]; const int at = x + g0 * 32, m = a - at;
+                            for (k = 0; k < m; k++) keep[k] = out[at + k];
+                            direct(out + at, g0, g1 - g0, t);
+                            for (k = 0; k < m; k++) out[at + k] = keep[k];
+                        }
+                        for (i = a; i < x && i < b; i++) out[i] = none;
+                        for (i = x + bytes * 8 > a ? x + bytes * 8 : a; i < b; i++) out[i] = none;
+                    }
+                    for (i = b; i < to; i++) out[i] = bg;
+                }
+                from = to;
             }
             for (i = 0; i < 8; i++) show(i, 2000);
-            if (nvis) sprites_draw(out, r, 0, wx0, wx1);
+            if (nvis) {
+                const int front = (int)(R.con2 & 7) < (int)(R.con2 >> 3 & 7) ? (int)(R.con2 & 7) : (int)(R.con2 >> 3 & 7); int need = R.con0 >> 10 & 1;
+                for (i = 0; i < nvis; i++) if (vis[i].n >> 1 >= front) need = 1;
+                if (need) under_sprites(px, x, bytes, r);
+                sprites_draw(out, r, need, wx0, wx1);
+            }
             used_area(y); video_line(y, r, LINE);
             return;
         }

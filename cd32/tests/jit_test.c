@@ -8,6 +8,7 @@ int poll_shape(unsigned a, unsigned b) { (void)a; (void)b; return 0; }
 int poll_spin(unsigned a) { (void)a; return 0; }
 void poll_irq(void) {}
 #define J68_WARM 2
+#define J68_OFTEN 3
 #include "../sys/cpu.c"
 uint32_t frames;
 #undef top
@@ -50,7 +51,8 @@ static void make(void)
         uint32_t op = rnd() & 0xFFFF;
         j68_op o;
         for (i = 0; i < 12; i++) w[i] = (uint8_t)rnd();
-        switch (rnd() % 13) {
+        switch (rnd() % 14) {
+        case 13: { static const uint16_t t[] = { 0x4E40, 0x4E73, 0x40C0, 0x46C0, 0x007C, 0x027C, 0x0A7C, 0x4E60, 0x4E68, 0x4E77, 0x4E74, 0x46FC, 0x40E7, 0x46DF }; unsigned k = rnd() % 14; op = t[k] | (k == 0 ? rnd() & 15 : k == 2 || k == 3 || k == 7 || k == 8 ? rnd() & 7 : 0); if (rnd() % 4) w[2] |= 0x20; w[2] &= 0x27; break; }
         case 0: op = 0x6000 | (op & 0xF00) | (uint8_t)((rnd() % 100 - 50) & ~1); break;
         case 1: op = 0x4E75; if (rnd() % 8) continue; break;
         case 2: { static const uint16_t t[] = { 0x48E7, 0x4CDF, 0x4E50, 0x4E58, 0x4EA8, 0x4EB9, 0x51C8, 0x50C0, 0x4840, 0x4880, 0x48C0, 0x49C0, 0xC140, 0xD180, 0x4C40, 0x4C00 }; op = t[rnd() % 16] | (rnd() % 3 ? 0 : rnd() & 7); if (op >> 3 == 0x4E75 >> 3) continue; break; }
@@ -68,7 +70,7 @@ static void make(void)
         j68_decode(w, CODE + n, &o);
         if (o.k == K_BAD) continue;
         if (o.k == K_EXEC && rnd() % 2) continue;
-        if (o.k >= K_JCC && o.k != K_JCC && o.k != K_DBCC && rnd() % 4) continue;
+        if (o.k >= K_JCC && o.k != K_JCC && o.k != K_DBCC && o.k != K_SYS && rnd() % 4) continue;
         if ((o.k == K_JCC || o.k == K_JMP || o.k == K_BSR || o.k == K_DBCC) && (o.to - CODE >= LEN - 32 || (o.to & 1))) continue;
         if (o.d.r == 15 && (o.k == K_MOVEA || o.k == K_ALUA || o.k == K_LEA || o.k == K_EXG) && rnd() % 30) continue;
         for (i = 0; i < 2; i++) { j68_ea *a = i ? &o.d : &o.s; if (a->k == E_ABS && a->v - DATA > 0xB000 && a->v < 0xD00000) break; if (a->k == E_IDX && rnd() % 3) break; }
@@ -105,7 +107,7 @@ int main(int argc, char **argv)
     for (i = 0; i < ROM_SIZE; i++) { rom[i] = (uint8_t)rnd(); ext[i] = (uint8_t)rnd(); }
     for (i = 0; i < count && bad < 5; i++) {
         cpu_state a, b; uint32_t sra, srb, n, suma, k, max;
-        if (!(i & 7)) { for (k = 0; k < TOP; k += 4) wr32(ram + k, rnd()); for (k = 0; k < 256; k++) wr32(ram + k * 4, CODE + (rnd() & 0xFFE)); make(); cpu_drop(); }
+        if (!(i & 7)) { for (k = 0; k < TOP; k += 4) wr32(ram + k, rnd()); for (k = 0; k < 256; k++) wr32(ram + k * 4, CODE + (rnd() & 0xFFE)); make(); code_written(0, TOP); }
         else { uint32_t at = DATA + (rnd() & 0x3FFE), q = rnd() % 64; for (k = 0; k < q; k++) ram[at + k] = (uint8_t)rnd(); }
         reset_sr();
         for (k = 0; k < 16; k++) cs.r[k] = k < 8 ? (rnd() & 1 ? rnd() : rnd() % 300 - 100) : DATA + (rnd() % 0x4000 & ~(rnd() % 8 ? 3u : 1u));
@@ -151,10 +153,10 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
-        cpu_drop();
+        if ((i & 7) == 7 || memcmp(after + CODE, start + CODE, LEN) || memcmp(ram + CODE, start + CODE, LEN)) code_written(0, TOP);       /* else the next program finds the blocks of this one */
         memcpy(ram, start, TOP);
         if (i & 1) memcpy(ram, after, CODE);
     }
-    printf("%lu programs, %lu instructions, %lu went astray (not compared), %lu changed themselves (%lu of them differ), %lu differ; %u blocks translated\n", i, steps, lost, selfs, selfbad, bad, j68.blocks);
+    printf("%lu programs, %lu instructions, %lu went astray (not compared), %lu changed themselves (%lu of them differ), %lu differ; %u blocks translated, %u times the oldest went\n", i, steps, lost, selfs, selfbad, bad, j68.blocks, j68.gone);
     return bad != 0;
 }

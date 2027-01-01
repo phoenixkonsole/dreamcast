@@ -19,7 +19,7 @@ unsigned int m68k_read_disassembler_32(unsigned int a) { return m68k_read_memory
 
 #ifdef CD32_JIT
 void m68k_from_state(void); void m68k_to_state(void); void m68k_cd32_step(void); void m68k_cd32_check(void); void m68k_cd32_table(void);
-int m68k_cd32_wants(void), m68k_cd32_stopped(void);
+int m68k_cd32_wants(void), m68k_cd32_stopped(void), m68k_cd32_trap(int slow);
 extern uint8_t m68k_cycles[0x10000];
 #undef top
 #include "jit.h"
