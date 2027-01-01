@@ -301,7 +301,7 @@ typedef struct {
 	Square *sq;
 	struct Names { u32 at, sum, uses, cells; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet; cells: for where their dots are, modulo 32 */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
-	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
+	int numbers, group, plain, pause; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns, span, busy;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots. To forget what is not in use any more, all is looked through after so many turns (span); busy: many dots were new since then */
 	u32 filled;                               /* the last picture that needed all of this size */
@@ -405,7 +405,7 @@ static int make_numbers(const Layer *l, u32 base, u32 pitch, int flip, int sub) 
 static u32 format_for(const Layer *l) { return l->i.colornumber | l->i.coloroffset << 4 | l->i.isbitmap << 16 | l->i.supplementdata << 17; }
 static int numbers_for(const Layer *l, const Ring *g) {
 	if (l->i.colornumber > 1 || (l->cc && l->i.specialcolormode == 3)) return 0;
-	return !(g->plain && g->plain_for == format_for(l) && frame_no - g->plain_at < 600);
+	return !(g->plain && g->plain_for == format_for(l) && frame_no - g->plain_at < (u32)g->pause);
 }
 /* makes a square. base: its first byte, pitch: from line to line, flip: 1 horizontal, 2 vertical */
 static u8 used_colors;
@@ -777,7 +777,11 @@ static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 		if (g->group < 0) return 2;
 		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
 	}
-	g->plain = 1; g->plain_for = format_for(l); g->plain_at = frame_no;
+	/* Often that is only so for a moment, while a scene is built up. So it is soon tried again, and later each time it is in vain: colours cost far
+	 * more when they change (the ground of the Jo Engine's fighters: 5300 squares each time, for as long as it lasted) */
+	const u32 is = format_for(l);
+	g->pause = g->plain && g->plain_for == is && frame_no - g->plain_at < (u32)g->pause * 4 ? (g->pause < 640 ? g->pause * 2 : 640) : 20;
+	g->plain = 1; g->plain_for = is; g->plain_at = frame_no;
 	return ring_shape(g, g->lw, g->lh, 0) && update(l, g, x0, y0, x1, y1);
 }
 static inline Head head_of(const Layer *l, const Ring *g, int where, int blend) {

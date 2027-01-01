@@ -7,6 +7,7 @@
 #include "sh2int.h"
 #include "vdp1.h"
 #include "vdp2.h"
+#include "scsp.h"
 #include "cdbase.h"
 #include "m68kc68k.h"
 #include "peripheral.h"
@@ -124,7 +125,7 @@ static void program(int size) {
 #ifndef FIRST
 #define FIRST 0
 #endif
-static u8 *areas[3]; static u8 *before[3], *after[3];
+static u8 *areas[4]; static u8 *before[4], *after[4];
 static sh2regs_struct start(int mix) {
 	static const u32 base[] = { 0x06020C00, 0x26021800, 0x00228C00, 0x20229800, 0x25E00C00, 0xC0000400 };
 	sh2regs_struct r; memset(&r, 0, sizeof r);
@@ -135,8 +136,8 @@ static sh2regs_struct start(int mix) {
 	return r;
 }
 static u8 cache[2][0x1000];
-static void snapshot(u8 **to) { memcpy(cache[to == after], MSH2->DataArray, 0x1000); for (int i = 0; i < 3; i++) memcpy(to[i], areas[i], DATA / 2); }
-static void restore(void) { memcpy(MSH2->DataArray, cache[0], 0x1000); for (int i = 0; i < 3; i++) memcpy(areas[i], before[i], DATA / 2); }
+static void snapshot(u8 **to) { memcpy(cache[to == after], MSH2->DataArray, 0x1000); for (int i = 0; i < 4; i++) memcpy(to[i], areas[i], DATA / 2); }
+static void restore(void) { memcpy(MSH2->DataArray, cache[0], 0x1000); for (int i = 0; i < 4; i++) memcpy(areas[i], before[i], DATA / 2); }
 
 static int differs(sh2regs_struct r, int say) {
 	SH2_struct *c = MSH2; sh2regs_struct a, b;
@@ -149,7 +150,7 @@ static int differs(sh2regs_struct r, int say) {
 	b = c->regs;
 	a.jT = b.jT = a.jCond = b.jCond = a.jTmp = b.jTmp = 0;
 	int differ = memcmp(&a, &b, sizeof a), where = -1;
-	for (int i = 0; i < 3 && where < 0; i++) if (memcmp(after[i], areas[i], DATA / 2)) for (int j = 0; j < DATA / 2; j++) if (after[i][j] != areas[i][j]) { where = i << 20 | j; break; }
+	for (int i = 0; i < 4 && where < 0; i++) if (memcmp(after[i], areas[i], DATA / 2)) for (int j = 0; j < DATA / 2; j++) if (after[i][j] != areas[i][j]) { where = i << 20 | j; break; }
 	if (where < 0 && memcmp(cache[1], c->DataArray, 0x1000)) where = 0xC0000;
 	if (say) {
 		if (where >= 0) printf("  memory %x\n", where);
@@ -224,6 +225,38 @@ static int special(void) {
 		r = start(0); r.PC = CODE; r.R[places_of[0]] = from >> k << k; r.R[places_of[1]] = to >> k << k; r.R[places_of[2]] = 1 + in(in(2) ? 12 : 3500 >> k);
 		snapshot(before);
 		if (differs(r, 0)) { restore(); bad++; printf("a loop that copies, %d: %08lx to %08lx, %lx of %d\n", i, (long)r.R[places_of[0]], (long)r.R[places_of[1]], (long)r.R[places_of[2]], 1 << places_of[3]); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
+	}
+	/* the same as the libraries have them: upwards or downwards, and ended by a counter, by a number of rounds or bytes, or by the last address */
+	for (int i = 0; i < 6000 && bad < 6; i++) {
+		static int size, fill, down, end, step, g[6];           /* g: from, to, value, counter, its end, one more that counts */
+		if (!(i % 10)) {
+			size = in(3); fill = !in(4); down = in(2); end = in(8); step = in(2) ? 1 : 1 + in(9); int n = 0;
+			for (int k = 0; k < 6; k++) { again2: g[k] = in(15); for (int j = 0; j < k; j++) if (g[j] == g[k]) goto again2; }
+			u16 c[16]; const int by = 1 << size, late = in(2), more = in(3); int added = 0;
+			const u16 add_to = 0x7000 | g[1] << 8 | by, add_count = 0x7000 | g[3] << 8 | (end == 1 || end == 2 ? 255 : step);
+			if (end > 2 && end < 7 && in(2)) { c[n++] = add_count; added = 1; }
+			if (!fill) { if (down) c[n++] = 0x7000 | g[0] << 8 | (-by & 255); c[n++] = 0x6000 | g[2] << 8 | g[0] << 4 | size | (down ? 0 : in(2) * 4); if (!down && !(c[n - 1] & 4)) c[n++] = 0x7000 | g[0] << 8 | by; }
+			const u16 store = 0x2000 | g[1] << 8 | g[2] << 4 | size | down << 2; int stored = end == 7 || !late;
+			if (stored) c[n++] = store;
+			if (end == 7 && !down) c[n++] = add_to;
+			if (end == 1 || end == 2 || (end > 2 && end < 7 && !added)) c[n++] = add_count;
+			if (more == 1) c[n++] = 0x7000 | g[5] << 8 | (1 + in(120));
+			int met = 0, slot = 9;
+			if (!end || (end == 7 && down)) c[n++] = 0x4010 | g[3] << 8;
+			else if (end == 1) c[n++] = 0x4011 | g[3] << 8, met = 1;
+			else if (end == 2) c[n++] = 0x4015 | g[3] << 8, met = 1;
+			else { const int a = end == 7 ? g[1] : g[3], b = g[4], k = in(4); met = in(2); c[n++] = 0x3000 | (k & 1 ? 3 : 2) | (k & 2) << 1 | (met ? b << 8 | a << 4 : a << 8 | b << 4); }
+			if (more == 2) slot = 0x6003 | g[5] << 8 | g[1] << 4;
+			if (!stored) { if (down) slot = store; else { c[n++] = store; slot = add_to; } } else if (!down && end != 7) { if (in(2)) slot = add_to; else c[n++] = add_to; }
+			c[n] = (met ? 0x8D00 : 0x8F00) | (-(n + 2) & 255); n++; c[n++] = slot; c[n++] = 0xAFFE; c[n++] = 9; code(c, n);
+		}
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25F00000 - 0x1000, 0x25A00000, 0x05A00000 };
+		const u32 from = where[in(4)] + 400 + in(0x1400), to = in(4) ? where[in(7)] + 0x1000 * down + in(0x1400) : from + in(200) - 100, rounds = in(in(2) ? 12 : 3000 >> size);
+		r = start(0); r.PC = CODE; r.R[g[0]] = (from + 0x800 * down) >> size << size; r.R[g[1]] = to >> size << size; r.R[g[3]] = !end || end < 3 || end == 7 ? rounds + (!end || end == 7) : in(3) ? in(5) : 0x7FFFFFFF - in(5);
+		r.R[g[4]] = end == 7 ? r.R[g[1]] + (rounds << size) : r.R[g[3]] + rounds * step;
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop of a library, %d: %08lx to %08lx, %lx and %lx of %d\n", i, (long)r.R[g[0]], (long)r.R[g[1]], (long)r.R[g[3]], (long)r.R[g[4]], 1 << size); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
+		if (i == 5999) printf("loops that copy: %d rounds at once\n", jit_stats.copied);
 	}
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
@@ -360,8 +393,8 @@ static int dma_test(void) {
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
-	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
-	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
+	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram; areas[3] = SoundRam;
+	for (int i = 0; i < 4; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
 	bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }

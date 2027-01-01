@@ -496,8 +496,12 @@ int main(void) {
 		 * So that is saved first, for two seconds after the last delay. Then the speed of both SH-2: down at once, the further behind the
 		 * more, and up again slowly: hard parts often come back after a second */
 		if (late > (s64)step) saturn_coarse = 120; else if (saturn_coarse) saturn_coarse--;
-		if (late > (s64)step && skipped == 3) { saturn_clock -= late > 3 * (s64)step ? 16 : 6; if (saturn_clock < SLOWEST) saturn_clock = SLOWEST; }
-		else if (late < (s64)step && saturn_clock < 256 && frames & 1) saturn_clock++;
+		/* Only if leaving pictures out is not enough, that is if four do not make up for one. After one long picture, as when a scene is loaded,
+		 * they do. Less speed right then did harm: a program that has to begin with it may never get done in time (the fighters of the Jo Engine) */
+		static s64 was; static int behind;
+		if (late <= (s64)step) behind = 0; else if (!behind) { behind = 1; was = late; }
+		else if (skipped == 3) { if (was - late < (s64)step) { saturn_clock -= late > 3 * (s64)step ? 16 : 6; if (saturn_clock < SLOWEST) saturn_clock = SLOWEST; } was = late; }
+		if (late < (s64)step && saturn_clock < 256 && frames & 1) saturn_clock++;
 		if (late > 200000) due = now;
 		due += step;
 		if (!saturn_skip) show_note();
