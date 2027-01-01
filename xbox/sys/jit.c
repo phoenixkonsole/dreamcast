@@ -263,6 +263,7 @@ static int shifts(int k) {
 static void push(int r) { NM(0x2006, 12, r); }
 
 #include "jit_fpu.h"
+#include "jit_simd.h"
 /* one instruction; 0: the interpreter has to do it */
 static int one(int k) {
 	const Ins *i = &op_[k].i; int o = i->op, n = size_of(i), g = i->reg; Ad a; u32 next = i->next, to = next + i->imm;
@@ -276,7 +277,7 @@ static int one(int k) {
 	case 0xA3: case 0xBA: if (i->mod != 3 || n != 4 || (o == 0xBA && (i->reg & 3))) return 0; if (o == 0xBA) { imm(1u << (i->imm & 31), 2); NM(0x2008, G[i->rm], 2); } else { O(0xE21F); NM(0x2009, 2, G[g]); O(0xE101); NM(0x400D, 1, 2); NM(0x2008, G[i->rm], 1); } t_inverted = 1; return 1;
 	case 0xA4: case 0xAC: { int c = i->imm & 31; if (n != 4 || need[k + 1] || i->mod != 3) return 0; if (!c) return 1; int r = G[i->rm]; MOV(G[g], 1); shift_by(o == 0xA4 ? P_SHL : P_SHR, c, r); shift_by(o == 0xA4 ? P_SHR : P_SHL, 32 - c, 1); NM(0x200B, r, 1); wrote(i->rm); return 1; }
 	case 0x0D: case 0x18 ... 0x1F: return 1;
-	default: return 0; }
+	default: return simd(i); }
 	if ((o < 0x40 && (o & 7) < 6) || (o >= 0x80 && o < 0x86) || o == 0xA8 || o == 0xA9 || ((o == 0xF6 || o == 0xF7) && i->reg < 2)) return alu(k);
 	if ((o >= 0x40 && o < 0x50) || ((o == 0xFE || o == 0xFF) && i->reg < 2) || ((o == 0xF6 || o == 0xF7) && (i->reg == 2 || i->reg == 3))) return count(k);
 	if (o == 0xC0 || o == 0xC1 || (o >= 0xD0 && o < 0xD4)) return shifts(k);
@@ -363,7 +364,7 @@ static void *compile(u32 at) {
 	if (!ops) { Op *o = &op_[ops++]; memset(o, 0, sizeof *o); o->at = at; o->i.op = 0xCC; o->i.next = at + 1; }
 	plan(); int k = 0, closed = 0; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15;
 	for (; k < ops; k++) {
-		const Ins *in = &op_[k].i; int x87 = !in->map && in->op >= 0xD8 && in->op < 0xE0; if (ends(in)) fp_rest();
+		const Ins *in = &op_[k].i; int x87 = !in->map && in->op >= 0xD8 && in->op < 0xE0; if (ends(in) || is_simd(in)) fp_rest();
 		if (x87) {
 			if (first_top < 0) first_top = cpu.top;
 			if (fp.no || slow[k] || !fp_native(k)) { int d = fp_delta(in), t = fp.on ? fp.t : fp.guess; interpret(k); if (!in->map && in->op == 0xDF && in->mod != 3 && in->reg == 5) fp.whole = 1; if (d == 99) { fp.no = 1; fp.on = 0; } else fp.guess = fp.t = fp.tmem = (t + d) & 7; } goto long_;

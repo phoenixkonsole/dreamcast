@@ -271,6 +271,25 @@ S(jit_top_asm):
 	mov.l @r15+,r0
 	jmp @r0
 	nop
+/* r1: a function of C for MMX or SSE, r0 and r2: what it gets. r0 to r3, r7 and all fr are lost */
+	.align 2
+	.globl S(jit_two)
+S(jit_two):
+	sts.l pr,@-r15
+	mov.l r4,@-r15
+	mov.l r5,@-r15
+	mov r1,r3
+	mov r0,r4
+	mov r2,r5
+	TO_C
+	jsr @r3
+	nop
+	TO_JIT
+	mov.l @r15+,r5
+	mov.l @r15+,r4
+	lds.l @r15+,pr
+	rts
+	mov.l a_mask,r6
 /* r2: see x86_fist; r2, r1: the whole number. fpscr is for double numbers, and all other registers stay */
 	.align 2
 S(jit_fist_asm):

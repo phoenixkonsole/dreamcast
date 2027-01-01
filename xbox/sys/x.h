@@ -56,6 +56,7 @@ typedef struct {
 	u32 top; u32 is_whole;              /* 320: bit n: whole[n] counts */
 	u32 fcw, fsw, mxcsr, tag;           /* 328: tag: bit n: st[n] is in use */
 	u64 mm[8];                          /* 344 */
+	u32 tmp[4];                         /* for the recompiler */
 	u32 fs;                             /* where the KPCR is */
 
 } Cpu;
