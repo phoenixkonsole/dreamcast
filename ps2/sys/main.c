@@ -56,11 +56,11 @@ void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return 
 static void __attribute__((noreturn)) out_of_memory(void) { fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	const u32 a = *(volatile u32 *)0xFF00000C; u32 *e = &page_top[a >> 24][a >> 16 & 255]; const int jit = jit_is_code(c->pc);
-	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && (*e == WAITING || *e == AWAY)) {
+	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && (*e == WAITING || *e == AWAY || *e == ONDISC)) {
 		if (jit && code == EXC_DTLB_MISS_WRITE && *e == WAITING) {       /* zeros into memory that is not there: it would be full of them anyway */
 			const u16 i = *(u16 *)c->pc, k = i >> 12, f = i & 15; if ((k == 1 || (k == 2 && f < 3) || (k == 0 && f > 3 && f < 7)) && !c->r[i >> 4 & 15]) { c->pc += 2; zeros_skipped++; return; }
 		}
-		if (!page_comes(e)) c->pc = (u32)out_of_memory; return;
+		if (!page_comes(e, c)) c->pc = (u32)out_of_memory; return;
 	}
 	if (!jit) {
 		dbgio_printf("PS2 crash %x at %08lx pr %08lx, address %08lx, program of the PS2 at %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)a, (unsigned long)cpu.pc);
@@ -191,7 +191,7 @@ int ps2_open(const char *name, int flags) {
 	 struct stat st; if (!fstat(fd, &st) && S_ISDIR(st.st_mode)) { close(fd); return -1; }
 	file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].size = lseek(fd, 0, SEEK_END); file[i].have = 0; return i;
 }
-static int disc_read(int f, u8 *to, u32 n) {        /* through a place without the MMU: the drive sends to addresses of its own */
+static int disc_get(int f, u8 *to, u32 n) {         /* through a place without the MMU: the drive sends to addresses of its own */
 	if (!have && !(have = memalign(32, HAVE))) return -1; u32 got = 0; if (file[f].at >= file[f].size) return 0; if (n > file[f].size - file[f].at) n = file[f].size - file[f].at;
 	while (n) {
 		if (have_of != f || file[f].at - file[f].have_at >= file[f].have) {
@@ -200,6 +200,19 @@ static int disc_read(int f, u8 *to, u32 n) {        /* through a place without t
 		u32 o = file[f].at - file[f].have_at, k = file[f].have - o; if (k > n) k = n; memcpy(to, have + o, k); to += k; n -= k; got += k; file[f].at += k;
 	}
 	return got;
+}
+static int disc_read(int f, u8 *to, u32 n) {        /* of an image it is known where it comes from */
+	const u32 from = file[f].base + file[f].at; origin_before(to, n); const int r = disc_get(f, to, n); if (r > 0 && (file[f].base || f == image)) origin_read(to, r, from / 2048, from % 2048); return r;
+}
+/* Called when a program is in the middle of anything, also of the functions above: has its own file and its own place for what does not begin with a sector */
+int disc_part(u32 sector, u32 byte, u8 *to, u32 n) {
+	static int fd = -1; static u8 part[8192] __attribute__((aligned(32))); if (fd < 0) { char p[300]; path_to("DISC.ISO", p); fd = open(p, O_RDONLY); if (fd < 0) return 0; }
+	for (int k = 0; n; ) {
+		const int whole = !byte && !((u32)to & 31) && n >= 2048; const u32 most = whole ? n & ~2047u : sizeof part; if (lseek(fd, sector * 2048, SEEK_SET) < 0) return 0;
+		const int r = read(fd, whole ? to : part, most); if (r < 2048) { if (++k == 4) return 0; continue; }
+		u32 g = whole ? (u32)r & ~2047u : ((u32)r & ~2047u) - byte; if (g > n) g = n; if (!whole) memcpy(to, part + byte, g); to += g; n -= g; byte += g; sector += byte / 2048; byte %= 2048;
+	}
+	return 1;
 }
 int ps2_read(int f, void *to, u32 n) {
 	if (file[f].kind == 1) return disc_read(f, to, n);
@@ -319,10 +332,10 @@ int main(int argc, char **argv) {
 #ifdef STATS
 		if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
-			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
+			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back, %lu left to the disc, %lu read again), zeros %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)ms, (unsigned long)(frames - of), (unsigned long)(video_stats.shown - vwas.shown), (unsigned long)(video_stats.us_send - vwas.us_send) / 1000, (unsigned long)(video_stats.us_wait - vwas.us_wait) / 1000, (unsigned long)(video_stats.corners - vwas.corners), (unsigned long)(video_stats.texels - vwas.texels) >> 10, (unsigned long)video_stats.lost,
 			       (unsigned long)(stats.prims - was.prims), (unsigned long)(stats.tex - was.tex), (unsigned long)(stats.vu_runs - was.vu_runs), (unsigned long)(stats.vu_ops - was.vu_ops) / 1000, (unsigned long)(stats.sys - was.sys), (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.again, (unsigned long)jit_stats.flushes,
-			       (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide), (unsigned long)sound_stats.late, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
+			       (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide), (unsigned long)sound_stats.late, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)pages_stats.dropped, (unsigned long)pages_stats.disc, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = frames;
 		}
 #endif

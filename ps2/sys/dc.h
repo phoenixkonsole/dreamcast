@@ -1,6 +1,7 @@
 /* The parts that belong to the Dreamcast. (c) 2027 Pascal Papara. GPL v3 or later. */
 #ifndef DC_H
 #define DC_H
+#include <kos.h>
 #include "ps2.h"
 int video_init(void); void video_reset(void);
 void video_text(float x, float y, u32 colour, const char *t); int video_text_width(const char *t);
@@ -16,6 +17,8 @@ extern int sq_windows; u32 *sq_open(u32 to); void sq_close(void);
 /* pages.c: the tables of the MMU, and what of the memory of the PS2 has to wait elsewhere */
 #define WAITING 1u
 #define AWAY 2u
-extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry), pages_less(void); void pages_watch(int second), pages_back(void);
-extern struct Pages { u32 out, in; } pages_stats;
+#define ONDISC 3u
+int disc_part(u32 sector, u32 byte, u8 *to, u32 n);      /* main.c: for a page that is read again */
+extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry, irq_context_t *c), pages_less(void); void pages_watch(int second), pages_back(void);
+extern struct Pages { u32 out, in, dropped, disc; } pages_stats;
 #endif

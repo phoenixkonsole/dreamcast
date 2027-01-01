@@ -52,13 +52,15 @@ static void find(const char *name, char *o) {
 	}
 }
 static FILE *files[64]; static FILE *image;
+static u32 lies[64];                                /* the sector of the file in the image */
+int find_on_disc(const char *name, u32 *o);
 int fs_open(const char *name, int flags) {
 	char p[1024]; if (name[0] == '@' && name[1] == 'n') return -1; if (flags & FS_WRITE && name[0] != '@') { if (!(flags & FS_READ)) return -1; flags = FS_READ; } find(name, p); int i = 1; while (i < 64 && files[i]) i++; if (i == 64) return -1;
 	size_t l = strlen(p); if (flags & FS_CREATE && p[l - 1] == '/') { mkdir(p, 0755); return -1; } struct stat st; if (!stat(p, &st) && S_ISDIR(st.st_mode)) return -1;
 	if (flags & FS_WRITE) { char q[1024]; strcpy(q, p); char *c = strrchr(q, '/'); if (c) { *c = 0; mkdir(q, 0755); } }
-	files[i] = fopen(p, flags & FS_TRUNC ? "w+b" : flags & FS_WRITE ? "r+b" : "rb"); if (!files[i] && flags & FS_CREATE) files[i] = fopen(p, "w+b"); if (!files[i]) return -1; if (flags & FS_APPEND) fseek(files[i], 0, SEEK_END); return i;
+	files[i] = fopen(p, flags & FS_TRUNC ? "w+b" : flags & FS_WRITE ? "r+b" : "rb"); if (!files[i] && flags & FS_CREATE) files[i] = fopen(p, "w+b"); if (!files[i]) return -1; { u32 o[9]; lies[i] = image && !(flags & FS_WRITE) && name[0] != '@' && find_on_disc(name, o) ? o[0] : 0; } if (flags & FS_APPEND) fseek(files[i], 0, SEEK_END); return i;
 }
-int fs_read(int f, void *to, u32 n) { return fread(to, 1, n, files[f]); }
+int fs_read(int f, void *to, u32 n) { const u32 from = ftell(files[f]); origin_before(to, n); const int r = fread(to, 1, n, files[f]); if (lies[f] && r > 0) origin_read(to, r, lies[f] + from / 2048, from % 2048); return r; }
 int fs_write(int f, const void *s, u32 n) { return fwrite(s, 1, n, files[f]); }
 int fs_seek(int f, s32 to, int how) { fseek(files[f], to, how); return ftell(files[f]); }
 void fs_close(int f) { if (f > 0 && f < 64 && files[f]) { fclose(files[f]); files[f] = NULL; } }
@@ -66,7 +68,7 @@ int fs_list(const char *name, int i, FsEntry *e) {
 	char p[1024]; if (name[0] == '@' && name[1] == 'n') return -1; find(name, p); DIR *d = opendir(p); struct dirent *x; if (!d) return -1; int r = 0;
 	while ((x = readdir(d))) { if (x->d_name[0] == '.' || strlen(x->d_name) > 63) continue; if (i--) continue; strcpy(e->name, x->d_name); strcat(p, "/"); strcat(p, x->d_name); struct stat s; stat(p, &s); e->size = s.st_size; e->folder = S_ISDIR(s.st_mode); r = 1; break; } closedir(d); return r;
 }
-int fs_sector(u32 sector, int n, void *to) { if (!image) return 0; fseek(image, sector * 2048L, SEEK_SET); return fread(to, 2048, n, image) == (size_t)n; }
+int fs_sector(u32 sector, int n, void *to) { if (!image) return 0; fseek(image, sector * 2048L, SEEK_SET); origin_before(to, n * 2048); if (fread(to, 2048, n, image) != (size_t)n) return 0; origin_read(to, n * 2048, sector, 0); return 1; }
 
 /* ---- sound goes into a file */
 static u8 *spu; static FILE *wav; static int s_hz, s_bits, s_ch, s_bytes; static u64 s_from; static s64 s_queued;
@@ -132,6 +134,9 @@ static void press(const char *k) { int at_; char n[16]; pads[0].buttons = 0; whi
 int jit_start(void); int vujit_start(void); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty, %u accesses without memory, %u times 64 bits, %u interpreted, %u too long", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes - 1, jit_stats.faults, jit_stats.wide, jit_stats.interp, jit_stats.again); }
 #endif
+#ifdef TRACE
+static int read_again(u32 sector, u32 byte, u8 *to, u32 n) { fseek(image, sector * 2048L + byte, SEEK_SET); return fread(to, 1, n, image) == n; }
+#endif
 int main(int c, char **v) {
 	const char *game = NULL, *k = NULL, *root = NULL;      /* root: the disc lies here, the program is named from there */
 	int n = 300, every = 0, interp = 0; u32 look = 0;
@@ -144,7 +149,14 @@ int main(int c, char **v) {
 #endif
 	(void)interp; if (machine_boot(name)) { say("this is no program for the PS2"); return 1; }
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
-	while ((int)frames < n && !machine_over) { press(k); machine_frame(); if (every && frames % every == 0) { char p[600]; snprintf(p, sizeof p, "%s/p%05u.ppm", outdir, frames); picture(p); } }
+	while ((int)frames < n && !machine_over) { press(k); machine_frame();
+#ifdef TRACE
+		if (getenv("DUMP") && getenv("DUMPAT")) for (const char *q = getenv("DUMPAT"); q; q = strchr(q, ','), q = q ? q + 1 : q) if (atoi(q) == (int)frames) {      /* memory as it is, for statistics */
+			char o[600]; snprintf(o, sizeof o, "%s.%u", getenv("DUMP"), frames); FILE *f = fopen(o, "wb"); if (f) { fwrite(mem_base, 1, RAM_SIZE, f); fwrite(mem_base + IOP_AT, 1, 0x200000, f); fwrite(mem_base + GSMEM_AT, 1, 0x400000, f); fclose(f); }
+			int whole = 0, same = 0, bad = 0; static u8 t[65536]; for (int p = 0; p < 512; p++) { const u8 *m = mem_base + p * 65536; whole += origin_whole(p); if (!origin_same(p, (const u32 *)m)) continue; same++; memset(t, 1, 65536); if (!origin_again(p, t, read_again) || memcmp(t, m, 65536)) bad++; }
+			say("picture %u: %d pages were read from the disc, %d are still the same, %d of them wrong", frames, whole, same, bad); }
+#endif
+ if (every && frames % every == 0) { char p[600]; snprintf(p, sizeof p, "%s/p%05u.ppm", outdir, frames); picture(p); } }
 	char p[600]; snprintf(p, sizeof p, "%s/last.ppm", outdir); picture(p); clock_gettime(CLOCK_MONOTONIC, &t1); (void)show_all; (void)last_show;
 	u32 kb = 0; for (u32 a = 0; a < RAM_SIZE; a += 65536) { const u32 *q = (u32 *)(mem_base + a); if (!mem_base && a == 0) continue; int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; kb += any * 64; } u32 gk = 0; for (u32 a = 0; a < 0x400000; a += 65536) { const u32 *q = (u32 *)(mem_base + GSMEM_AT + a); int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; gk += any * 64; }
 #ifdef TRACE

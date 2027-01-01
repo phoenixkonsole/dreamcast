@@ -1,7 +1,7 @@
 /* More memory than there is. A page of the PS2 (64 KB) gets its place when the program touches it for the first time. When there is no more, the
  * one that was not used for the longest time has to go: it waits, packed, in the free part of the memory of the PowerVR, and when that is full
- * in the one of the sound chip. Programs load much that they do not look at again for minutes. From the emulator of the PSP, psp/sys/pages.c, without
- * what it knows of files. (c) 2027 Pascal Papara. GPL v3 or later. */
+ * in the one of the sound chip. Programs load much that they do not look at again for minutes. What is still as it was read from the disc (origin.c)
+ * loses its copy when the place gets scarce, and comes from there again. From the emulator of the PSP, psp/sys/pages.c. (c) 2027 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/g2bus.h>
 #include <dc/sound/sound.h>
@@ -13,7 +13,7 @@
 #define GIVEN(p) ((p) | 0x1A4)                      /* valid, 64 KB, the system may read and write, written to already */
 #define VALID 0x100
 #define USED 0x200                                  /* only in the tables: tlb.S has given it to the TLB since ages() */
-/* all tables in a row. In them: 0 no memory, WAITING: none yet, it would be full of zeros; AWAY: packed somewhere */
+/* all tables in a row. In them: 0 no memory, WAITING: none yet, it would be full of zeros; AWAY: packed somewhere, ONDISC: has to be read again */
 #define PAGES 642
 u32 page_table[8 * 256];
 static const u16 first[8] = { 0, 256, 512, 513, 545, 609, 641, 642 };      /* of each table in pg[] */
@@ -25,7 +25,7 @@ static u32 *entry(int i) { int k = 6; while (first[k] > i) k--; return &page_tab
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
 #define LEAVE_SOUND (500 << 10)                     /* of the memory of the sound chip: for the voices */
 #define SOUND(b) ((u32)slot[b] < 0xA4000000)
-static struct { s16 slot; u8 age, raw; u32 when; } pg[PAGES];       /* slot: its first piece. raw: is not packed */
+static struct { s16 slot; u8 age, raw, disc; u32 when, stuck; } pg[PAGES];       /* slot: its first piece. raw: is not packed. disc: the copy is the same as on the disc. stuck: there was no room for it */
 static u8 *slot[SLOTS]; static s16 owner[SLOTS * PIECES], after[SLOTS * PIECES]; static int slots, pieces_free;      /* owner -1: free, -2: there is no slot; after: the next piece of the page or -1 */
 static u8 *frame[256]; static int places, places_free, dirty; static u32 turn; struct Pages pages_stats;
 #define FRAME(e) ((u8 *)((*(e) & 0x1FFF0000) | 0x80000000))
@@ -68,20 +68,38 @@ static int copy_out(int i, const u32 *from) {       /* 0: there is no room. Then
 static void piece_in(u32 *to) { piece_read(last_piece, to); last_piece = after[last_piece]; }
 static const uint32_t *piece_next(void) { piece_in(piece_buf); return (const uint32_t *)piece_buf; }
 static void copy_in(int i, u32 *to) { last_piece = pg[i].slot; if (pg[i].raw) for (int k = 0; k < PIECES; k++, to += PIECE / 4) piece_in(to); else words_unpack((uint32_t *)to, piece_next); slot_off(i); }
+/* the oldest copy that the disc has, too, makes room */
+static int copy_drops(void) {
+	int best = -1; for (int i = 0; i < first[2]; i++) if (pg[i].disc && *entry(i) == AWAY && (best < 0 || (s32)(pg[i].when - pg[best].when) < 0)) { if (origin_whole(i)) best = i; else pg[i].disc = 0; }
+	if (best < 0) return 0; slot_off(best); *entry(best) = ONDISC; pages_stats.dropped++; return 1;
+}
 static int page_goes(void) {                        /* the one that has not been used for the longest time. 0: none can */
-	static u32 last; int best = -1, most = -1; if (turn - last > 12) { last = turn; ages(); } slots_more();
-	for (int i = 0; i < PAGES; i++) { if (i == first[2] || i == first[6] || !(*entry(i) & VALID)) continue; u32 old = turn - pg[i].when; if (old < 8) continue; int score = (pg[i].age << 9) + (old > 511 ? 511 : old); if (score > most) { most = score; best = i; } }      /* not those of the vector units and the small fast memory */
+	static u32 last; int best, most; if (turn - last > 12) { last = turn; ages(); } slots_more(); while (pieces_free < 2 * PIECES && copy_drops()) ;
+again: best = most = -1;
+	for (int i = 0; i < PAGES; i++) { if (i == first[2] || i == first[6] || !(*entry(i) & VALID)) continue; u32 old = turn - pg[i].when; if (old < 8 || (pg[i].stuck && turn - pg[i].stuck < 60)) continue; int score = (pg[i].age << 9) + (old > 511 ? 511 : old); if (score > most) { most = score; best = i; } }      /* not those of the vector units and the small fast memory */
 	if (best < 0) return 0; u32 *e = entry(best), *f = (u32 *)FRAME(e);
-	if (is_empty(f)) give(e, WAITING); else { if (!copy_out(best, f)) return 0; give(e, AWAY); pages_stats.out++; }
+	if (is_empty(f)) give(e, WAITING);
+	else {
+		const int disc = best < first[2] && origin_same(best, f);
+		if (copy_out(best, f)) { pg[best].disc = disc; give(e, AWAY); pages_stats.out++; } else if (disc) { give(e, ONDISC); pages_stats.dropped++; } else { pg[best].stuck = turn | 1; goto again; }      /* another one may be smaller */
+	}
 	tlb_off(); return 1;
 }
 /* called in an exception. 0: this program needs more than there is */
-int page_comes(u32 *e) {
-	const int i = ix(e), away = *e == AWAY; turn++;
+/* A page from the disc: that cannot be done in an exception. The program goes on in page_reads(), and what it was doing is put back afterwards */
+static irq_context_t before __attribute__((aligned(32))); static u32 *coming; static u8 *coming_to;
+static void page_reads(void) {
+	u8 *const to = coming_to; if (!origin_again(ix(coming), to, disc_part)) fatal("The disc cannot be read");
+	*coming = GIVEN((u32)to & 0x1FFFFFFF); coming = NULL; pages_stats.disc++; asm volatile("trapa #0x51"); for (;;) ;
+}
+static void goes_on(irq_t code, irq_context_t *c, void *data) { (void)code; (void)data; *c = before; }
+int page_comes(u32 *e, irq_context_t *c) {
+	const int i = ix(e), away = *e == AWAY, disc = *e == ONDISC; turn++; if (coming) return 0;
 	static u32 looked; if (!places_free && (!looked || turn - looked > 400)) { looked = turn | 1; for (int k = 0; k < PAGES; k++) { u32 *x = entry(k); if (*x & VALID && is_empty((u32 *)FRAME(x))) give(x, WAITING); } tlb_off(); dirty = 1; }      /* programs clear a lot of memory that they do not need */
 	if (!places_free) { dirty = 1; if (!page_goes()) return 0; }
 	u8 *f = frame[--places_free]; if (away) { copy_in(i, (u32 *)f); pages_stats.in++; } else if (dirty) memset(f, 0, PAGE);
-	pg[i].age = 0; pg[i].when = turn; *e = GIVEN((u32)f & 0x1FFFFFFF); return 1;
+	pg[i].age = 0; pg[i].when = turn; pg[i].stuck = 0;
+	if (disc) { before = *c; coming = e; coming_to = f; c->pc = (u32)page_reads; c->r[15] = (c->r[15] & ~31u) - 64; c->sr &= ~0xF0; c->fpscr = 0x40000; return 1; } *e = GIVEN((u32)f & 0x1FFFFFFF); return 1;
 }
 /* now and then, when nothing else goes on: a little in advance, so that the program does not wait */
 void pages_watch(int second) {
@@ -89,7 +107,7 @@ void pages_watch(int second) {
 }
 /* the textures need the place. 0: there is nothing to give */
 int pages_less(void) {
-	int irq = irq_disable(), best = -1, least = PIECES + 1;
+	int irq = irq_disable(), best = -1, least = PIECES + 1; while (pieces_free < 2 * PIECES && copy_drops()) ;
 	for (int b = 0; b < SLOTS; b++) if (slot[b] && !SOUND(b)) { int n = 0; for (int k = b * PIECES; k < (b + 1) * PIECES; k++) n += owner[k] >= 0; if (n < least) { least = n; best = b; } }
 	if (best >= 0) {                                /* what is in there moves to another slot */
 		int a = best * PIECES, z = a + PIECES; if (pieces_free - (PIECES - least) < least) best = -1;
@@ -102,11 +120,11 @@ int pages_less(void) {
 	irq_restore(irq); return best >= 0;
 }
 void pages_back(void) {                             /* for the next program */
-	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e == AWAY) *e = WAITING; slot_off(i); } tlb_off(); dirty = 1;
+	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e) *e = WAITING; slot_off(i); pg[i].disc = 0; pg[i].stuck = 0; } tlb_off(); dirty = 1;
 }
 u32 pages_taken(void) { return (places - places_free) * PAGE; }
 u32 pages_init(void) {                              /* how much there is. All but 768 KB: the lists of the kernel, files, threads */
-	for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { pg[i].slot = -1; *entry(i) = WAITING; }
+	irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL); for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { pg[i].slot = -1; *entry(i) = WAITING; }
 	for (places = 240; places > 32; places--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, places * PAGE) : NULL; free(spare); if (m) { memset(m, 0, places * PAGE); for (int i = 0; i < places; i++) frame[i] = m + (places - 1 - i) * PAGE; break; } }
 	places_free = places; return places > 32 ? places * PAGE : 0;
 }

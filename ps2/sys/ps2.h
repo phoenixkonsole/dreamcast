@@ -50,6 +50,9 @@ static inline u8 *at(u32 a) {               /* NULL: no memory */
 #define M64(a) (*(u64 *)at(a))
 int mem_init(void); void mem_clear(void);   /* given by the platform */
 extern u32 mem_taken, mem_most;             /* bytes that programs have touched, and how many there are */
+/* origin.c: what of the memory is as it came from the disc */
+void origin_reset(void), origin_before(const void *to, u32 n), origin_read(const void *to, u32 n, u32 sector, u32 byte), origin_copy(const void *to, const void *from, u32 n);
+int origin_whole(int page), origin_same(int page, const u32 *m), origin_again(int page, u8 *to, int (*read)(u32 sector, u32 byte, u8 *to, u32 n));
 u8 *mem_dma(u32 a);                         /* address of a DMA channel: bit 31 is the scratchpad */
 u32 io_read(u32 a); void io_write(u32 a, u32 v); void io_write64(u32 a, u64 v); u64 io_read64(u32 a);
 void io_write128(u32 a, const u32 *v);

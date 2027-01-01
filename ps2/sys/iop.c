@@ -11,7 +11,7 @@ struct Pad pads[2] = { { 0, 128, 128, 128, 128, 1 }, { 0, 128, 128, 128, 128, 0 
 static u32 regs[5], sysreg[4], ee_buf; static int ready;
 static struct { u32 w[MAIL]; u8 words; } out[64]; static int nout;
 static u32 *iop(u32 a) { return (u32 *)(mem_base + IOP_AT + (a & 0x1FFFFC)); }
-static void ee_copy(u32 to, const void *s, u32 n) { u8 *p = at(to); if (p && n && (to & 0x1FFFFFFF) + n <= RAM_SIZE) memcpy(p, s, n); }
+static void ee_copy(u32 to, const void *s, u32 n) { u8 *p = at(to); if (p && n && (to & 0x1FFFFFFF) + n <= RAM_SIZE) { origin_before(p, n); memcpy(p, s, n); origin_copy(p, s, n); } }
 
 /* ---- packets to the main processor: the next one when it has asked for it */
 static void send_next(u32 x) {

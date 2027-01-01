@@ -259,7 +259,7 @@ void machine_frame(void) {
 	if (machine_over == 2) { f = frames; machine_reset(); if (kernel_next()) machine_over = 1; frames = f; }
 }
 void machine_reset(void) {
-	mem_clear(); memset(&cpu, 0, sizeof cpu); cpu.cop0[C0_PRID] = 0x2E20; cpu.cop0[C0_STATUS] = 0x70010013; memset(tim, 0, sizeof tim);
+	mem_clear(); origin_reset(); memset(&cpu, 0, sizeof cpu); cpu.cop0[C0_PRID] = 0x2E20; cpu.cop0[C0_STATUS] = 0x70010013; memset(tim, 0, sizeof tim);
 	frames = intc_stat = intc_mask = 0; machine_over = 0; vsync_flag[0] = vsync_flag[1] = 0; vblank_on = 0; vblank_at = now() + FRAME_CYCLES; due = 0; nline = 0;
 	dma_reset(); gs_reset(); vif_reset(); vu_reset(); ipu_reset(); iop_reset(); kernel_reset(); cpu_forget();
 }
