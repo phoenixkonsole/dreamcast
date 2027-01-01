@@ -41,14 +41,16 @@ static int fit(const struct opera_vdlp_line_s *l) {
     if(l->background & 0xF8F8F8 && l->background >> 29 == 0) return 0;
     for(int c = 0; c < 3; c++) {
         float a = 0, b = 0, most = 0; int i;
-        int from = l->bypass && l->clut[c][9] - 74 < 4u ? 9 : 0; if(from) low = 1;
+        int from = l->bypass && l->clut[c][9] - 74 < 4u ? 9 : 0, same = 0;
+        for(i = 0; i < 32 && l->clut[c][i] >> 3 == i; i++) same = i; if(same == 31) { t[c] = 0; continue; }          /* as it should be */
+        if(from && same >= 8) from = 0; if(from) low = 1;
         for(i = from + 1; i < 31; i++) { const float x = i / 31.0f, q = x * (1 - x); a += (l->clut[c][i] / 255.0f - x) * q; b += q * q; }
         t[c] = a / b; if(t[c] > 1 || t[c] < -1) return 0;
         for(i = from; i < 32; i++) { const float x = i / 31.0f; float e = x + t[c] * x * (1 - x) - l->clut[c][i] / 255.0f; if(e < 0) e = -e; if(e > most) most = e; }
         if(most > .11f) return 0;
         if(t[c] > .03f || t[c] < -.03f) bent = 1;
     }
-    if(!((t[0] >= 0 && t[1] >= 0 && t[2] >= 0) || (t[0] <= 0 && t[1] <= 0 && t[2] <= 0))) { for(int c = 0; c < 3; c++) if(t[c] > .05f || t[c] < -.05f) return 0; bent = 0; }
+    if(!((t[0] >= 0 && t[1] >= 0 && t[2] >= 0) || (t[0] <= 0 && t[1] <= 0 && t[2] <= 0))) { for(int c = 0; c < 3; c++) if(t[c] > .1f || t[c] < -.1f) return 0; bent = 0; }
     if(low && bent) return 0;
     if(low) { low = 0; for(int c = 0; c < 3; c++) for(int i = 0; i < 9; i++) if(l->clut[c][i] >> 3 != i) low = 1; }
     if(low) gpu_low_set(l->clut[0], l->clut[1], l->clut[2]); else gpu_low_set(NULL, NULL, NULL);
