@@ -13,6 +13,7 @@ int (*rom_source)(u32, void *, u32); const u32 *rom_whole; const u32 *(*rom_page
 u8 save_data[131072] __attribute__((aligned(4))); int save_dirty;
 u8 pak_kind[4] = { PAK_MEMORY }, pak_data[32768]; int pak_dirty;
 u8 pif_ram[64];
+#define SMALL __attribute__((cold))                     /* rare enough that its size counts more */
 static struct { u32 mode, intr, mask; } mi;
 static struct { u32 addr[2], len[2], rate, on, carry; int n; u64 end; } ai;
 static struct { u32 dram, cart, status, dom[8], open; u8 held; } pi;
@@ -195,7 +196,7 @@ static const struct { char id[4]; u8 save; } known[] = {   /* what cannot be fou
 	{ "NYS", SAVE_EEP16 }, { "NB7", SAVE_EEP16 }, { "NDO", SAVE_EEP16 }, { "NFU", SAVE_EEP16 }, { "NPD", SAVE_EEP16 }, { "NMX", SAVE_EEP16 },
 	{ "NRZ", SAVE_EEP16 }, { "NM8", SAVE_EEP16 }, { "NCW", SAVE_EEP16 }, { "NEV", SAVE_EEP16 }, { "NGC", SAVE_EEP16 }, { "NEP", SAVE_EEP16 }, { "NUB", SAVE_EEP16 },
 };
-int rom_open(const u8 h[4096]) {
+SMALL int rom_open(const u8 h[4096]) {
 	if (h[0] != 0x80) return -1;
 	for (int i = 0; i < 20; i++) rom.title[i] = h[0x20 + i] < 32 || h[0x20 + i] > 126 ? ' ' : h[0x20 + i];
 	rom.title[20] = 0; for (int i = 19; i >= 0 && rom.title[i] == ' '; i--) rom.title[i] = 0;
@@ -562,7 +563,7 @@ void mem_write(u32 a, u32 v, int size) {
 }
 
 /* ---- start */
-void mem_reset(void) {
+SMALL void mem_reset(void) {
 	memset(rdram, 0, rdram_size); memset(over, 0, sizeof over); dp_held = 0; memset(spmem, 0, sizeof spmem); memset(&vi, 0, sizeof vi); memset(&sp, 0, sizeof sp); memset(&dp, 0, sizeof dp);
 	memset(&mi, 0, sizeof mi); memset(&ai, 0, sizeof ai); memset(&pi, 0, sizeof pi); memset(&si, 0, sizeof si); memset(tlb, 0, sizeof tlb); memset(pif_ram, 0, sizeof pif_ram);
 	tlb_forget(); memset(code_page, 0, sizeof code_page); mapped = 0; fixed = 0; near_at = ~0u; faulted = 0; flash_mode = 0;
