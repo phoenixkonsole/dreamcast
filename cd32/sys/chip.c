@@ -12,7 +12,7 @@ chip_regs C;
 line_log L;
 static uint16_t serper;
 static uint8_t blt_busy;
-static uint32_t blt_end;
+static uint32_t blt_end, busy_loop;      /* busy_loop: where the program waits for it */
 static uint8_t blt_lazy;               /* nobody waits for the interrupt: what its end does is done when somebody looks */
 static inline void blit_settle(uint32_t t) { if (blt_lazy && (int32_t)(t - blt_end) >= 0) { blt_lazy = 0; blt_busy = 0; intreq |= 1u << INT_BLIT; } }
 static int hpos(void) { int h = (int)(now() - line_at); return h < 0 ? 0 : h > LINE_CCK - 1 ? LINE_CCK - 1 : h; }
@@ -247,30 +247,40 @@ static uint32_t __attribute__((noinline)) rows_fill(blit_job *j, int h) { return
 /* A to D, moved by bits: what scrolls. The bits that come in from the row before, too. How many rows it did */
 static int __attribute__((noinline)) blit_moved(blit_job *j, int h, uint32_t *zero)
 {
-    const int w = j->w, sh = (int)j->ash, desc = j->desc; const uint32_t n = (uint32_t)w * 2; const int32_t whole = desc ? -(int32_t)n : (int32_t)n;
+    const int w = j->w, sh = (int)j->ash, up = 31 - sh, desc = j->desc; const uint32_t n = (uint32_t)w * 2; const int32_t whole = desc ? -(int32_t)n : (int32_t)n;
+    const uint32_t lwm = C.bltalwm, fwm = C.bltafwm & (w == 1 ? lwm : 0xFFFF); const int last = lwm != 0xFFFF;
     uint32_t z = 0, was = j->oa; int y;
     for (y = 0; y < h; y++) {
-        const uint32_t a = CHIPA(j->p[0]), d = CHIPA(j->p[3]), a0 = desc ? a - n + 2 : a, d0 = desc ? d - n + 2 : d; int k = w;
+        const uint32_t a = CHIPA(j->p[0]), d = CHIPA(j->p[3]), a0 = desc ? a - n + 2 : a, d0 = desc ? d - n + 2 : d; int k = w - 1; uint32_t v, o;
         if (a0 + n > CHIP_SIZE || d0 + n > CHIP_SIZE || (d0 < a0 + n && a0 < d0 + n && (desc ? d0 < a0 : d0 > a0))) break;
+        C.bltdat[0] = (uint16_t)rd16(ram + (desc ? a0 : a0 + n - 2));
         if (!desc) {
             const uint16_t *p = (const uint16_t *)(const void *)(ram + a); uint16_t *q = (uint16_t *)(void *)(ram + d);
-            if (d & 2) { const uint32_t v = BE16(*p++), o = (was << 16 | v) >> sh & 0xFFFF; z |= o; *q++ = BE16(o); was = v; k--; }
-            if (!((uintptr_t)p & 2)) for (; k >= 2; k -= 2, p += 2, q += 2) { const uint32_t v = BE32(*(const uint32_t *)(const void *)p), o = was << (32 - sh) | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
-            else for (; k >= 2; k -= 2, p += 2, q += 2) { const uint32_t v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]), o = was << (32 - sh) | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
-            if (k) { const uint32_t v = BE16(*p), o = (was << 16 | v) >> sh & 0xFFFF; z |= o; *q = BE16(o); was = v; }
+#define ONE(mask) do { v = BE16(*p++) & (mask); o = (was << 16 | v) >> sh & 0xFFFF; z |= o; *q++ = BE16(o); was = v; } while (0)
+            ONE(fwm);
+            if ((uintptr_t)q & 2 && k > 1) { ONE(0xFFFF); k--; }
+            if ((uintptr_t)q & 2) ;
+            else if (!((uintptr_t)p & 2)) for (; k >= 2 + last; k -= 2, p += 2, q += 2) { v = BE32(*(const uint32_t *)(const void *)p); o = was << 1 << up | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            else for (; k >= 2 + last; k -= 2, p += 2, q += 2) { v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]); o = was << 1 << up | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            for (; k; k--) ONE(k == 1 ? lwm : 0xFFFF);
+#undef ONE
         } else {
             const uint16_t *p = (const uint16_t *)(const void *)(ram + a) + 1; uint16_t *q = (uint16_t *)(void *)(ram + d) + 1;
             was <<= 16;                                         /* here its upper bits come in from below */
-            if ((uintptr_t)q & 2) { const uint32_t v = BE16(*--p), o = (v << sh | was >> (32 - sh)) & 0xFFFF; z |= o; *--q = BE16(o); was = v << 16; k--; }
-            if (!((uintptr_t)p & 2)) for (; k >= 2; k -= 2) { uint32_t v, o; p -= 2; q -= 2; v = BE32(*(const uint32_t *)(const void *)p); o = v << sh | was >> (32 - sh); z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
-            else for (; k >= 2; k -= 2) { uint32_t v, o; p -= 2; q -= 2; v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]); o = v << sh | was >> (32 - sh); z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
-            if (k) { const uint32_t v = BE16(*--p), o = (v << sh | was >> (32 - sh)) & 0xFFFF; z |= o; *--q = BE16(o); was = v << 16; }
+#define ONE(mask) do { v = BE16(*--p) & (mask); o = (v << sh | was >> 1 >> up) & 0xFFFF; z |= o; *--q = BE16(o); was = v << 16; } while (0)
+            ONE(fwm);
+            if ((uintptr_t)q & 2 && k > 1) { ONE(0xFFFF); k--; }
+            if ((uintptr_t)q & 2) ;
+            else if (!((uintptr_t)p & 2)) for (; k >= 2 + last; k -= 2) { p -= 2; q -= 2; v = BE32(*(const uint32_t *)(const void *)p); o = v << sh | was >> 1 >> up; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            else for (; k >= 2 + last; k -= 2) { p -= 2; q -= 2; v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]); o = v << sh | was >> 1 >> up; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            for (; k; k--) ONE(k == 1 ? lwm : 0xFFFF);
+#undef ONE
             was >>= 16;
         }
         was &= 0xFFFF;
         mem_dirty(d0, n); j->p[0] += (uint32_t)(whole + j->m[0]); j->p[3] += (uint32_t)(whole + j->m[3]);
     }
-    if (y) { j->oa = was; C.bltdat[0] = (uint16_t)was; }
+    if (y) j->oa = was;
     *zero |= z; return y;
 }
 static int __attribute__((noinline)) blit_wide(blit_job *j, int h, uint32_t *zero)
@@ -362,7 +372,7 @@ static uint32_t blit_area(int w, int h)
             j.p[0] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[0]); j.p[3] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[3]);
         }
     }
-    else if (!fill && use == 9 && mt == 0xF0 && j.ash && w > 1 && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF) y = blit_moved(&j, h, &z);
+    else if (!fill && use == 9 && mt == 0xF0) y = blit_moved(&j, h, &z);
     /* nothing to shift, nothing to mask: whatever it makes, it makes it bit by bit, and 32 of them at once */
     else if (!fill && w > 2 && (use & 1) && (use & 14) && !j.ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF && !((use & 4) && j.bsh))
         y = blit_wide(&j, h, &z);
@@ -383,7 +393,8 @@ static void blit_start(int w, int h, int hp)
     if (blt_busy && (int32_t)(blt_end - t) > 0) t = blt_end;    /* a program that did not wait */
     if (w == 1 && (C.bltcon0 & 0xFFFF) == 0x01F0 && !(C.bltcon1 & 0x1B)) {      /* a column of the same word: a dot, for some demos all they draw */
         const uint32_t v = C.bltdat[0] & C.bltafwm & C.bltalwm; const uint16_t q = BE16(v); uint32_t d = C.bltpt[3]; int k = h; const uint32_t step = (uint32_t)(C.bltmod[3] + 2);
-        do { const uint32_t a = CHIPA(d); *(uint16_t *)(void *)(ram + a) = q; mem_dirty(a, 2); d += step; } while (--k);
+        uint32_t page = ~0u, code = 0;
+        do { const uint32_t a = CHIPA(d); *(uint16_t *)(void *)(ram + a) = q; if (a >> 8 != page) { page = a >> 8; code = code_map && code_map[page]; } cd32_wrote(a, 2); if (code) code_written(a, 2); d += step; } while (--k);
         C.bltpt[3] = d; C.bltzero = !v; n = (uint32_t)h * 2 + 4;
     } else n = C.bltcon1 & 1 ? blit_line(h) : blit_area(w, h);
     /* the picture takes its share of the memory */
@@ -487,6 +498,7 @@ void chip_line(void)
         cop.on = 1; cop.pc = C.cop1lc; cop.skip = 0; cop_next(line_at + 2);
         intreq_set(INT_VERTB);
     }
+    if (!vpos) busy_loop = 1;
     L.bpl = L.spr_done = 0; L.n = 0; L.planes = 0; L.end = 0;
     if (!vpos) L.window = 0;
     ev_set(EV_LINE, line_at + LINE_CCK);
@@ -571,8 +583,19 @@ void chip_write(unsigned r, unsigned v, int h)
 }
 void custom_w(uint32_t r, uint32_t v)
 {
+    if (r == 0x58) { const int bh = v >> 6, bw = v & 63; blit_start(bw ? bw : 64, bh ? bh : 1024, hpos()); return; }
     chip_write(r, v, hpos());
     if (ev_on >> EV_COP & 1 && (int32_t)(ev_at[EV_COP] - now()) <= 0) cpu_cut();
+}
+/* a byte from DMACONR, the one with the blitter: most often a loop that waits for it, btst #6 / bne, and then it waits here */
+uint32_t custom_busy(void)
+{
+    uint32_t v = ((dmacon & 0x7FFu) | (C.bltzero ? 0x2000u : 0)) >> 8; int32_t n;
+    cpu_left -= 8;
+    if (!blt_busy || (n = (int32_t)(blt_end - now())) <= 0) return v;
+    cpu_left -= 8;
+    if (cpu_left > 0) { const uint32_t pc = cpu_at(); if (pc == busy_loop || (poll_busy(pc) && (busy_loop = pc, 1))) { n = (n << 2) + 20; if (n < cpu_left) { cpu_left -= n; return v; } cpu_left = 0; } else if ((n = (int32_t)poll_wait(pc, 0xDFF002))) cpu_left = cpu_left > n << 2 ? cpu_left - (n << 2) : 0; }
+    return v | 0x40;
 }
 /* how long the blitter is still busy */
 uint32_t blit_left(void) { int32_t n = (int32_t)(blt_end - now()); return blt_busy && n > 0 ? (uint32_t)n : 0; }
@@ -610,7 +633,7 @@ void chip_reset(void)
 {
     memset(&C, 0, sizeof C); memset(&L, 0, sizeof L); memset(&cop, 0, sizeof cop);
     C.diwstrt = 0x2C81; C.diwstop = 0x2CC1; C.ddfstrt = 0x38; C.ddfstop = 0xD0; C.bltzero = 1;
-    dmacon = intena = intreq = adkcon = 0; vpos = 0; lof = 1; lines = ntsc ? 263 : 313; line_at = 0; blt_busy = blt_lazy = 0; serper = 0;
+    dmacon = intena = intreq = adkcon = 0; vpos = 0; lof = 1; lines = ntsc ? 263 : 313; line_at = 0; blt_busy = blt_lazy = 0; busy_loop = 1; serper = 0;
     lisa_reset(); asleep = 0;
     ev_set(EV_LINE, LINE_CCK);
 }

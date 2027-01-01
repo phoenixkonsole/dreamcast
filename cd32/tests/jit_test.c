@@ -36,6 +36,7 @@ uint32_t bus_r(uint32_t a, int z)
     a = a * 2654435761u; return z == 2 ? a : z ? a >> 16 : a >> 24;
 }
 void bus_w(unsigned a, unsigned v, int z);
+unsigned bus_r(unsigned a, int z); unsigned custom_busy(void) { return bus_r(0xDFF002, 0); }
 void custom_w(unsigned r, unsigned v) { cs.left += 8; bus_w(0xDFF000 | r, v, 1); }
 void bus_w(uint32_t a, uint32_t v, int z)
 {

@@ -194,14 +194,17 @@ static struct { uint32_t pc, until; } far_[4]; static unsigned nfar;            
 uint32_t asleep, asleep_to;
 void poll_irq(void) { asleep = 0; far_[0].pc = far_[1].pc = far_[2].pc = far_[3].pc = 1; }
 void poll_state(state_fn *f) { asleep = 0; S_(no); S_(far_); S_(nfar); }
+/* btst #6,$dff002 / bne: most of all */
+int poll_busy(uint32_t pc)
+{
+    const uint8_t *p = code(pc); unsigned op = p ? rd16(p) : 0, n = op == 0x0839 ? 8 : (op & 0xFFF8) == 0x0828 ? 6 : (op & 0xFFF8) == 0x0810 ? 4 : 0;
+    return n && (p[3] & 7) == 6 && p[n] == 0x66 && (p[n + 1] == (uint8_t)(0u - n - 2) || (!p[n + 1] && rd16(p + n + 2) == (uint16_t)(0u - n - 2)));
+}
 /* the instruction at pc has read one of these registers: how long nothing happens now, in CCK */
 uint32_t poll_wait(uint32_t pc, uint32_t a)
 {
     unsigned i = pc >> 1 & 15; int r;
-    if (a == 0xDFF002) {                                        /* btst #6,$dff002 / bne: most of all */
-        const uint8_t *p = code(pc); unsigned op = p ? rd16(p) : 0, n = op == 0x0839 ? 8 : (op & 0xFFF8) == 0x0828 ? 6 : (op & 0xFFF8) == 0x0810 ? 4 : 0;
-        if (n && (p[3] & 7) == 6 && p[n] == 0x66 && (p[n + 1] == (uint8_t)(0u - n - 2) || (!p[n + 1] && rd16(p + n + 2) == (uint16_t)(0u - n - 2)))) return blit_left();
-    }
+    if (a == 0xDFF002 && poll_busy(pc)) return blit_left();
     for (r = 0; r < 4; r++) if (far_[r].pc != 1) {
         if ((int32_t)(far_[r].until - line_at) <= 0) far_[r].pc = 1;
         else { if (far_[r].pc != pc) return 0; asleep = 2; asleep_to = far_[r].until; return LINE_CCK; }          /* or it is in that loop, at another place */

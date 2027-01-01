@@ -403,6 +403,7 @@ __attribute__((used)) uint64_t j68h_ld(uint32_t a, F68 *s, uint32_t v, uint32_t 
     J68_LOG("load %x z %d left %d\n", a, z, s->left);
     (void)v; a &= 0xFFFFFF;
     if (a < s->top && !(z && (a & 1))) { const uint8_t *p = s->m + a; return J68_OK(z == 2 ? rd32(p) : z ? (uint32_t)(int32_t)(int16_t)rd16(p) : (uint32_t)(int32_t)(int8_t)*p); }
+    if (a == 0xDFF002 && !z) return J68_OK((int32_t)(int8_t)custom_busy());
     v = bus_r(a, (int)z);
     return J68_OK(z == 2 ? v : z ? (uint32_t)(int32_t)(int16_t)v : (uint32_t)(int32_t)(int8_t)v);
 }

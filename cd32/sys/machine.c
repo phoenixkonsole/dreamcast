@@ -7,14 +7,14 @@ uint32_t clk, clk_end, frames, bus_unknown;
 cpu_state cs;
 int fast_on = 3, ntsc;                  /* fast memory: how many times 2 MB */
 uint32_t ev_at[EV_N], ev_on;
-static int stop_frame;
+static int stop_frame, ev_news;         /* ev_news: an event was set while the CPU ran */
 static uint8_t overlay_seen;
 static int board_done;
 static uint32_t ram_top;
 
 void ev_set(int ev, uint32_t at)
 {
-    ev_at[ev] = at; ev_on |= 1u << ev;
+    ev_at[ev] = at; ev_on |= 1u << ev; ev_news = 1;
     if (cpu_left > 0 && (int32_t)(at - clk_end) < 0) {          /* in the midst of a slice of the CPU: it gets shorter */
         int32_t d = (int32_t)(clk_end - at), l = cpu_left >> 2;
         if (d > l) d = l;
@@ -27,9 +27,10 @@ void machine_frame(void)
 {
     stop_frame = 0;
     while (!stop_frame) {
-        uint32_t t = 0x7FFFFFFF, m, due;
-        int i;
-        for (i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1) { int32_t d = (int32_t)(ev_at[i] - clk); if (d < 0) d = 0; if ((uint32_t)d < t) t = (uint32_t)d; }
+        uint32_t t = 0x7FFFFFFF, m, due = 0, then;
+        const uint32_t *at; int i;
+        for (i = 1, at = ev_at, m = ev_on; m; m >>= 1, i <<= 1, at++) if (m & 1) { int32_t d = (int32_t)(*at - clk); if (d < 0) d = 0; if ((uint32_t)d < t) { t = (uint32_t)d; due = (uint32_t)i; } else if ((uint32_t)d == t) due |= (uint32_t)i; }
+        ev_news = 0; then = clk + t;
         if (t) {
             int over = cpu_left;                                /* what the last block took too much */
             clk_end = clk + t; cpu_left = (int)(t << 2) + over;
@@ -40,7 +41,8 @@ void machine_frame(void)
             else { asleep = 0; if (cpu_left > 0) cpu_run(); }
             clk = clk_end;
         }
-        for (due = 0, i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1 && (int32_t)(ev_at[i] - clk) <= 0) due |= 1u << i;
+        if (ev_news || clk != then) { for (due = 0, i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1 && (int32_t)(ev_at[i] - clk) <= 0) due |= 1u << i; }
+        else due &= ev_on;
         ev_on &= ~due;
         if (due & ~(1u << EV_LINE | 1u << EV_COP | 15u << EV_AUD)) asleep = 0;      /* these may have written something */
         for (i = 0; due; due >>= 1, i++) if (due & 1) switch (i) {
@@ -92,6 +94,7 @@ uint32_t bus_r(uint32_t a, int z)
         const uint8_t *p = (a >= 0xF80000 ? rom : ext) + (a & (ROM_SIZE - 1));
         return z == 2 ? (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3] : z ? (uint32_t)p[0] << 8 | p[1] : p[0];
     }
+    if (a == 0xDFF002 && !z) return custom_busy();
     cpu_left -= 4;
     if (a >= 0xDFF000 && a < 0xE00000) {
         cpu_left -= 4;

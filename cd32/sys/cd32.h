@@ -77,6 +77,7 @@ void cpu_top(uint32_t bytes);           /* so much memory there is, from 0 on */
 uint32_t cpu_at(void);                  /* the instruction that reads or writes right now */
 uint32_t poll_wait(uint32_t pc, uint32_t a); void poll_irq(void); extern uint32_t asleep, asleep_to;      /* the CPU only waits: 1 until something changes the memory or interrupts it, 2 until asleep_to */
 int poll_shape(uint32_t pc, uint32_t end), poll_spin(uint32_t pc);
+int poll_busy(uint32_t pc); uint32_t custom_busy(void);
 uint32_t blit_left(void); uint32_t custom_look(uint32_t r);
 void cpu_run(void);                     /* until cpu_left <= 0 */
 void cpu_ipl(int level);
