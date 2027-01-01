@@ -62,6 +62,14 @@
   the 68000 **C68K** by Stéphane Dallongeville from Yabause (GPL v2 or later) and follows **Virtual Jaguar** (GPL v3) in details of the chips.
   How a cartridge or CD says where it starts follows **budboot**, Copyright (c) 2026 Budfolk (MIT license).
   It holds no program of Atari and no game, and has nothing to do with Atari. Source code: this repository, `jaguar` and `engine/yabause`.
+- **3DO**: `threedo/1ST_READ.BIN` holds parts of **Opera**, from **FreeDO** (Alexander Troosh, Maxim Grishin, Allen Wright, John Sammons,
+  Felix Lazarev, Antonio SJ Musumeci (trapexit)): modified LGPL, **not free software, for non-commercial use only**, with full credits. A program
+  of its own that must not be sold. Terms: `threedo/LICENCE.TXT`, also on each disc. Source code: this repository, `threedo`. Beside it lies
+  **opera-boot** by Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, text in `threedo/GPL2.TXT`, changed on 2027-01-01:
+  the 3DO logo of its boot screen is removed. Source code: this repository, `threedo/opera-boot`, from github.com/trapexit/opera-boot,
+  commit f218d9f49ee47c261df8d015ec40c83ca5019766. It holds nothing of the 3DO Company and no game.
+  The Japanese letters in `threedo/KANJI.ROM` are those of **Shinonome** (/efont/ Project), public domain:
+  openlab.ring.gr.jp/efont/shinonome. They are converted with `threedo/tools/kanji.py`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
 - **PureReality**: `purereality/` is a program of this project (GPL v3, source code: this repository, `purereality`) with music of its own (CC0)
@@ -89,7 +97,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -182,6 +190,14 @@
   Es benutzt den 68000 **C68K** von Stéphane Dallongeville aus Yabause (GPL v2 oder neuer) und folgt bei Einzelheiten der Chips **Virtual
   Jaguar** (GPL v3). Wie ein Modul oder eine CD sagt, wo sie beginnt, folgt **budboot**, Copyright (c) 2026 Budfolk (MIT-Lizenz). Es enthält weder ein Programm von Atari noch ein Spiel und hat mit Atari nichts zu tun. Quelltext: dieses Repository,
   `jaguar` und `engine/yabause`.
+- **3DO**: `threedo/1ST_READ.BIN` enthält Teile von **Opera**, aus **FreeDO** (Alexander Troosh, Maxim Grishin, Allen Wright, John Sammons,
+  Felix Lazarev, Antonio SJ Musumeci (trapexit)): geänderte LGPL, **keine freie Software, nur für nicht kommerzielle Nutzung**, mit vollständiger
+  Nennung. Ein eigenes Programm, das nicht verkauft werden darf. Bedingungen: `threedo/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses
+  Repository, `threedo`. Daneben liegt **opera-boot** von Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, Text in
+  `threedo/GPL2.TXT`, geändert am 1.1.2027: Das 3DO-Logo im Startbild ist entfernt. Quelltext: dieses Repository, `threedo/opera-boot`,
+  nach github.com/trapexit/opera-boot, Commit f218d9f49ee47c261df8d015ec40c83ca5019766. Es
+  enthält nichts von der 3DO Company und kein Spiel. Die japanischen Schriftzeichen in `threedo/KANJI.ROM` stammen aus der Schrift
+  **Shinonome** (/efont/ Project), gemeinfrei: openlab.ring.gr.jp/efont/shinonome. Umgewandelt mit `threedo/tools/kanji.py`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
 - **PureReality**: `purereality/` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `purereality`) mit eigener Musik (CC0)
@@ -209,7 +225,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
