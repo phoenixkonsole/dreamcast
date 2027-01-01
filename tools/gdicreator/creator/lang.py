@@ -56,6 +56,22 @@ GERMAN = {
         "Diese Spiele sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
     "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs":
         "Disc mit dem Emulator {} in diesem Ordner erstellen; GAMEDATA ist ein ROM oder ein Ordner mit ROMs",
+    # PC Engine CD
+    "CDs and HuCards of the PC Engine and TurboGrafx-16": "CDs und HuCards der PC Engine und des TurboGrafx-16",
+    "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "
+    "Put one game or many on a disc: with several there is a menu, and the CD can be swapped while the game runs. "
+    "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für CD-ROM², Super CD-ROM², Arcade Card, HuCards und SuperGrafx. Er braucht weder BIOS noch System Card. "
+        "Bring ein Spiel oder viele auf eine Disc: Bei mehreren gibt es ein Menü, und die CD lässt sich im laufenden Spiel wechseln. "
+        "Oder erstelle eine Disc ohne Spiel und tausche sie gegen eine CD der PC Engine. Mit Spielständen an jeder Stelle. Spiele sind nicht dabei.",
+    "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip": "Ordner mit deinen Spielen: CDs als CUE, CCD oder ISO, HuCards als .pce, .sgx oder .zip",
+    "No game: open the lid and put in a CD of the PC Engine": "Ohne Spiel: Deckel öffnen und eine CD der PC Engine einlegen",
+    "{} is not the image of a PC Engine disc.": "{} ist kein Image einer CD der PC Engine.",
+    "No game of the PC Engine was found here. It can be the image of a CD (CUE with BIN, CCD with IMG, or an ISO file), a HuCard ending in PCE or SGX, a ZIP file, or a folder with such files.":
+        "Hier wurde kein Spiel der PC Engine gefunden. Möglich sind das Image einer CD (CUE mit BIN, CCD mit IMG oder eine ISO-Datei), eine HuCard mit der Endung PCE oder SGX, eine ZIP-Datei oder ein Ordner mit solchen Dateien.",
+    "{} is left out: a disc has room for 99 tracks.": "{} bleibt weg: Auf eine Disc passen 99 Spuren.",
+    "CD: {}, music tracks: {}": "CD: {}, Musikspuren: {}",
+    "HuCard: {}": "HuCard: {}",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "

@@ -35,6 +35,10 @@
     gdicreator.py [IMAGE] --saturn FOLDER [--gdi] [--cdi]
                                                     Saturn emulator with the game of this image (.cue, .ccd, .iso);
                                                     without IMAGE for the Saturn's own CDs
+    gdicreator.py [GAMES] --pcecd FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    PC Engine emulator with this CD (.cue, .ccd, .iso), this HuCard
+                                                    (.pce, .sgx, .zip) or a folder full of both; without GAMES for the
+                                                    console's own CDs
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
@@ -53,7 +57,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("neogeo", "nintendont", "purereality")
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("neogeo", "nintendont", "purereality")
 
 
 def main():
@@ -165,7 +169,7 @@ def main():
         if single:
             module = importlib.import_module("creator." + single)
             more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
-            if single in ROMS:
+            if single in ROMS + IMAGES:
                 more["maps"] = a.maps
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")

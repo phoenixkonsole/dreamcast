@@ -21,6 +21,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
+| [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
@@ -385,6 +386,29 @@ python tools/gdicreator/gdicreator.py --neogeo OUTPUT --cdi
 
 After changes: `make -C neogeo creator`.
 
+### PC Engine CD
+
+An emulator for the PC Engine and the TurboGrafx-16 with their CD units, **without a BIOS and without a System Card**. It takes CDs (CUE with BIN
+or WAV, CCD with IMG, or a single ISO, BIN or IMG file) and HuCards (`.pce`, `.sgx`, also inside `.zip`). Give it one file or a folder with any number of
+both: with more than one game the disc starts with a list, and in the creator you choose which ones go onto the disc. Music tracks stay music tracks of
+the Dreamcast disc. All CDs together can have 94 of them.
+
+**Swapping CDs:** the menu (L + R + Start) puts another CD of the disc into the unit while the game runs, for games on two CDs.
+
+**Without a game** the creator makes a disc that asks for an original CD of the PC Engine: open the lid, change the disc, close the lid.
+Whether the drive of a real Dreamcast goes along with it is **not tested**.
+
+What was tried and how fast it was, in Flycast only, is in [pcecd/README.md](../../pcecd/README.md) (German).
+Only pass on discs with games you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py GAME.cue --pcecd OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER --pcecd OUTPUT --cdi
+python tools/gdicreator/gdicreator.py --pcecd OUTPUT --cdi
+```
+
+After changes: `make -C pcecd creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -577,6 +601,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
+| [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
@@ -948,6 +973,29 @@ python tools/gdicreator/gdicreator.py --neogeo ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C neogeo creator`.
+
+### PC Engine CD
+
+Ein Emulator für die PC Engine und das TurboGrafx-16 mit ihren CD-Laufwerken, **ohne BIOS und ohne System Card**. Er nimmt CDs (CUE mit BIN
+oder WAV, CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei) und HuCards (`.pce`, `.sgx`, auch in `.zip`). Gib ihm eine Datei oder einen Ordner mit
+beliebig vielen davon: Bei mehr als einem Spiel startet die Disc mit einer Liste, und im Creator wählst du, was auf die Disc kommt. Musikspuren bleiben
+Musikspuren der Dreamcast-Disc. Alle CDs zusammen dürfen 94 davon haben.
+
+**CD-Wechsel:** Das Menü (L + R + Start) legt im laufenden Spiel eine andere CD der Disc ein, für Spiele auf zwei CDs.
+
+**Ohne Spiel** entsteht eine Disc, die nach einer originalen CD der PC Engine fragt: Deckel auf, Disc wechseln, Deckel zu.
+Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**.
+
+Was probiert wurde und wie schnell es war, nur in Flycast, steht in [pcecd/README.md](../../pcecd/README.md).
+Gib nur Discs weiter, deren Spiele du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL.cue --pcecd ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER --pcecd ZIEL --cdi
+python tools/gdicreator/gdicreator.py --pcecd ZIEL --cdi
+```
+
+Nach Änderungen: `make -C pcecd creator`.
 
 ### Nintendon't
 

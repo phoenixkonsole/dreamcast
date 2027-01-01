@@ -140,6 +140,12 @@ ENTRIES = (
           "Cartridges with a chip for protection do not run. Games themselves do not come along.",
           0, "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs", "Games", bare=True,
           alone="No game: open the lid and put in a CD of the Neo Geo"),
+    Entry("pcecd", "PC Engine CD", SYSTEM, "CDs and HuCards of the PC Engine and TurboGrafx-16",
+          "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "
+          "Put one game or many on a disc: with several there is a menu, and the CD can be swapped while the game runs. "
+          "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.",
+          0, "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip", "Games", bare=True,
+          alone="No game: open the lid and put in a CD of the PC Engine"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
