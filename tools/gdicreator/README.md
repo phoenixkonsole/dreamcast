@@ -548,7 +548,7 @@ After changes: `make -C threedo creator`.
 
 ### Xbox
 
-An experiment: an emulator for the first Xbox, without a BIOS. Small homebrew runs. Of eight games of the Xbox Live Arcade disc one gets into play, with one or two
+An experiment: an emulator for the first Xbox, without a BIOS. Small homebrew runs. Of eight games of the Xbox Live Arcade disc one gets into play, with two to ten
 pictures a second; the others stop at a menu, a loading picture or the start. What was tried, in Flycast only, is in [xbox/README.md](../../xbox/README.md) (German).
 
 Give it a disc image (`.iso`, `.xiso`), a folder with a `default.xbe`, a single `.xbe`, a ZIP with one of these, or a folder full of them. With more than one the disc
@@ -1276,8 +1276,8 @@ Nach Änderungen: `make -C threedo creator`.
 
 ### Xbox
 
-Ein Experiment: ein Emulator für die erste Xbox, ohne BIOS. Kleine Homebrew läuft. Von acht Spielen der Disc von Xbox Live Arcade kommt eines ins laufende Spiel, mit ein
-bis zwei Bildern in der Sekunde; die anderen bleiben bei Menü, Ladebild oder Start stehen. Was probiert ist, nur in Flycast, steht in [xbox/README.md](../../xbox/README.md).
+Ein Experiment: ein Emulator für die erste Xbox, ohne BIOS. Kleine Homebrew läuft. Von acht Spielen der Disc von Xbox Live Arcade kommt eines ins laufende Spiel, mit zwei
+bis zehn Bildern in der Sekunde; die anderen bleiben bei Menü, Ladebild oder Start stehen. Was probiert ist, nur in Flycast, steht in [xbox/README.md](../../xbox/README.md).
 
 Gib ihm ein Disc-Image (`.iso`, `.xiso`), einen Ordner mit einer `default.xbe`, eine einzelne `.xbe`, eine ZIP-Datei mit einem davon oder einen Ordner voller solcher Dateien. Bei
 mehreren beginnt die Disc mit einer Liste. Aus der Disc von Xbox Live Arcade wird jedes Spiel ein eigener Eintrag. Programme, die die Schrift Arial Unicode suchen und nicht

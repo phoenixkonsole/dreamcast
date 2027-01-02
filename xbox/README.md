@@ -1,7 +1,7 @@
 # Xbox auf der Dreamcast
 
 Ein Emulator für die erste Xbox, als Programm für die Dreamcast. **Ein Experiment am Anfang**: Kleine Homebrew läuft, ein Arcade-Spiel
-kommt bis ins laufende Spiel (mit 1 bis 2 Bildern in der Sekunde), andere bis zu Menü oder Ladebild. Getestet ist alles nur im Emulator
+kommt bis ins laufende Spiel (mit 2 bis 10 Bildern in der Sekunde), eines bis an den Tisch, andere bis zu Menü oder Ladebild. Getestet ist alles nur im Emulator
 Flycast und mit der PC-Version, **nichts auf einer echten Dreamcast**. Programme und Daten von Microsoft sind nicht dabei, und es braucht kein BIOS.
 
 Discs baut der Creator, siehe [tools/gdicreator](../tools/gdicreator/README.md): `gdicreator.py ORDNER --xbox ZIEL --gdi`.
@@ -39,18 +39,19 @@ Der zweite Stick fehlt. Was Programme auf der Festplatte sichern, ist nach dem A
 
 ## Was probiert ist
 
-In Flycast, am 1.1.2027. „Bilder“ sind die gezeigten je Sekunde.
+In Flycast, am 2.1.2027. „Bilder“ sind die gezeigten je Sekunde, abgelesen an je einem Lauf.
 
 | Programm | Ergebnis |
 |---|---|
 | nxdk-Beispiel hello, xaudio | läuft; der Ton ist nicht mit den Ohren geprüft |
-| nxdk-Beispiel triangle | läuft, 20 Bilder |
+| nxdk-Beispiel triangle | läuft, 30 Bilder |
 | nxdk-Beispiel SDL2 | läuft, 12 Bilder |
-| nxdk-Beispiel mesh | läuft, 5 Bilder |
-| Mutant Storm | Logo und Menü mit 20 bis 60 Bildern; nach rund 40 Sekunden Laden im ersten Raum, dort 1 bis 2 Bilder |
-| Bankshot Billiards | Menüs mit 2 bis 3 Bildern, dann der Tisch mit einem Bild alle 3 bis 4 Sekunden; ein Teil der Kugeln fehlt |
-| Bejeweled | Titel, der Ladebalken kriecht; nach drei Minuten nicht fertig |
-| Ricochet Lost Worlds, Super Collapse! 2 | Ladebild; nach drei Minuten nicht fertig |
+| nxdk-Beispiel mesh | läuft, 20 Bilder |
+| Mutant Storm | Logo und Menü mit 40 bis 60 Bildern; nach rund 20 Sekunden Laden im ersten Raum, dort 2 bis 10 Bilder, in Zeitlupe |
+| Bankshot Billiards | Logo mit 60, Menüs mit 20 bis 30 Bildern; der Tisch mit allen Kugeln, 1 bis 3 Bilder |
+| Bejeweled | Titel, der Ladebalken ist nach anderthalb Minuten bei gut einem Drittel |
+| Super Collapse! 2 | nach gut einer Minute die Auswahl der Spielarten; weiter nicht probiert |
+| Ricochet Lost Worlds | Ladebild, nach vier Minuten nicht fertig; die PC-Version kommt ins Menü |
 | Dangerous Mines, Hardwood Solitaire | Ladebild, der Balken bleibt bei einem Drittel bis einem Viertel stehen |
 | Zuma | endet beim Start mit einer C++-Ausnahme |
 
@@ -58,7 +59,8 @@ Die Spiele sind die Testversionen der Disc von Xbox Live Arcade. Große Spiele s
 
 ## Was fehlt
 
-- Tempo: Vertex-Programme werden interpretiert, und jeder Zugriff auf einen Chip kostet eine Ausnahme der MMU.
+- Tempo: Der SH-4 ist vielfach langsamer als der Pentium III. Braucht ein Bild länger als 50 ms, geht die Uhr des Programms langsamer: Zeitlupe statt
+  ausgelassener Bilder. Jeder Zugriff auf einen Chip kostet eine Ausnahme der MMU.
 - Ausnahmen in Windows-Art (Zuma), Zeichnen in Texturen, ein Teil der Register-Combiner, Ecken über 22 500 je Bild.
 - Netzwerk, Xbox Live, Filme, Programme mit eigenen Programmen für den Ton-DSP.
 
@@ -72,7 +74,8 @@ make -C xbox/host && build/xbox/host SPIEL.xiso -t 9 -s 8500 -o BILDER    # Vers
 make -C xbox/tests jit && qemu-sh4 build/xbox/jit-sh4 6000               # Übersetzer gegen Interpreter, mit zufälligem Code
 ```
 
-Zufallstest des Übersetzers: ganze Zahlen und MMX ohne Abweichung. Bei x87 und SSE bleiben einige auf tausend Stücke. Die angesehenen kamen von
-Zahlen nahe null (Denormale), die der SH-4 als 0 rechnet; nicht jede ist untersucht.
+Zufallstest des Übersetzers: ganze Zahlen und MMX ohne Abweichung, solange keine SSE-Register beteiligt sind. Bei x87 und SSE bleiben einige auf tausend
+Stücke. Die angesehenen kamen von Zahlen nahe null (Denormale), die der SH-4 als 0 rechnet, und bei SSE vom Runden; nicht jede ist untersucht. Von 80 000
+zufälligen Vertex-Programmen weichen 98 ab, alle nach einer Teilung durch 0.
 
 (c) 2026 Pascal Papara. GPL v3 oder neuer.
