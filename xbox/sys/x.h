@@ -28,14 +28,18 @@ extern u8 *mem;
 u32 io_read(u32 a, int size); void io_write(u32 a, u32 v, int size);
 typedef u16 __attribute__((aligned(1), may_alias)) u16a; typedef u32 __attribute__((aligned(1), may_alias)) u32a; typedef u64 __attribute__((aligned(1), may_alias)) u64a;
 static inline u32 R8(u32 a) { return __builtin_expect(IS_IO(a), 0) ? io_read(a, 1) : *(u8 *)GP(a); }
-static inline u32 R16(u32 a) { return __builtin_expect(IS_IO(a), 0) ? io_read(a, 2) : *(u16a *)GP(a); }
-static inline u32 R32(u32 a) { return __builtin_expect(IS_IO(a), 0) ? io_read(a, 4) : *(u32a *)GP(a); }
+/* the SH-4 reads byte by byte what may lie anywhere */
+static inline u32 any16(const void *p) { return (u32)(unsigned long)p & 1 ? *(u16a *)p : *(u16 *)p; }
+static inline u32 any32(const void *p) { return (u32)(unsigned long)p & 3 ? *(u32a *)p : *(u32 *)p; }
+static inline u32 R16(u32 a) { return __builtin_expect(IS_IO(a), 0) ? io_read(a, 2) : any16(GP(a)); }
+static inline u32 R32(u32 a) { return __builtin_expect(IS_IO(a), 0) ? io_read(a, 4) : any32(GP(a)); }
 static inline void W8(u32 a, u32 v) { if (__builtin_expect(IS_IO(a), 0)) io_write(a, v, 1); else *(u8 *)GP(a) = v; }
-static inline void W16(u32 a, u32 v) { if (__builtin_expect(IS_IO(a), 0)) io_write(a, v, 2); else *(u16a *)GP(a) = v; }
-static inline void W32(u32 a, u32 v) { if (__builtin_expect(IS_IO(a), 0)) io_write(a, v, 4); else *(u32a *)GP(a) = v; }
+static inline void W16(u32 a, u32 v) { if (__builtin_expect(IS_IO(a), 0)) io_write(a, v, 2); else if (a & 1) *(u16a *)GP(a) = v; else *(u16 *)GP(a) = v; }
+static inline void W32(u32 a, u32 v) { if (__builtin_expect(IS_IO(a), 0)) io_write(a, v, 4); else if (a & 3) *(u32a *)GP(a) = v; else *(u32 *)GP(a) = v; }
 #define G32(a) (*(u32a *)GP(a))                     /* surely memory */
 #define G16(a) (*(u16a *)GP(a))
 #define G8(a) (*(u8 *)GP(a))
+#define A32(a) (*(u32 *)GP(a))                      /* and a multiple of 4 */
 
 /* ---- processor. jit_asm.S and jit.c know the places of the first fields */
 enum { EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI };
@@ -72,7 +76,7 @@ typedef struct {                                    /* one instruction, taken ap
 } Ins;
 void x86_decode(u32 at, Ins *i);
 int x86_step(void);                                 /* one instruction; 0: it is not known */
-void x86_do(const Ins *i);
+s32 x86_sint(float f, int cut); void x86_do(const Ins *i); void x86_do_light(const Ins *i, int makes);
 void x86_forget(u32 from, u32 n);                   /* there is other code now */
 void flags_sync(void);
 extern int x86_bad;

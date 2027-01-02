@@ -5,6 +5,7 @@
 #include "krnl.h"
 #include "nv2a.h"
 #include "draw.h"
+#include "vsh.h"
 static u32 R[0x800];                                /* the last value of every command */
 #define F(m) (((float *)R)[(m) >> 2])
 #define r(m) R[(m) >> 2]
@@ -154,7 +155,14 @@ static void combine(const float v0[4], const float v1[4], const float t[4][4], f
 	for (int j = 0; j < 3; j++) { float a = FIN(f0, 24, j), b = FIN(f0, 16, j), c = FIN(f0, 8, j), d = FIN(f0, 0, j); out[j] = a * b + (1 - a) * c + d; }
 	{ u32 b = f1 >> 8 & 255; float x = b & 16 ? g[b & 15][3] : g[b & 15][2]; if (x < 0) x = 0; out[3] = b & 32 ? 1 - x : x; }
 }
-static void find_model(int stages) {
+static void find_model_(int stages);
+static void find_model(int stages) {                /* most programs take turns with a few of them */
+	static const u16 parts[][2] = { { 0x260, 8 }, { 0x288, 2 }, { 0x2A4, 2 }, { 0xA60, 32 }, { 0x1E20, 2 }, { 0x1E40, 9 } };
+	static struct { u32 key[56]; Model m; int second, tex, fog; float rgb[3]; } had[24]; static int had_n, next; u32 key[56], n = 0, h; key[n++] = stages; for (int i = 0; i < 6; i++) { memcpy(key + n, &r(parts[i][0]), parts[i][1] * 4); n += parts[i][1]; }
+	for (h = 0; h < (u32)had_n; h++) if (!memcmp(had[h].key, key, sizeof key)) { model = had[h].m; second = had[h].second; tex_matters = had[h].tex; uses_fog = had[h].fog; memcpy(fog_rgb, had[h].rgb, 12); model_ok = 1; return; }
+	find_model_(stages); h = next; next = (next + 1) % 24; if (had_n < 24) had_n++; memcpy(had[h].key, key, sizeof key); had[h].m = model; had[h].second = second; had[h].tex = tex_matters; had[h].fog = uses_fog; memcpy(had[h].rgb, fog_rgb, 12);
+}
+static void find_model_(int stages) {
 	static const float zero[4], one[4] = { 1, 1, 1, 1 }; float o[3][2][4]; second = 0;
 	float t[4][4]; for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) t[i][j] = stages >> i & 1 ? 1 : j == 3 && !(stages >> i & 1);
 	static const float *const c[3][2] = { { zero, zero }, { one, zero }, { zero, one } };
@@ -176,13 +184,19 @@ typedef struct { float x, y, z, w, f; float c0[4], c1[4]; float uv[2][2]; u32 ar
 #define VERTS 2048
 static Vert vert[VERTS]; static u32 tagv[VERTS]; static u32 draw_no = 1; static int stages, vprog, uv_linear[2]; static struct Tex *bound[2]; static int tex_of[2]; static u32 indices[32768]; static int index_n; static int inline_n; static u32 inline_at[16384];
 static inline float half(s16 v) { return v < 0 ? v / 32768.f : v / 32767.f; }
+#define AT32(a) any32(GP(a))
 static void fetch_attr(int i, u32 fm, u32 a, float *o) {
-	int n = fm >> 4 & 15; o[0] = o[1] = o[2] = 0; o[3] = 1; if (n == 7) n = 3; if (n > 4) n = 4; (void)i;
+	int n = fm >> 4 & 15; (void)i; const u8 *q = GP(a); static const float by = 1 / 255.f, by15 = 1 / 32767.f;
 	switch (fm & 15) {
-	case 0: { u32 v = G32(a); o[0] = (v >> 16 & 255) * (1 / 255.f); o[1] = (v >> 8 & 255) * (1 / 255.f); o[2] = (v & 255) * (1 / 255.f); o[3] = (v >> 24) * (1 / 255.f); break; }
-	case 1: for (int k = 0; k < n; k++) o[k] = half((s16)G16(a + k * 2)); break; case 2: for (int k = 0; k < n; k++) { u32 v = G32(a + k * 4); memcpy(&o[k], &v, 4); } if ((fm >> 4 & 15) == 7) { u32 v = G32(a + 8); memcpy(&o[3], &v, 4); o[2] = 0; } break;
-	case 4: for (int k = 0; k < n; k++) o[k] = G8(a + k) * (1 / 255.f); break; case 5: for (int k = 0; k < n; k++) o[k] = (s16)G16(a + k * 2); break;
-	case 6: { s32 v = G32(a); o[0] = (v << 21 >> 21) / 1023.f; o[1] = (v << 10 >> 21) / 1023.f; o[2] = (v >> 22) / 511.f; break; }
+	case 2: if (!((u32)a & 3)) { const float *f = (const float *)q; if (n == 7) { o[0] = f[0]; o[1] = f[1]; o[2] = 0; o[3] = f[2]; return; } o[0] = f[0]; o[1] = n > 1 ? f[1] : 0; o[2] = n > 2 ? f[2] : 0; o[3] = n > 3 ? f[3] : 1; return; } break;
+	case 0: { u32 v = AT32(a); o[0] = (s32)(v >> 16 & 255) * by; o[1] = (s32)(v >> 8 & 255) * by; o[2] = (s32)(v & 255) * by; o[3] = (s32)(v >> 24) * by; return; }
+	case 4: if (n == 4) { for (int k = 0; k < 4; k++) o[k] = (s32)q[k] * by; return; } break;
+	}
+	o[0] = o[1] = o[2] = 0; o[3] = 1; if (n == 7) n = 3; if (n > 4) n = 4;
+	switch (fm & 15) {
+	case 1: for (int k = 0; k < n; k++) o[k] = (s16)any16(q + k * 2) * by15; break; case 2: for (int k = 0; k < n; k++) { u32 v = AT32(a + k * 4); memcpy(&o[k], &v, 4); } if ((fm >> 4 & 15) == 7) { o[3] = o[2]; o[2] = 0; } break;
+	case 4: for (int k = 0; k < n; k++) o[k] = (s32)q[k] * by; break; case 5: for (int k = 0; k < n; k++) o[k] = (s16)any16(q + k * 2); break;
+	case 6: { s32 v = AT32(a); o[0] = (v << 21 >> 21) / 1023.f; o[1] = (v << 10 >> 21) / 1023.f; o[2] = (v >> 22) / 511.f; break; }
 	}
 }
 static inline float dot4(const float *m, const float *v) { return m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[3] * v[3]; }
@@ -228,12 +242,21 @@ static void finish_vert(Vert *v, float o[16][4]) {
 	v->out = w < 1e-6f || v->z * w < F(0x394) * w - fabsf(w) * .01f;
 	nv_stats.verts++;
 }
-static float in_[16][4], out_[16][4];
-static void shade(Vert *v) { memset(out_, 0, sizeof out_); for (int i = 9; i < 13; i++) out_[i][3] = 1; out_[3][3] = out_[4][3] = 1; if (vprog) vsh_run(r(0x1EA0) & 255, in_, out_); else fixed(in_, out_); finish_vert(v, out_); }
+#define in_ vsh_mem.in
+#define out_ vsh_mem.out
+static void (*vgo)(void);
+static void fresh(void) { memset(out_, 0, sizeof out_); for (int i = 9; i < 13; i++) out_[i][3] = 1; out_[3][3] = out_[4][3] = 1; }
+/* before the first corner of several: what stays the same for all of them */
+static void prepare(void) {
+	fresh(); for (int k = 0; k < 16; k++) memcpy(in_[k], attr[k], 16); vgo = NULL; if (!vprog) return;
+	u8 need[16] = { 15 }; for (int c = 0; c < 2; c++) for (int j = 0; j < 4; j++) if ((fabsf(model.k[0][j][1 + c]) > .002f && tex_matters & (j < 3 ? 1 : 2)) || fabsf(model.k[1][j][1 + c]) > .002f) need[3 + c] |= 1 << j;
+	if (uses_fog) need[5] = 1; for (int s = 0; s < 2; s++) if (bound[s]) need[9 + tex_of[s]] = 11; vgo = vsh_ready(r(0x1EA0) & 255, need);
+}
+static void shade(Vert *v) { if (vgo) VSH_GO(vgo); else { fresh(); if (vprog) vsh_run(r(0x1EA0) & 255, in_, out_); else fixed(in_, out_); } finish_vert(v, out_); }
 static u32 arr_at[16], arr_fm[16]; static u16 arr_on;
 static Vert *corner(u32 i) {
-	Vert *v = &vert[i & (VERTS - 1)]; if (tagv[i & (VERTS - 1)] == i + 1) return v; tagv[i & (VERTS - 1)] = i + 1;
-	for (int k = 0; k < 16; k++) if (arr_on >> k & 1) fetch_attr(k, arr_fm[k], arr_at[k] + i * (arr_fm[k] >> 8), in_[k]); else memcpy(in_[k], attr[k], 16);
+	u32 t = draw_no << 20 | (i & 0xFFFFF); Vert *v = &vert[i & (VERTS - 1)]; if (tagv[i & (VERTS - 1)] == t) return v; tagv[i & (VERTS - 1)] = t;
+	for (u32 on = arr_on, k = 0; on; on >>= 1, k++) if (on & 1) fetch_attr(k, arr_fm[k], arr_at[k] + i * (arr_fm[k] >> 8), in_[k]);
 	shade(v); return v;
 }
 
@@ -310,7 +333,7 @@ static void strip(Vert *const *v, int n) {          /* all of it in front of the
 }
 static void draw(int n, Vert *(*at)(int)) {
 	if (!screenlike || copying || n < 1 || look[0].cull == 4) return;
-	nv_stats.draws++; scene_used = 1; remember(target); Vert *v[8];
+	nv_stats.draws++; scene_used = 1; prepare(); remember(target); Vert *v[8];
 	switch (prim) {
 	case 1: for (int i = 0; i < n; i++) spot(at(i)); break; case 2: for (int i = 0; i + 1 < n; i += 2) { Vert a = *at(i); line(&a, at(i + 1)); } break; case 3: case 4: { Vert f = *at(0), a = f; for (int i = 1; i < n; i++) { Vert b = *at(i); line(&a, &b); a = b; } if (prim == 3) line(&a, &f); break; }
 	case 5: for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
@@ -323,12 +346,12 @@ static Vert *by_index(int i) { return corner(indices[i]); }
 static u32 inl_size; static Vert inl;
 static Vert *by_inline(int i) { u32 p = i * inl_size; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) {
 	/* the corner is in the list itself: put where fetch_attr() can read it */
-	static const u8 by[8] = { 4, 2, 4, 0, 1, 2, 4, 0 }; u32 f = arr_fm[k], n = (f & 15) == 0 || (f & 15) == 6 ? 4 : (by[f & 7] * ((f >> 4 & 15) == 7 ? 3 : f >> 4 & 15) + 3) & ~3u; memcpy(GP(0xF000), (u8 *)inline_at + p, n); fetch_attr(k, f, 0xF000, in_[k]); p += n; } else memcpy(in_[k], attr[k], 16);
+	static const u8 by[8] = { 4, 2, 4, 0, 1, 2, 4, 0 }; u32 f = arr_fm[k], n = (f & 15) == 0 || (f & 15) == 6 ? 4 : (by[f & 7] * ((f >> 4 & 15) == 7 ? 3 : f >> 4 & 15) + 3) & ~3u; memcpy(GP(0xF000), (u8 *)inline_at + p, n); fetch_attr(k, f, 0xF000, in_[k]); p += n; }
 	shade(&inl); return &inl; }
 static float (*imm)[16][4]; static int imm_n, imm_room;
-static Vert *by_immediate(int i) { memcpy(in_, imm[i], sizeof in_); shade(&inl); return &inl; }
+static Vert *by_immediate(int i) { memcpy(in_, imm[i], sizeof attr); shade(&inl); return &inl; }
 static void flush(void) {
-	if (index_n) { memset(tagv, 0, sizeof tagv); draw_no++; draw(index_n, by_index); }
+	if (index_n) { if (!(++draw_no & 4095)) { memset(tagv, 0, sizeof tagv); draw_no++; } draw(index_n, by_index); }
 	if (inline_n) { inl_size = 0; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) { static const u8 by[8] = { 4, 2, 4, 0, 1, 2, 4, 0 }; u32 f = arr_fm[k]; inl_size += (f & 15) == 0 || (f & 15) == 6 ? 4 : (by[f & 7] * ((f >> 4 & 15) == 7 ? 3 : f >> 4 & 15) + 3) & ~3u; } if (inl_size) draw(inline_n * 4 / inl_size, by_inline); }
 	if (imm_n) draw(imm_n, by_immediate);
 	index_n = inline_n = imm_n = 0;
@@ -350,6 +373,15 @@ static void clear_(u32 what) {
 
 void gpu_reset(void) { memset(R, 0, sizeof R); for (int i = 0; i < 16; i++) { attr[i][0] = attr[i][1] = attr[i][2] = 0; attr[i][3] = 1; } for (int i = 0; i < 136; i++) vsh_changed(i); for (int i = 0; i < 4; i++) attr[3][i] = 1; F(0x398) = 16777215.f; memset(drew, 0, sizeof drew); for (int i = 0; i < tex_n; i++) if (tex[i].id >= 0) draw_free(tex[i].id); tex_n = 0; z_known = 0; target = 0; shown_ = ~0u; screenlike = 0; base_colour = 0; draw_show(0); begin(); index_n = inline_n = imm_n = prim = 0; }
 void gpu_tick(void) { if (!scene_used) tick++; }
+/* n commands at once. What only changes a register is most of it */
+void gpu_methods(u32 m, u32 step, const u32 *v, u32 n) {
+	if (!step) switch (m) {
+		case 0x1800: if (index_n + n * 2 > 32768) n = (32768 - index_n) / 2; for (u32 *o = indices + index_n; n--; ) { u32 w = *v++; *o++ = w & 0xFFFF; *o++ = w >> 16; index_n += 2; } return;
+		case 0x1818: if (inline_n + n > 16384) n = 16384 - inline_n; memcpy(inline_at + inline_n, v, n * 4); inline_n += n; return;
+	}
+	else if (m >= 0xB80 && m + n * 4 <= 0xC00) { if (const_at + n > 768) n = const_at < 768 ? 768 - const_at : 0; memcpy((u32 *)vsh_c + const_at, v, n * 4); const_at += n; return; }
+	for (; n--; m += step) { u32 w = *v++; if (m < 0xB00 && m >= 0x21C) R[m >> 2] = w; else gpu_method(m, w); }
+}
 static void set_f(int a, int k, u32 v) { memcpy(&attr[a][k], &v, 4); }
 void gpu_method(u32 m, u32 v) {
 	R[m >> 2] = v;

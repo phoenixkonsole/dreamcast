@@ -7,7 +7,7 @@
 #include "jit.h"
 struct Jit_stats jit_stats; int jit_all_flags;
 struct { u32 at; void *code; } jit_table[TABLE] __attribute__((aligned(32)));
-extern char jit_link_asm[], jit_jump[], jit_leave[], jit_step[], jit_cond[], jit_hle_asm[], jit_load[], jit_store[], jit_call0[], jit_end[], jit_load2[], jit_store2[]; void jit_enter(void);
+extern char jit_link_asm[], jit_jump[], jit_leave[], jit_step[], jit_cond[], jit_carry[], jit_hle_asm[], jit_load[], jit_store[], jit_call0[], jit_end[], jit_load2[], jit_store2[]; void jit_enter(void);
 
 /* ---- where code lies */
 #define BLOCKS 12288
@@ -45,7 +45,7 @@ static void pool(void) {
 }
 
 /* ---- what is known within a block */
-typedef struct { Ins i; u32 at; } Op;
+typedef struct { Ins i; u32 at; int how; } Op;      /* how: 0 no flags, 1 makes all, 2 anything */
 #define MOST 48
 static Op op_[MOST]; static int ops; static u32 need[MOST + 1];     /* flags that are looked at later */
 static s8 fuse[MOST]; static u8 keep[MOST], use_t[MOST], slow[MOST]; /* the condition that goes into T, if also kept in memory, if it comes from T, if the interpreter does it */
@@ -95,7 +95,7 @@ static void get(const Ins *i, int n, int to, int sign) { if (i->mod == 3) low(i-
 
 /* ---- which flags an instruction looks at and which it makes */
 enum { ALLF = CF | PF | AF | ZF | SF | OF };
-enum { P_NO, P_ADD, P_SUB, P_LOGIC, P_INC, P_DEC, P_SHL, P_SHR, P_SAR, P_NEG, P_ADC, P_SBB, P_BT, P_SLOW };
+enum { P_NO, P_ADD, P_SUB, P_LOGIC, P_INC, P_DEC, P_SHL, P_SHR, P_SAR, P_NEG, P_ADC, P_SBB, P_BT, P_COMI, P_SLOW };
 static const u16 of_cond[8] = { OF, CF, ZF, CF | ZF, SF, PF, SF | OF, SF | OF | ZF };
 static int cc_of(const Ins *i) { if (i->map) return (i->op >= 0x80 && i->op < 0xA0) || (i->op >= 0x40 && i->op < 0x50) ? i->op & 15 : -1; return i->op >= 0x70 && i->op < 0x80 ? i->op & 15 : -1; }
 static int producer(const Ins *i, u32 *reads, u32 *makes) {
@@ -103,7 +103,7 @@ static int producer(const Ins *i, u32 *reads, u32 *makes) {
 	if (i->map) switch (o) {
 		case 0xA3: case 0xBA: *makes = CF; return (i->op == 0xA3 || (i->reg & 3) == 0) && i->mod == 3 && !i->o16 ? P_BT : P_SLOW; case 0xAB: case 0xB3: case 0xBB: *makes = CF; return P_SLOW;
 		case 0xA4: case 0xAC: if (i->imm & 31) *makes = ALLF; else *reads = ALLF; return P_SLOW; case 0xA5: case 0xAD: *reads = ALLF; return P_SLOW;
-		case 0xAF: case 0xB0: case 0xB1: case 0xC0: case 0xC1: case 0x2E: case 0x2F: *makes = ALLF; return P_SLOW;
+		case 0xAF: case 0xB0: case 0xB1: case 0xC0: case 0xC1: *makes = ALLF; return P_SLOW; case 0x2E: case 0x2F: *makes = ALLF; return P_COMI;
 		case 0xBC: case 0xBD: *makes = ZF; *reads = ALLF & ~ZF; return P_SLOW; case 0xC7: *makes = ZF; return P_SLOW; default: return P_NO; }
 	if (o < 0x40 && (o & 7) < 6) { int k = o >> 3; *makes = ALLF; if (k == 2 || k == 3) *reads = CF; return k == 0 ? P_ADD : k == 2 ? P_ADC : k == 3 ? P_SBB : k == 5 || k == 7 ? P_SUB : P_LOGIC; }
 	if (o >= 0x80 && o < 0x84) { int k = i->reg; *makes = ALLF; if (k == 2 || k == 3) *reads = CF; return k == 0 ? P_ADD : k == 2 ? P_ADC : k == 3 ? P_SBB : k == 5 || k == 7 ? P_SUB : P_LOGIC; }
@@ -135,9 +135,9 @@ static int ends(const Ins *i) {                     /* the block is over behind 
 }
 static u32 wanted(u32 at, int depth) {              /* flags that the program looks at from there on */
 	u32 open = ALLF, w = 0; if (jit_all_flags) return ALLF;
-	for (int k = 0; k < 8 && open; k++) {
+	for (int k = 0; k < 24 && open; k++) {
 		if ((at & MASK) >= RAM_SIZE) return w; Ins i; u32 r, m; x86_decode(at, &i); producer(&i, &r, &m); w |= r & open; int o = i.op;
-		if (!i.map && (o == 0xE8 || o == 0xC3 || o == 0xC2 || o == 0xFF)) return o == 0xFF && i.reg != 2 && i.reg != 4 ? w | (open & ~m) : w;      /* none go through a call */
+		if (!i.map && (o == 0xE8 || o == 0xC3 || o == 0xC2 || (o == 0xFF && (i.reg == 2 || i.reg == 4)))) return w;      /* none go through a call */
 		open &= ~m; if (!i.map && (o == 0xE9 || o == 0xEB)) { at = i.next + i.imm; continue; }
 		if (cc_of(&i) >= 0 && ends(&i)) { if (depth) return w | (open & (wanted(i.next, depth - 1) | wanted(i.next + i.imm, depth - 1))); return w | open; }
 		at = i.next;
@@ -155,13 +155,13 @@ void *jit_link(u32 *l) {
 	int d = c - (q + 2); if (d >= -2048 && d < 2048) { q[0] = 0xA000 | (d & 0xFFF); q[1] = 9; } else { *l = (u32)c; q[2] = 9; q[1] = 0x402B; }
 	jit_flush_icache(q, 12); return c;
 }
-void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++; x86_do(&o->i); }
+void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++; if (o->how == 2) x86_do(&o->i); else x86_do_light(&o->i, o->how); }
 void jit_hle(u32 at) { hle(at); }
 static Op *kept; static int kept_n, kept_room;      /* instructions for the interpreter; they live as long as the code */
 static void fp_rest(void);
 static void interpret(int k) {
 	fp_rest();
-	if (kept_n == kept_room) { want_flush = 1; kept_n = 0; } Op *o = &kept[kept_n++]; *o = op_[k];
+	if (kept_n == kept_room) { want_flush = 1; kept_n = 0; } Op *o = &kept[kept_n++]; *o = op_[k]; { u32 r, m; int q = producer(&o->i, &r, &m); o->how = r ? 2 : m == ALLF ? 1 : m || q == P_SLOW ? 2 : 0; }
 	lit((u32)o, 0); call(jit_step); forget_near(); for (int g = 0; g < 8; g++) if (g != ESP) plain &= ~(1 << g);
 }
 
@@ -229,14 +229,15 @@ static int alu(int k) {                             /* all with two numbers: op 
 	return 1;
 }
 static int count(int k) {                           /* INC, DEC, NEG, NOT */
-	const Ins *i = &op_[k].i; int n = size_of(i), f = fuse[k], o = i->op, g = o < 0x50 ? o & 7 : i->mod == 3 ? i->rm : -1, kind = o < 0x50 ? (o < 0x48 ? P_INC : P_DEC) : o >= 0xFE ? (i->reg ? P_DEC : P_INC) : i->reg == 3 ? P_NEG : P_NO, R; Ad a = { 0 };
+	const Ins *i = &op_[k].i; int n = size_of(i), f = fuse[k], o = i->op, g = o < 0x50 ? o & 7 : i->mod == 3 ? i->rm : -1, kind = o < 0x50 ? (o < 0x48 ? P_INC : P_DEC) : o >= 0xFE ? (i->reg ? P_DEC : P_INC) : i->reg == 3 ? P_NEG : P_NO, R, old = keep[k] && (kind == P_INC || kind == P_DEC) && need[k + 1] & CF; Ad a = { 0 };
+	if (old) { fp_rest(); call(jit_carry); O(0x1E1B); }      /* the carry of before goes into fb */
 	if (g >= 0 && n == 4) R = G[g]; else if (g >= 0) { low(g, n, 1, 1); R = 1; } else { a = address(i); load(&a, n, 1); R = 1; }
 	if (keep[k]) { if (kind == P_NEG) { O(0xE200); O(0x1E2A); O(0x1E00 | R << 4 | 11); } else O(0x1E00 | R << 4 | 10); }
 	if (kind == P_DEC && (f == 6 || f == 7)) { if (f == 6) { O(0x4015 | R << 8); } else { O(0xE201); NM(0x3007, R, 2); } t_inverted = 1; }
 	if (kind == P_NEG && f == 1) { O(0x0008); NM(0x600A, R, R); t_inverted = 0; } else if (kind == P_NEG) NM(0x600B, R, R); else if (kind == P_NO) NM(0x6007, R, R); else ADDI(kind == P_INC ? 1 : -1, R);
 	if (f == 2 || f == 4) { if (n < 4) NM(n == 2 ? 0x600F : 0x600E, R, R); t_result(f, R); }
 	if (g >= 0) put(g, n, R); else { AGAIN(); store(&a, n, R); }
-	if (keep[k]) { O(0x1E00 | R << 4 | 12); if (kind != P_NEG) { O(0xE000); O(0x1E0B); } imm((kind == P_NEG ? FL_SUB : kind == P_INC ? FL_INC : FL_DEC) | n << 4, 0); O(0x1E09); }
+	if (keep[k]) { O(0x1E00 | R << 4 | 12); if (kind != P_NEG && !old) { O(0xE000); O(0x1E0B); } imm((kind == P_NEG ? FL_SUB : kind == P_INC ? FL_INC : FL_DEC) | n << 4, 0); O(0x1E09); }
 	return 1;
 }
 static void shift_by(int kind, int c, int r) {
@@ -302,7 +303,7 @@ static int one(int k) {
 	case 0x9B: return 1;
 	case 0xA0: case 0xA1: a = address(i); if (n == 4) { load(&a, 4, 8); wrote(EAX); } else { load(&a, n, 1); put(EAX, n, 1); } return 1;
 	case 0xA2: case 0xA3: a = address(i); store(&a, n, 8); return 1;
-	case 0xA4: case 0xA5: case 0xAA: case 0xAB: case 0xAC: case 0xAD: if (i->rep || backwards || careful || i->seg == 4) return 0; {
+	case 0xA4: case 0xA5: case 0xAA: case 0xAB: case 0xAC: case 0xAD: if (i->rep || backwards || i->seg == 4) return 0; {
 		int from = o < 0xA8 || o >= 0xAC, st = o < 0xAC, r = 1; if (from) { Ad s = { base(ESI), 0, 0 }; if (o >= 0xAC && n == 4) r = 8; load(&s, n, r); } else r = 8; if (st) { Ad d = { base(EDI), 0, 0 }; store(&d, n, r); } else if (n == 4) wrote(EAX); else put(EAX, n, 1);
 		if (from) { ADDI(n, 4); wrote(ESI); } if (st) { ADDI(n, 5); wrote(EDI); } return 1; }
 	case 0xB0 ... 0xB7: imm((s8)i->imm, 1); put(o & 7, 1, 1); return 1;
@@ -327,11 +328,13 @@ static int one(int k) {
 
 /* ---- a block */
 static int is_cmov(const Ins *i) { return i->map && i->op >= 0x40 && i->op < 0x50; }
+/* changes what is in memory there, and not only looks at it */
+static int changes(const Ins *i) { int o = i->op; if (!i->m || i->mod == 3) return 0; if (i->map) return 1; if (o < 0x40) return !(o & 2) && o >> 3 != 7; if (o >= 0x80 && o < 0x84) return i->reg != 7; if (o == 0x84 || o == 0x85) return 0; if (o == 0xF6 || o == 0xF7) return i->reg > 1; return 1; }
 static void plan(void) {                            /* from the end: who needs which flags */
 	need[ops] = 0; { const Ins *l = &op_[ops - 1].i; int o = l->op; if (cc_of(l) >= 0 && ends(l)) need[ops] = wanted(l->next, 1) | wanted(l->next + l->imm, 1); else if (!l->map && (o == 0xE9 || o == 0xEB)) need[ops] = wanted(l->next + l->imm, 2); else if (!l->map && o >= 0xE0 && o < 0xE4) need[ops] = ALLF; else if (!ends(l)) need[ops] = wanted(l->next, 2); if (jit_all_flags) need[ops] = ALLF; }
 	memset(use_t, 0, sizeof use_t); static u32 rd_[MOST];
 	for (int k = ops - 1; k >= 0; k--) {
-		const Ins *i = &op_[k].i; u32 r, m; int kind = producer(i, &r, &m); fuse[k] = -1; keep[k] = 0; slow[k] = (kind == P_ADC || kind == P_SBB) && (size_of(i) != 4 || (i->m && i->mod != 3)); u32 live = need[k + 1] & m;
+		const Ins *i = &op_[k].i; u32 r, m; int kind = producer(i, &r, &m); fuse[k] = -1; keep[k] = 0; slow[k] = (kind == P_ADC || kind == P_SBB) && ((size_of(i) != 4 && need[k + 1] & m) || (i->m && i->mod != 3)); u32 live = need[k + 1] & m;
 		if (kind != P_NO && live && kind != P_SLOW && !slow[k]) {
 			int j = k + 1, c = -1, last = k; u32 left = live, open = m;     /* left: what the consumers so far do not cover */
 			for (; j < ops && open; j++) {
@@ -342,13 +345,13 @@ static void plan(void) {                            /* from the end: who needs w
 			}
 			/* is anything left that looks at the flags of k behind the last one that is served by T? */
 			{ u32 op2 = m; left = 0; for (int q = k + 1; q < ops && op2; q++) { u32 r2, m2; producer(&op_[q].i, &r2, &m2); if (slow[q]) r2 |= rd_[q]; if (r2 & op2 && (q > last || c < 0)) left |= r2 & op2; op2 &= ~m2; } left |= op2 & need[ops]; }
-			int mem_rmw = i->m && i->mod != 3 && careful;
+			int mem_rmw = careful && changes(i);
 			if (mem_rmw) c = -1;
 			if (c >= 0) { fuse[k] = c; for (int q = k + 1; q <= last; q++) { u32 r2, m2; int k2 = producer(&op_[q].i, &r2, &m2); if (r2 & m && (cc_of(&op_[q].i) >= 0 || k2 == P_ADC || k2 == P_SBB)) use_t[q] = 1; } } 
 			if (left || c < 0) keep[k] = 1;
 			if (keep[k] && (kind == P_ADC || kind == P_SBB || kind == P_BT)) slow[k] = 1;
-			if (keep[k] && (kind == P_INC || kind == P_DEC) && need[k + 1] & CF) { slow[k] = 1; r |= CF; }
-			if (keep[k] && careful && i->m && i->mod != 3) { slow[k] = 1; if (kind == P_INC || kind == P_DEC) r |= need[k + 1] & CF; }
+			if (keep[k] && (kind == P_INC || kind == P_DEC) && need[k + 1] & CF) r |= CF;
+			if (keep[k] && careful && changes(i)) { slow[k] = 1; if (kind == P_INC || kind == P_DEC) r |= need[k + 1] & CF; }
 			if (slow[k]) { if (fuse[k] >= 0) for (int q = k + 1; q <= last; q++) use_t[q] = 0; fuse[k] = -1; keep[k] = 0; }
 		} else if (kind == P_SLOW && live) slow[k] = 1;
 		rd_[k] = r; need[k] = (need[k + 1] & ~m) | r;
@@ -400,6 +403,7 @@ void *jit_top(u32 at) {
 	for (u32 h = at * 2654435761u >> 17; all[h][1]; h = (h + 1) % ALL) if (all[h][0] == at) { int b = all[h][1] - 1; if (block_top[b] == (s8)cpu.top) break; if (churn[at % 1021] < 255) churn[at % 1021]++; kill_block(b); break; }
 	return jit_find(at);
 }
+u32 jit_where(u32 pc) { if (pc < (u32)space || pc >= (u32)p || !blocks) return 0; int lo = 0, hi = blocks - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if ((u32)block_code[k] <= pc) lo = k; else hi = k - 1; } return block_at[lo]; }
 /* ---- accesses that failed */
 int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write) {
 	(void)address; (void)write; u16 c = *(u16 *)pc; int n = c >> 8 & 15, m = c >> 4 & 15, size = 0, st = 0, fp = 0; u32 a = 0; jit_stats.faults++;
@@ -416,9 +420,9 @@ int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write) {
 	else { u8 *q = (u8 *)a; if (st) for (int i = 0; i < size; i++) q[i] = v >> i * 8; else { v = 0; for (int i = 0; i < size; i++) v |= (u32)q[i] << i * 8; } }
 	if (st) { if (((c >> 12) == 2 && c & 4) || (fp && (c & 15) == 11)) r[n] = a; }
 	else if (fp) { fr[n] = v; if ((c & 15) == 9) r[m] += 4; } else { if ((c >> 12) == 6 && (c & 15) >= 4) r[m] += size; r[n] = size == 1 ? (u32)(s8)v : size == 2 ? (u32)(s16)v : v; }
-	if (!io && a & (size - 1) && pc >= (u32)space && pc < (u32)p) {                  /* the block is made anew, for such addresses */
+	if ((io ? size > 1 : a & (size - 1)) && pc >= (u32)space && pc < (u32)p) {                  /* the block is made anew, for such addresses */
 		jit_stats.odd++; int lo = 0, hi = blocks - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if ((u32)block_code[k] <= pc) lo = k; else hi = k - 1; }
-		u32 at = block_at[lo]; odd[ODDBIT(at) >> 3] |= 1 << (ODDBIT(at) & 7); if ((u16 *)pc >= block_code[lo] + 2) kill_block(lo);
+		u32 at = block_at[lo]; if (odd[ODDBIT(at) >> 3] >> (ODDBIT(at) & 7) & 1 && io) return 1; odd[ODDBIT(at) >> 3] |= 1 << (ODDBIT(at) & 7); if ((u16 *)pc >= block_code[lo] + 2) kill_block(lo);
 	}
 	return 1;
 }

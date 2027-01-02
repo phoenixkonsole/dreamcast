@@ -76,7 +76,7 @@ static void fp_compare(int a, int b) {
 /* R2 (R1: the upper half, for 64 bits) = register r as a whole number, rounded as the control word wants it: to the nearest or towards 0 here, the rest in C */
 static void fp_fist(int r, int bits) {
 	int q = fp_new(1u << r), s = fp.slot[r], stale = fp.wrote >> s & 1; u16 *cut, *bad[6], *done[2]; int b = 0; fp_pr(1);
-	if (bits == 64 && !stale) { CPU_GET(C_WHOLE, 1); NM(0x2008, 1, 1); bad[b++] = p; O(0x8B00); }
+	if (bits == 64 && !stale) { CPU_GET(C_WHOLE, 1); O(0xE200 | (1 << s & 255)); NM(0x2008, 1, 2); bad[b++] = p; O(0x8B00); }
 	CPU_GET(C_FCW, 1); O(0xE00C); O(0x4018); NM(0x2009, 1, 0); NM(0x2008, 1, 1); cut = p; O(0x8B00);
 	O(0xE000); TO_FPUL(0); F1(0, 2 * q + 1); lit(0x43380000, 1); TO_FPUL(1); F1(0, 2 * q); F(0, 2 * r, 2 * q); F1(1, 2 * q + 1); FROM_FPUL(2); F1(1, 2 * q); FROM_FPUL(0);      /* added to 2^52 + 2^51 it is in the lower half */
 	O(0x4211); O(0x8900 | 0); ADDI(-1, 1); NM(0x3000, 0, 1); bad[b++] = p; O(0x8B00);      /* below zero the upper half is one less */
@@ -111,7 +111,7 @@ static int fp_native(int k) {
 		return 1;
 	}
 	if (op == 7 && n == 4 && !i) {                  /* the status to AX */
-		if (!fp.on) return 0; CPU_GET(C_FSW, 1); if (fp.t) { imm(fp.t << 11, 0); NM(0x200B, 1, 0); } put(EAX, 2, 1); return 1; }
+		if (!fp.on) { CPU_GET(C_TOP, 2); CPU_GET(C_FSW, 1); O(0x4218); O(0x4208); O(0x4200); NM(0x200B, 1, 2); put(EAX, 2, 1); return 1; } CPU_GET(C_FSW, 1); if (fp.t) { imm(fp.t << 11, 0); NM(0x200B, 1, 0); } put(EAX, 2, 1); return 1; }
 	switch (op) { case 0: case 4: case 6: break; case 1: if (n < 1 || (n == 1 && !fp.whole) || (n == 4 && i < 2) || (n == 5 && i < 7) || (n == 7 && i == 2)) break; return 0;
 	case 2: if (n == 5 && i == 1) break; return 0; case 5: if (n >= 2 && n <= 5) break; return 0; default: return 0; }
 	if ((op == 6 && n == 3 && i != 1) || (op == 6 && n == 2) || (op == 4 && (n == 2 || n == 3))) return 0;

@@ -72,7 +72,19 @@ static int cond(int c) {
 	return r ^ (c & 1);
 }
 
-int x86_cond(int c) { flags_sync(); return cond(c) != 0; }
+/* a condition, mostly without making all of the flags for it */
+int x86_cond(int c) {
+	u32 k = cpu.fl & 15, a = cpu.fa, b = cpu.fb, r = cpu.fr; int h; if (!k) return cond(c) != 0; int s = 32 - (cpu.fl >> 4) * 8, t = c >> 1;
+	if (t == 5) { flags_sync(); return cond(c) != 0; }
+	if (t == 2) h = !(r << s); else if (t == 4) h = (s32)(r << s) < 0;
+	else if (k == FL_SUB) { a <<= s; b <<= s; h = t == 1 ? a < b : t == 3 ? a <= b : t == 6 ? (s32)a < (s32)b : t == 7 ? (s32)a <= (s32)b : (s32)((a ^ b) & (a ^ (a - b))) < 0; }
+	else if (k == FL_LOGIC) { s32 v = r << s; h = t == 3 ? !v : t == 6 ? v < 0 : t == 7 ? v <= 0 : 0; }
+	else if (k == FL_ADD && (t == 1 || t == 3)) h = r << s < a << s || (t == 3 && !(r << s));
+	else if ((k == FL_INC || k == FL_DEC) && t != 7 && t != 6 && t) h = (b & 1) || (t == 3 && !(r << s));
+	else if (k == FL_DEC && t) { s32 v = a << s; h = t == 6 ? v < 1 << s : v <= 1 << s; }
+	else { flags_sync(); return cond(c) != 0; }
+	return h ^ (c & 1);
+}
 
 /* ---- numbers of 1, 2 and 4 bytes */
 #define R cpu.r
@@ -432,8 +444,8 @@ static int carry_out(const Ins *i) {
 		case 2: PUT(~a); return 1; case 3: b = alu(5, 0, a, n); PUT(b); return 1;
 		case 4: if (n == 1) { b = (R[EAX] & 255) * a; set(EAX, b, 2); put((b >> 8 ? CF | OF : 0) | szp(b, 1)); } else if (n == 2) { b = (R[EAX] & 0xFFFF) * a; set(EAX, b, 2); set(EDX, b >> 16, 2); put((b >> 16 ? CF | OF : 0) | szp(b, 2)); } else { u64 v = (u64)R[EAX] * a; R[EAX] = v; R[EDX] = v >> 32; put((v >> 32 ? CF | OF : 0) | szp(v, 4)); } return 1;
 		case 5: if (n == 1) { s32 v = (s8)R[EAX] * (s8)a; set(EAX, v, 2); put((v != (s8)v ? CF | OF : 0) | szp(v, 1)); } else if (n == 2) { s32 v = (s16)R[EAX] * (s16)a; set(EAX, v, 2); set(EDX, v >> 16, 2); put((v != (s16)v ? CF | OF : 0) | szp(v, 2)); } else { s64 v = (s64)(s32)R[EAX] * (s32)a; R[EAX] = v; R[EDX] = v >> 32; put((v != (s32)v ? CF | OF : 0) | szp(v, 4)); } return 1;
-		case 6: if (!a) return 0; if (n == 1) { b = R[EAX] & 0xFFFF; set(EAX, (b / a & 255) | b % a << 8, 2); } else if (n == 2) { b = R[EDX] << 16 | (R[EAX] & 0xFFFF); set(EAX, b / a, 2); set(EDX, b % a, 2); } else { u64 v = (u64)R[EDX] << 32 | R[EAX]; R[EAX] = v / a; R[EDX] = v % a; } return 1;
-		default: if (!a) return 0; if (n == 1) { s32 v = (s16)R[EAX], d = (s8)a; set(EAX, (v / d & 255) | (v % d & 255) << 8, 2); } else if (n == 2) { s32 v = R[EDX] << 16 | (R[EAX] & 0xFFFF), d = (s16)a; if (d == -1) { set(EAX, -v, 2); set(EDX, 0, 2); } else { set(EAX, v / d, 2); set(EDX, v % d, 2); } } else { s64 v = (u64)R[EDX] << 32 | R[EAX]; s32 d = a; if (d == -1) { R[EAX] = -v; R[EDX] = 0; } else { R[EAX] = v / d; R[EDX] = v % d; } } return 1;
+		case 6: if (!a) return 0; if (n == 1) { b = R[EAX] & 0xFFFF; set(EAX, (b / a & 255) | b % a << 8, 2); } else if (n == 2) { b = R[EDX] << 16 | (R[EAX] & 0xFFFF); set(EAX, b / a, 2); set(EDX, b % a, 2); } else if (!R[EDX]) { b = R[EAX]; R[EAX] = b / a; R[EDX] = b - R[EAX] * a; } else { u64 v = (u64)R[EDX] << 32 | R[EAX]; R[EAX] = v / a; R[EDX] = v % a; } return 1;
+		default: if (!a) return 0; if (n == 1) { s32 v = (s16)R[EAX], d = (s8)a; set(EAX, (v / d & 255) | (v % d & 255) << 8, 2); } else if (n == 2) { s32 v = R[EDX] << 16 | (R[EAX] & 0xFFFF), d = (s16)a; if (d == -1) { set(EAX, -v, 2); set(EDX, 0, 2); } else { set(EAX, v / d, 2); set(EDX, v % d, 2); } } else { s64 v = (u64)R[EDX] << 32 | R[EAX]; s32 d = a; if (d == -1) { R[EAX] = -v; R[EDX] = 0; } else if (v == (s32)v) { b = R[EAX]; R[EAX] = (s32)b / d; R[EDX] = b - R[EAX] * d; } else { R[EAX] = v / d; R[EDX] = v % d; } } return 1;
 		}
 	case 0xFE: n = 1; if (i->reg > 1) return 0;             /* fall through */
 	case 0xFF:
@@ -443,6 +455,12 @@ static int carry_out(const Ins *i) {
 		case 6: a = E; if (n == 2) { R[ESP] -= 2; W16(R[ESP], a); } else push(a); return 1; } return 0;
 	}
 	return 0;
+}
+s32 x86_sint(float f, int cut) { return sint(f, cut); }
+/* for the recompiler: an instruction that has nothing to do with flags (0), or that makes all of them without looking (1) */
+void x86_do_light(const Ins *i, int makes) {
+	if (makes) cpu.fl = 0; u32 at = cpu.eip; cpu.eip = i->next;
+	if (!carry_out(i)) { cpu.eip = at; x86_bad = 1; cpu.look = 1; }
 }
 void x86_do(const Ins *i) {
 	flags_sync(); u32 at = cpu.eip; cpu.eip = i->next;

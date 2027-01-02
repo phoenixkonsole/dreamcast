@@ -6,9 +6,9 @@
 # For tests: KEYS="500:start 900:a", STATS=1, NAME=-x for another name of the result
 OUT  := ../build/xbox
 OBJ  := $(OUT)/dc$(NAME)
-DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(PROBE),-DPROBE) $(EXTRA)
+DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(PROFILE),-DPROFILE) $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -MMD -MP -DDREAMCAST -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,krnl fs hw usb apu nv2a gpu vsh x86 jit jit_asm mem video sound main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,krnl fs hw usb apu nv2a gpu vsh vshjit x86 jit jit_asm mem video sound main))
 ELF  := $(OUT)/xbox$(NAME).elf
 all: $(ELF)
 $(ELF): $(OBJS)
@@ -25,7 +25,7 @@ $(OBJ)/%.o: sys/%.S Makefile sys/jit.h
 	$(KOS_CC) $(FLAGS) -c $< -o $@
 # built apart, so that nothing of a test gets into it
 creator:
-	$(MAKE) NAME=-creator STATS= KEYS= PROBE= EXTRA= all
+	$(MAKE) NAME=-creator STATS= KEYS= PROFILE= EXTRA= all
 	mkdir -p ../tools/gdicreator/resources/xbox
 	$(KOS_OBJCOPY) -O binary -R .stack $(OUT)/xbox-creator.elf ../tools/gdicreator/resources/xbox/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "XBOX" -c "PAPARA" ../tools/gdicreator/resources/xbox/IP.BIN

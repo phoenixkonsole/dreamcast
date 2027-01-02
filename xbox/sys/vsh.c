@@ -2,12 +2,11 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <math.h>
 #include "nv2a.h"
+#include "vsh.h"
 u32 vsh_code[136][4]; float vsh_c[192][4] __attribute__((aligned(16)));
-enum { I_NOP, I_MOV, I_MUL, I_ADD, I_MAD, I_DP3, I_DPH, I_DP4, I_DST, I_MIN, I_MAX, I_SLT, I_SGE, I_ARL };
-typedef struct { u8 kind, reg, neg, sw[4]; } Src;
-typedef struct { u8 mac, ilu, r, rmask, imask, ireg, omask, orb, omux, rel, last, v; u8 c; s16 out; Src s[3]; } Op;
 static Op op[136]; static u8 known[136];
-void vsh_changed(int slot) { known[slot] = 0; }
+int vsh_generation;
+void vsh_changed(int slot) { known[slot] = 0; vsh_generation++; }
 static void decode(int n) {
 	const u32 *w = vsh_code[n]; Op *o = &op[n]; u32 a = w[1], b = w[2], c = w[3];
 	o->ilu = a >> 25 & 7; o->mac = a >> 21 & 15; o->c = a >> 13; o->v = a >> 9 & 15;
@@ -17,6 +16,7 @@ static void decode(int n) {
 	o->rmask = c >> 24 & 15; o->r = c >> 20 & 15; o->imask = c >> 16 & 15; o->ireg = o->mac ? 1 : o->r; o->omask = c >> 12 & 15; o->orb = c >> 11 & 1; o->out = c >> 3 & 255; o->omux = c >> 2 & 1; o->rel = c >> 1 & 1; o->last = c & 1;
 	known[n] = 1;
 }
+const Op *vsh_op(int n) { if (!known[n]) decode(n); return &op[n]; }
 static inline void put(float *d, const float *s, int m) { if (m & 8) d[0] = s[0]; if (m & 4) d[1] = s[1]; if (m & 2) d[2] = s[2]; if (m & 1) d[3] = s[3]; }
 static inline float rcc(float x) { float r = x == 0 ? 1.884467e19f : 1 / x; if (r >= 0) return r < 5.42101e-20f ? 5.42101e-20f : r > 1.884467e19f ? 1.884467e19f : r; return r > -5.42101e-20f ? -5.42101e-20f : r < -1.884467e19f ? -1.884467e19f : r; }
 void vsh_run(int start, float in[16][4], float out[16][4]) {

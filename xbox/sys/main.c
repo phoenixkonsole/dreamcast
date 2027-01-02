@@ -51,7 +51,23 @@ int disc_read(u64 at, void *to, u32 n) {
 static u64 zero_time; static u32 rested;            /* rested: how long all threads waited since something was drawn */
 u64 now_us(void) { return timer_us_gettime64() - zero_time; }
 void idle_us(u32 us) { rested += us; if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
-static void often(irq_t c, irq_context_t *x, void *a) { (void)c; (void)x; (void)a; timer_clear(TMU1); cpu.look = 1; }
+/* PROFILE=1: where the time goes, by 200 samples a second; tools/profile.py makes names of it */
+#ifdef PROFILE
+static u16 own[32768], theirs[8192]; static u32 theirs_at[8192], samples;
+static void sample(u32 pc) {
+	samples++; u32 b = jit_where(pc); if (b) { for (u32 h = b * 2654435761u >> 19, k = 0; k < 64; k++, h = (h + 1) & 8191) if (!theirs[h] || theirs_at[h] == b) { theirs_at[h] = b; theirs[h]++; break; } return; }
+	u32 k = (pc - 0x8C010000) >> 5; if (k < 32768) own[k]++;
+}
+static void profile(void) {
+	static u64 last; u64 t = timer_us_gettime64(); if (t - last < 30000000) return; last = t; printf("PROFILE %u\n", (unsigned)samples);
+	for (int i = 0; i < 32768; i++) if (own[i] > 1) printf("PO %x %u\n", 0x8C010000 + i * 32, own[i]); for (int i = 0; i < 8192; i++) if (theirs[i] > 1) printf("PT %x %u\n", (unsigned)theirs_at[i], theirs[i]);
+	static u32 was[512]; for (int i = 0; i < 512; i++) { if (jit_stats.by_op[i] - was[i] > 300) printf("PI %x %u\n", i, (unsigned)(jit_stats.by_op[i] - was[i])); was[i] = jit_stats.by_op[i]; }
+	printf("PROFILE end\n"); memset(own, 0, sizeof own); memset(theirs, 0, sizeof theirs); samples = 0;
+}
+#else
+#define sample(pc) (void)(pc)
+#endif
+static void often(irq_t c, irq_context_t *x, void *a) { (void)c; (void)a; sample(x->pc); timer_clear(TMU1); cpu.look = 1; }
 
 /* ---- controllers. Start with Y is Back, with X the white button, with B the black one; Start alone counts when it is let go */
 static cont_state_t *state_of(int n) { maple_device_t *d = maple_enum_type(n, MAPLE_FUNC_CONTROLLER); return d ? maple_dev_status(d) : NULL; }
@@ -113,6 +129,9 @@ static void frame(void) {
 	static u64 idle; static u32 words; if (gpu_open()) { if (!idle || words != nv_stats.words) { idle = t; rested = 0; } words = nv_stats.words; if (t - idle > (rested > 50000 ? 100000 : 3000000)) { gpu_finish(); idle = 0; } } else idle = 0; gpu_tick();
 	u32 a = nv_screen() ? nv_screen() : screen.address & 0x03FFFFFF; if (a && !gpu_drew(a) && fields % 3 == 0) draw_memory(a, screen.pitch ? screen.pitch : 2560, screen.pitch >= 2560 ? 4 : 2, screen.w ? screen.w : 640, screen.h ? screen.h : 480, 0);
 	pads(); if (ask_menu) { ask_menu = 0; menu(); }
+#ifdef PROFILE
+	profile();
+#endif
 #ifdef STATS
 	stats();
 #endif

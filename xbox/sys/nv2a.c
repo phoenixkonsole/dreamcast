@@ -65,14 +65,16 @@ static void fetch(void) {
 	if (running || trap || !(*reg(0x400720, 0) & 1)) return; running = 1;     /* the bit is off while an interrupt is being looked after */ u32 n = 0;
 	while (get != put && !trap) {
 		u32 at = get & 0x0FFFFFFC; if ((at & MASK) >= RAM_SIZE) { LOG("the list of the chip leaves the memory: %08x\n", get); get = put; break; }
-		u32 w = G32(at);
+		u32 w = A32(at);
 		if ((w & 0xE0000003) == 0x20000000) { get = w & 0x1FFFFFFC; if (n++ > 1000000) break; continue; }
 		if ((w & 3) == 1) { get = w & 0x0FFFFFFC; if (n++ > 1000000) break; continue; }
 		if ((w & 3) == 2) { back = get + 4; get = w & 0x0FFFFFFC; continue; }
 		if (w == 0x00020000) { get = back; continue; }
 		u32 k = w >> 18 & 0x7FF, sub = w >> 13 & 7, m = w & 0x1FFC, step = w >> 30 & 1 ? 0 : 4; get += 4; nv_stats.words += k + 1;
 		if ((w & 0xA0000003) && w) { static int told; if (!told++) say("unknown command %08x for the video chip at %08x\n", w, at); }
-		for (; k && !trap; k--, m += step) { u32 v = G32(get & 0x0FFFFFFC); get += 4; method(sub, m, v); }
+		/* nearly everything is for the 3D engine, and nothing that stops the list */
+		if (object[sub] == 0x97 && m >= 0x200 && m != 0x17D0 && (m + k * step <= 0x1D6C || m >= 0x1D94) && (get & MASK) + k * 4 <= RAM_SIZE) { gpu_methods(m, step, &A32(get), k); get += k * 4; continue; }
+		for (; k && !trap; k--, m += step) { u32 v = A32(get & 0x0FFFFFFC); get += 4; method(sub, m, v); }
 		if (trap && k > 1) { LOG("a stop inside of a command\n"); }
 	}
 	running = 0;

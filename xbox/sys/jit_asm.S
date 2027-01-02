@@ -15,7 +15,7 @@
 #define LOAD mov.l @r14,r8; mov.l @(4,r14),r9; mov.l @(8,r14),r10; mov.l @(12,r14),r11; mov.l @(16,r14),r12; mov.l @(20,r14),r13; mov.l @(24,r14),r4; mov.l @(28,r14),r5; mov.l a_mask,r6
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0)
+	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_carry), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0)
 S(jit_enter):
 	mov.l r8,@-r15
 	mov.l r9,@-r15
@@ -128,6 +128,43 @@ S(jit_step):
 1:	rts
 	nop
 
+/* r1 = the carry as the flags are now. r0, r2 are lost */
+	.align 2
+S(jit_carry):
+	mov.l @(36,r14),r0
+	mov #0x42,r2
+	tst r0,r0
+	bt 1f
+	cmp/eq r2,r0
+	bt 2f
+	and #15,r0
+	cmp/eq #4,r0
+	bt 3f
+	cmp/eq #5,r0
+	bt 3f
+	cmp/eq #3,r0
+	bt 4f
+	sts.l pr,@-r15
+	bsr S(jit_cond)
+	mov #2,r0
+	lds.l @r15+,pr
+	rts
+	movt r1
+4:	rts
+	mov #0,r1
+1:	mov.l @(52,r14),r0
+	bra 5f
+	nop
+3:	mov.l @(44,r14),r0
+5:	and #1,r0
+	rts
+	mov r0,r1
+2:	mov.l @(40,r14),r1
+	mov.l @(44,r14),r2
+	cmp/hi r1,r2
+	rts
+	movt r1
+
 /* r0: a condition; T: it holds. r0-r2 are lost */
 	.align 2
 S(jit_cond):
@@ -183,6 +220,9 @@ S(jit_hle_asm):
 /* 32 bits at any address. r0: where, masked; then the value. r1, r2 are lost */
 	.align 2
 S(jit_load):
+	mov.l	l_io,r2
+	cmp/hs	r2,r0
+	bt	io_load4
 	tst #3,r0
 	bf 1f
 	mov.l @r0,r0             /* never in a delay slot, it may fail */
@@ -206,6 +246,9 @@ S(jit_load):
 /* r0: where, r1: what */
 	.align 2
 S(jit_store):
+	mov.l	l_io,r2
+	cmp/hs	r2,r0
+	bt	io_store4
 	tst #3,r0
 	bf 1f
 	mov.l r1,@r0
@@ -228,6 +271,9 @@ S(jit_store):
 	.globl S(jit_end), S(jit_load2), S(jit_store2)
 	.align 2
 S(jit_load2):
+	mov.l	l_io,r2
+	cmp/hs	r2,r0
+	bt	io_load2
 	tst #1,r0
 	bf 1f
 	mov.w @r0,r0
@@ -241,6 +287,9 @@ S(jit_load2):
 	or r1,r0
 	.align 2
 S(jit_store2):
+	mov.l	l_io,r2
+	cmp/hs	r2,r0
+	bt	io_store2
 	tst #1,r0
 	bf 1f
 	mov.w r1,@r0
@@ -253,6 +302,92 @@ S(jit_store2):
 	mov.b r2,@r0
 	rts
 	nop
+/* a chip of the Xbox: a function in C, and it must not cost any register */
+io_load4:
+	bra io
+	mov #4,r2
+io_load2:
+	sts.l pr,@-r15
+	bsr io
+	mov #2,r2
+	lds.l @r15+,pr
+	rts
+	exts.w r0,r0
+io_store4:
+	bra io
+	mov #-4,r2
+io_store2:
+	mov #-2,r2
+io:	sts.l pr,@-r15
+	mov.l r3,@-r15
+	mov.l r4,@-r15
+	mov.l r5,@-r15
+	mov.l r7,@-r15
+	sts.l fpscr,@-r15
+	mov r0,r4
+	mov #4,r0
+	shll16 r0
+	lds r0,fpscr
+	fmov.s fr0,@-r15
+	fmov.s fr1,@-r15
+	fmov.s fr2,@-r15
+	fmov.s fr3,@-r15
+	fmov.s fr4,@-r15
+	fmov.s fr5,@-r15
+	fmov.s fr6,@-r15
+	fmov.s fr7,@-r15
+	fmov.s fr8,@-r15
+	fmov.s fr9,@-r15
+	fmov.s fr10,@-r15
+	fmov.s fr11,@-r15
+	mov #-8,r0
+	shll16 r0
+	shll8 r0
+	or r0,r4
+	mov r2,r5
+	mov r1,r3
+	TO_C
+	cmp/pz r5
+	bf/s 1f
+	mov r3,r0
+	mov.l l_read,r1
+	jsr @r1
+	nop
+	bra 2f
+	nop
+1:	neg r5,r6
+	mov.l l_write,r1
+	jsr @r1
+	mov r0,r5
+2:	mov #4,r1
+	shll16 r1
+	lds r1,fpscr
+	fmov.s @r15+,fr11
+	fmov.s @r15+,fr10
+	fmov.s @r15+,fr9
+	fmov.s @r15+,fr8
+	fmov.s @r15+,fr7
+	fmov.s @r15+,fr6
+	fmov.s @r15+,fr5
+	fmov.s @r15+,fr4
+	fmov.s @r15+,fr3
+	fmov.s @r15+,fr2
+	fmov.s @r15+,fr1
+	fmov.s @r15+,fr0
+	lds.l @r15+,fpscr
+	mov.l @r15+,r7
+	mov.l @r15+,r5
+	mov.l @r15+,r4
+	mov.l @r15+,r3
+	lds.l @r15+,pr
+	mov.l l_mask,r6
+	rts
+	nop
+	.align 2
+l_io: .long 0x05000000
+l_read: .long S(io_read)
+l_write: .long S(io_write)
+l_mask: .long 0x07FFFFFF
 S(jit_end):
 
 /* r0: the address of an instruction of the x87 that found another depth of the stack */

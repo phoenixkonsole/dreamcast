@@ -31,17 +31,29 @@ static void two(void *f, int a, int b) { spot(a, 0); spot(b, 2); lit((u32)f, 1);
 /* ---- in C: a = a op b */
 #define MF(name, k, e) static void name(M8 *a, const M8 *bb) { M8 b = *bb, o = *a; for (int n = 0; n < k; n++) { e; } *a = o; }
 static inline int lim(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-MF(m60, 4, o.b[n * 2] = a->b[n]; o.b[n * 2 + 1] = b.b[n]) MF(m68, 4, o.b[n * 2] = a->b[n + 4]; o.b[n * 2 + 1] = b.b[n + 4])
-MF(m63, 4, o.sb[n] = lim(a->sw[n], -128, 127); o.sb[n + 4] = lim(b.sw[n], -128, 127)) MF(m67, 4, o.b[n] = lim(a->sw[n], 0, 255); o.b[n + 4] = lim(b.sw[n], 0, 255)) MF(m6B, 2, o.sw[n] = lim(a->sd[n], -32768, 32767); o.sw[n + 2] = lim(b.sd[n], -32768, 32767))
-MF(m64, 8, o.b[n] = a->sb[n] > b.sb[n] ? 255 : 0) MF(m65, 4, o.w[n] = a->sw[n] > b.sw[n] ? 65535 : 0) MF(m66, 2, o.d[n] = a->sd[n] > b.sd[n] ? ~0u : 0) MF(m74, 8, o.b[n] = a->b[n] == b.b[n] ? 255 : 0) MF(m75, 4, o.w[n] = a->w[n] == b.w[n] ? 65535 : 0) MF(m76, 2, o.d[n] = a->d[n] == b.d[n] ? ~0u : 0)
+/* mixing sounds goes through these: no steps back mostly */
+static inline u32 sat16(s32 v) { return (s16)v == v ? (u16)v : (v >> 31 ^ 0x7FFF) & 0xFFFF; }
+static inline u32 satu8(s32 v) { return v & ~255 ? ~v >> 31 & 255 : v; } static inline u32 sats8(s32 v) { return (s8)v == v ? (u8)v : (v >> 31 ^ 0x7F) & 255; }
+static void m6B(u32 *a, const s32 *b) { const s32 *q = (s32 *)a; u32 x = sat16(q[0]) | sat16(q[1]) << 16, y = sat16(b[0]) | sat16(b[1]) << 16; a[0] = x; a[1] = y; }
+static void m67(u32 *a, const s16 *b) { const s16 *q = (s16 *)a; u32 x = satu8(q[0]) | satu8(q[1]) << 8 | satu8(q[2]) << 16 | satu8(q[3]) << 24, y = satu8(b[0]) | satu8(b[1]) << 8 | satu8(b[2]) << 16 | satu8(b[3]) << 24; a[0] = x; a[1] = y; }
+static void m63(u32 *a, const s16 *b) { const s16 *q = (s16 *)a; u32 x = sats8(q[0]) | sats8(q[1]) << 8 | sats8(q[2]) << 16 | sats8(q[3]) << 24, y = sats8(b[0]) | sats8(b[1]) << 8 | sats8(b[2]) << 16 | sats8(b[3]) << 24; a[0] = x; a[1] = y; }
+static void mED(u32 *a, const u32 *b) { for (int n = 0; n < 2; n++) { u32 x = a[n], y = b[n], h = 0x80008000, s = ((x & ~h) + (y & ~h)) ^ ((x ^ y) & h); if (~(x ^ y) & (x ^ s) & h) s = sat16((s16)x + (s16)y) | sat16(((s32)x >> 16) + ((s32)y >> 16)) << 16; a[n] = s; } }
+static void mE9(u32 *a, const u32 *b) { for (int n = 0; n < 2; n++) { u32 x = a[n], y = b[n], h = 0x80008000, s = ((x | h) - (y & ~h)) ^ (~(x ^ y) & h); if ((x ^ y) & (x ^ s) & h) s = sat16((s16)x - (s16)y) | sat16(((s32)x >> 16) - ((s32)y >> 16)) << 16; a[n] = s; } }
+static inline u32 wide(u32 v) { return (v & 255) | (v & 0xFF00) << 8; }
+static void m60(u32 *a, const u32 *b) { u32 x = a[0], y = b[0]; a[0] = wide(x) | wide(y) << 8; a[1] = wide(x >> 16) | wide(y >> 16) << 8; } static void m68(u32 *a, const u32 *b) { u32 x = a[1], y = b[1]; a[0] = wide(x) | wide(y) << 8; a[1] = wide(x >> 16) | wide(y >> 16) << 8; }
+static void m64(s8 *a, const s8 *b) { for (int n = 0; n < 8; n++) a[n] = -(a[n] > b[n]); }
+MF(m65, 4, o.w[n] = a->sw[n] > b.sw[n] ? 65535 : 0) MF(m66, 2, o.d[n] = a->sd[n] > b.sd[n] ? ~0u : 0) MF(m74, 8, o.b[n] = a->b[n] == b.b[n] ? 255 : 0) MF(m75, 4, o.w[n] = a->w[n] == b.w[n] ? 65535 : 0) MF(m76, 2, o.d[n] = a->d[n] == b.d[n] ? ~0u : 0)
 MF(mD1, 4, o.w[n] = b.q > 15 ? 0 : a->w[n] >> b.d[0]) MF(mD2, 2, o.d[n] = b.q > 31 ? 0 : a->d[n] >> b.d[0]) MF(mD3, 1, o.q = b.q > 63 ? 0 : a->q >> b.d[0]) MF(mE1, 4, o.sw[n] = a->sw[n] >> (b.q > 15 ? 15 : b.d[0])) MF(mE2, 2, o.sd[n] = a->sd[n] >> (b.q > 31 ? 31 : b.d[0]))
 MF(mF1, 4, o.w[n] = b.q > 15 ? 0 : a->w[n] << b.d[0]) MF(mF2, 2, o.d[n] = b.q > 31 ? 0 : a->d[n] << b.d[0]) MF(mF3, 1, o.q = b.q > 63 ? 0 : a->q << b.d[0]) MF(mE4, 4, o.w[n] = (u32)a->w[n] * b.w[n] >> 16)
 MF(mD8, 8, o.b[n] = lim(a->b[n] - b.b[n], 0, 255)) MF(mD9, 4, o.w[n] = lim(a->w[n] - b.w[n], 0, 65535)) MF(mDC, 8, o.b[n] = lim(a->b[n] + b.b[n], 0, 255)) MF(mDD, 4, o.w[n] = lim(a->w[n] + b.w[n], 0, 65535))
-MF(mE8, 8, o.b[n] = lim(a->sb[n] - b.sb[n], -128, 127)) MF(mE9, 4, o.w[n] = lim(a->sw[n] - b.sw[n], -32768, 32767)) MF(mEC, 8, o.b[n] = lim(a->sb[n] + b.sb[n], -128, 127)) MF(mED, 4, o.w[n] = lim(a->sw[n] + b.sw[n], -32768, 32767))
+MF(mE8, 8, o.b[n] = lim(a->sb[n] - b.sb[n], -128, 127)) MF(mEC, 8, o.b[n] = lim(a->sb[n] + b.sb[n], -128, 127))
 MF(mDA, 8, if (b.b[n] < o.b[n]) o.b[n] = b.b[n]) MF(mDE, 8, if (b.b[n] > o.b[n]) o.b[n] = b.b[n]) MF(mEA, 4, if (b.sw[n] < o.sw[n]) o.sw[n] = b.sw[n]) MF(mEE, 4, if (b.sw[n] > o.sw[n]) o.sw[n] = b.sw[n]) MF(mE0, 8, o.b[n] = (a->b[n] + b.b[n] + 1) >> 1) MF(mE3, 4, o.w[n] = (a->w[n] + b.w[n] + 1) >> 1)
 #define CMP(name, k, e) static void name(Xmm *a, const Xmm *b) { for (int n = 0; n < k; n++) { float x = a->f[n], y = b->f[n]; a->u[n] = (e) ? ~0u : 0; } }
 #define CMPS(e, t) CMP(c4##t, 4, e) CMP(c1##t, 1, e)
 CMPS(x == y, 0) CMPS(x < y, 1) CMPS(x <= y, 2) CMPS(x != x || y != y, 3) CMPS(!(x == y), 4) CMPS(!(x < y), 5) CMPS(!(x <= y), 6) CMPS(!(x != x || y != y), 7)
+
+static inline s32 near_whole(float x) { union { float f; s32 i; } u; if (!(cpu.mxcsr & 0x6000) && x > -4e6f && x < 4e6f) { u.f = x + 12582912.f; return u.i - 0x4B400000; } return x86_sint(x, 0); }
+static void cvt1(s32 *o, const float *f) { *o = near_whole(*f); } static void cvt2(s32 *o, const float *f) { s32 a = near_whole(f[0]), b = near_whole(f[1]); o[0] = a; o[1] = b; }
 
 static void shift(int c, int r, int arith) { if (!c) return; O(0xE000 | (c & 255)); NM(arith ? 0x400C : 0x400D, r, 0); }     /* by c to the left, or -c to the right; R0 is lost */
 static int mmx_native(const Ins *i) {
@@ -106,6 +118,10 @@ static int sse_native(const Ins *i) {
 	case 0x13: case 0x17: if (!mem) return 0; from_cpu(XO(g) + (o == 0x17 ? 8 : 0), 2, 0); to_mem(i, 2, 0); return 1;
 	case 0x2A: if (!one_) return 0; if (mem) { Ad a = address(i); load(&a, 4, 1); TO_FPUL(1); } else TO_FPUL(G[i->rm]); F1(2, 0); to_cpu(XO(g), 1, 0); return 1;
 	case 0x2C: if (!one_) return 0; if (mem) from_mem(i, 1, 0); else from_cpu(XO(i->rm), 1, 0); F1(3, 0); FROM_FPUL(G[g]); lit(0x7FFFFFFF, 1); NM(0x3000, G[g], 1); O(0x8B00); ADDI(1, G[g]); wrote(g); return 1;
+	case 0x2D: if (mem) { from_mem(i, one_ ? 1 : 2, 0); to_cpu(TMP, one_ ? 1 : 2, 0); } two(one_ ? cvt1 : cvt2, one_ ? TMP : MMO(g), mem ? TMP : XO(i->rm)); if (one_) { spot(TMP, 0); NM(0x6002, G[g], 0); wrote(g); } return 1;
+	case 0x2E: case 0x2F: if (mem) from_mem(i, 1, 4); else from_cpu(XO(i->rm), 1, 4); from_cpu(XO(g), 1, 0); {
+		u16 *x, *y, *z; O(0xE200); F(5, 4, 0); x = p; O(0x8900); O(0xE201); F(5, 0, 4); y = p; O(0x8900); O(0xE240); F(4, 0, 4); z = p; O(0x8900); O(0xE245); *x |= p - x - 2; *y |= p - y - 2; *z |= p - z - 2;
+		LD(1, 52, 14); lit(~0x8D5u, 0); NM(0x2009, 1, 0); NM(0x200B, 1, 2); ST(1, 52, 14); O(0xE000); ST(0, C_FL, 14); } return 1;
 	case 0x50: if (mem) return 0; P = PTR(i->rm); O(0xE200); for (int k = 3; k >= 0; k--) { LD(1, XD(i->rm, k), P); O(0x4100); O(0x4224); } MOV(2, G[g]); wrote(g); return 1;
 	case 0x54: case 0x55: case 0x56: case 0x57:
 		if (o == 0x57 && !mem && g == i->rm) { for (int k = 0; k < 4; k++) O(0xF08D | k << 8); to_cpu(XO(g), 4, 0); return 1; }
@@ -122,11 +138,11 @@ static int sse_native(const Ins *i) {
 	}
 	(void)t; return 0;
 }
-static int is_simd(const Ins *i) { int o = i->op; return i->map && ((o >= 0x10 && o < 0x18) || (o >= 0x28 && o < 0x2E) || (o >= 0x50 && o < 0x78) || o == 0x7E || o == 0x7F || o == 0xC2 || (o >= 0xC4 && o < 0xC7) || o >= 0xD1); }
+static int is_simd(const Ins *i) { int o = i->op; return i->map && ((o >= 0x10 && o < 0x18) || (o >= 0x28 && o < 0x30) || (o >= 0x50 && o < 0x78) || o == 0x7E || o == 0x7F || o == 0xC2 || (o >= 0xC4 && o < 0xC7) || o >= 0xD1); }
 static int simd(const Ins *i) {
 	int o = i->op;
 	if (o == 0xAE) return i->mod == 3 && i->reg >= 5;                 /* fences */
-	if ((o >= 0x10 && o < 0x18) || (o >= 0x28 && o < 0x2D) || (o >= 0x50 && o < 0x60) || o == 0xC2 || o == 0xC6) return sse_native(i);
+	if ((o >= 0x10 && o < 0x18) || (o >= 0x28 && o < 0x30) || (o >= 0x50 && o < 0x60) || o == 0xC2 || o == 0xC6) return sse_native(i);
 	if ((o >= 0x60 && o < 0x78) || o == 0x7E || o == 0x7F || o == 0xC4 || o == 0xC5 || (o >= 0xD1 && o <= 0xFE)) { if (i->rep || i->o16) return 0; fp_rest(); return mmx_native(i); }
 	return 0;
 }

@@ -20,3 +20,8 @@ $(O)/sh4/%.o: ../sys/%.S ../sys/jit.h Makefile
 	@mkdir -p $(O)/sh4
 	sh4-linux-gnu-gcc -c $< -o $@
 .PHONY: jit
+vsh: $(O)/vsh-sh4
+$(O)/vsh-sh4: vsh.c ../sys/vsh.c ../sys/vshjit.c ../sys/vsh.h ../sys/nv2a.h ../sys/x.h Makefile
+	@mkdir -p $(O)
+	sh4-linux-gnu-gcc $(SH) -static -o $@ vsh.c ../sys/vsh.c ../sys/vshjit.c -lm
+.PHONY: vsh
