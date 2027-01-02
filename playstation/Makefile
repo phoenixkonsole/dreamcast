@@ -9,7 +9,7 @@ P    := $(E)/pcsx
 KEY  := playstation
 OBJ  := $(OUT)/obj
 CODE_MB := 3
-DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE) $(if $(PROFILE_LAST),-DPROFILE_LAST=$(PROFILE_LAST))) $(if $(DEBUG),-DDEBUG=1)
+DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE) $(if $(PROFILE_LAST),-DPROFILE_LAST=$(PROFILE_LAST))) $(if $(DEBUG),-DDEBUG=1) $(if $(TRACE),-DTRACE=$(TRACE))
 
 BASE := $(KOS_CFLAGS) -O2 -fno-strict-aliasing -MMD -MP -w
 LIGHTNING := lightning jit_disasm jit_fallback jit_memory jit_names jit_note jit_print jit_rewind jit_size
@@ -22,7 +22,7 @@ CDEFS := -DLIGHTREC -DLIGHTREC_CUSTOM_MAP=1 -DLIGHTREC_CODE_INV=1 -DNO_SOCKET -D
         -DGTE_USE_NATIVE_DIVIDE -DGTE_MAC123_FLAGLESS
 CINC := -I$(P)/include -I$(P) -I$(P)/plugins -I$(E)/lightrec -Isys -I$(OBJ)/lightning -I$(E)/lightning/include -I$(E)/zlib
 
-SYS  := $(patsubst sys/%.c,%,$(wildcard sys/*.c)) copy32 fast
+SYS  := $(patsubst sys/%.c,%,$(wildcard sys/*.c)) fast
 o = $(patsubst %,$(OBJ)/$(1)/%.o,$(2))
 LIBS := $(call o,lightning,$(LIGHTNING)) $(call o,lightrec,$(LIGHTREC)) $(call o,core,$(CORE) gte_sh4 emu_if plugin prim gpulib vout_pl) $(call o,z,$(ZLIB))
 MINE := $(patsubst %,$(OBJ)/sys$(NAME)/%.o,$(SYS))
@@ -73,7 +73,7 @@ $(OBJ)/sys$(NAME)/%.o: sys/%.s Makefile
 creator: all
 	mkdir -p ../tools/gdicreator/resources/$(KEY)
 	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/$(KEY)/1ST_READ.BIN
-	$(KOS_BASE)/utils/makeip/makeip -f -g "PS EMULATOR" -c "CERCUEIL, PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "PS EMULATOR" -c "PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
 clean:
 	rm -rf $(OUT)/obj $(OUT)/*.elf
 .PHONY: all creator clean

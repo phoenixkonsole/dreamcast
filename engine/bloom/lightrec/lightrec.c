@@ -904,7 +904,14 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 			 */
 			lightrec_reaper_reap(state->reaper);
 		} else {
-			lightrec_recompiler_add(state->rec, block);
+			/* Dreamcast: a block that has to be recompiled and has no
+			 * function yet would wait here for ever, as nothing is
+			 * taken into the queue before the reaper has run. */
+			if (should_recompile &&
+			    lightrec_recompiler_must_flush(state->rec))
+				lightrec_reaper_reap(state->reaper);
+			else
+				lightrec_recompiler_add(state->rec, block);
 		}
 	} while (state->exit_flags == LIGHTREC_EXIT_NORMAL
 		 && state->current_cycle < state->target_cycle);
@@ -1020,7 +1027,9 @@ static void * lightrec_emit_code(struct lightrec_state *state,
 	lightrec_compiled++;
 	lightrec_register(MEM_FOR_CODE, new_code_size);
 
-	if (has_code_buffer) {
+	/* Dreamcast: a block of a program that runs in its own data can have no code
+	 * at all; a size of zero would free its memory, and later a second time */
+	if (has_code_buffer && new_code_size) {
 		lightrec_realloc_code(state, code, (size_t) new_code_size);
 
 		pr_debug("Creating code block at address 0x%" PRIxPTR ", "
@@ -1435,13 +1444,28 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src)
 	}
 }
 
+/* Dreamcast: a program without loops can be thousands of instructions long
+ * without a jump, and GNU Lightning needs more memory for it than there is.
+ * Such a block ends with a jump to what follows. */
+#define MOST_OPS 600
+
 static struct opcode * lightrec_disassemble(struct lightrec_state *state,
-					    const u32 *src, unsigned int *len)
+					    const u32 *src, unsigned int *len, u32 pc)
 {
 	struct opcode_list *list;
 	unsigned int i, length;
 
+	unsigned int cut = 0;
+
 	length = lightrec_get_mips_block_len(src);
+	if (length > MOST_OPS + 100) {
+		for (cut = MOST_OPS; cut > MOST_OPS - 200; cut--) {
+			const union code c = { .opcode = LE32TOH(src[cut - 1]) };
+			if (!has_delay_slot(c) && c.i.op < 0x20 && c.i.op != OP_CP0 && c.i.op != OP_CP2)
+				break;
+		}
+		length = cut + 2;
+	}
 
 	list = lightrec_malloc(state, MEM_FOR_IR,
 			       sizeof(*list) + sizeof(struct opcode) * length);
@@ -1455,6 +1479,10 @@ static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 	for (i = 0; i < length; i++) {
 		list->ops[i].opcode = LE32TOH(src[i]);
 		list->ops[i].flags = 0;
+	}
+	if (cut) {
+		list->ops[cut].opcode = (u32)OP_J << 26 | (((pc >> 2) + cut) & 0x3ffffff);
+		list->ops[cut + 1].opcode = 0;
 	}
 
 	*len = length * sizeof(u32);
@@ -1483,7 +1511,7 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 		return NULL;
 	}
 
-	list = lightrec_disassemble(state, code, &length);
+	list = lightrec_disassemble(state, code, &length, pc);
 	if (!list) {
 		lightrec_free(state, MEM_FOR_IR, sizeof(*block), block);
 		return NULL;
@@ -1608,6 +1636,14 @@ static void lightrec_reap_opcode_list(struct lightrec_state *state, void *data)
 	lightrec_free_opcode_list(state, data);
 }
 
+/* The jump that ends a block cut by lightrec_disassemble() leads to the address
+ * where it stands itself. Nobody else may enter there. The optimizer moves it,
+ * so go by the length. */
+static bool is_cut(const struct block *block, u32 offset)
+{
+	return block->nb_ops > MOST_OPS - 200 && offset + 2 >= block->nb_ops;
+}
+
 int lightrec_compile_block(struct lightrec_cstate *cstate,
 			   struct block *block)
 {
@@ -1624,8 +1660,19 @@ int lightrec_compile_block(struct lightrec_cstate *cstate,
 	void *old_fn, *new_fn;
 	size_t old_code_size;
 	unsigned int i, j;
+	void *volatile reserve;   /* volatile: or the compiler leaves malloc() and free() out */
 	u8 old_flags;
 	u32 offset;
+
+	/* Dreamcast: Lightning does not survive a malloc() that fails. When there is
+	 * not enough left for this block, have the old blocks removed, as it is done
+	 * when the code buffer is full. */
+	reserve = malloc(0x10000 + block->nb_ops * 360);
+	if (!reserve) {
+		lightrec_code_full++;
+		return -ENOMEM;
+	}
+	free(reserve);
 
 	fully_tagged = lightrec_block_is_fully_tagged(block);
 	if (fully_tagged)
@@ -1741,7 +1788,7 @@ int lightrec_compile_block(struct lightrec_cstate *cstate,
 	for (i = 0; ENABLE_THREADED_COMPILER && i < cstate->nb_targets; i++) {
 		target = &cstate->targets[i];
 
-		if (!target->offset)
+		if (!target->offset || is_cut(block, target->offset))
 			continue;
 
 		offset = block->pc + target->offset * sizeof(u32);
@@ -1772,7 +1819,7 @@ int lightrec_compile_block(struct lightrec_cstate *cstate,
 	for (i = 0; i < cstate->nb_targets; i++) {
 		target = &cstate->targets[i];
 
-		if (!target->offset)
+		if (!target->offset || is_cut(block, target->offset))
 			continue;
 
 		/* We know from now on that block2 (if present) isn't going to

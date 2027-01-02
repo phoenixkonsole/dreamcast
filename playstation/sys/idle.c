@@ -11,7 +11,7 @@
 #include "libpcsxcore/psxmem.h"
 #include "libpcsxcore/psxhw.h"
 #include "libpcsxcore/cdrom.h"
-#include "emu.h"
+#include "playstation.h"
 
 #define LOOK 150
 #define EARNS 40

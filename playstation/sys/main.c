@@ -1,5 +1,5 @@
 /* The PlayStation emulator on the Dreamcast: start, list of discs, controllers, menu and memory cards.
- * What Bloom does in its emu.c and input.c (Paul Cercueil) is here in another form. GPL v2.
+ * Part of the PlayStation emulator, GPL v2 or later.
  *
  * For tests: STATS=1 prints what a second costs and takes buttons from the disc, "60:start 300:a" by the picture (tests/mk.py). */
 #include <kos.h>
@@ -25,13 +25,13 @@
 #include <libpcsxcore/sio.h>
 #include <psemu_plugin_defs.h>
 #include <frontend/plugin_lib.h>
-#include "bloom-config.h"
-#include "emu.h"
-#include "pvr.h"
+#include "playstation.h"
 #include "disc.h"
 #include "sound.h"
 #include "ui.h"
 #include "pack.h"
+#define NO_GPULIB
+#include "gpudc.h"
 #ifdef STATS
 extern char disc_keys[];
 #define KEYS disc_keys
@@ -39,21 +39,12 @@ extern char disc_keys[];
 #define KEYS ""
 #endif
 KOS_INIT_FLAGS(INIT_DEFAULT);
-extern uint32_t _arch_mem_top; extern unsigned frames_drawn; extern struct rearmed_cbs dc_rearmed_cbs;
-bool started;
-
-/* ---- what the parts of PCSX ask for */
-void SysPrintf(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
-void SysMessage(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
 void playstation_says(int c) {                 /* tests/swap.c */
 #ifdef STATS
 	static char said[80]; static int n;
 	if (c == '\n' || n > 78) { said[n] = 0; printf("PS says %s\n", said); n = 0; } else said[n++] = c;
 #endif
 }
-mode_t umask(mode_t m) { return m; }
-int chmod(const char *p, mode_t m) { return 0; }
-void lightrec_code_inv(void *p, uint32_t n) { icache_sync_range((uintptr_t)p, n); }
 /* OpenBIOS comes with the program, where its empty data will be; this runs before that is cleared */
 static void copy_bios(void) {
 	uint8_t *bios = (uint8_t *)(_arch_mem_top + 0x10000); memcpy(bios, _bss_start, 0x80000);
@@ -66,8 +57,6 @@ static void copy_bios(void) {
 	if (!memcmp(bios + 0x7330, was, sizeof was)) memcpy(bios + 0x7330, is, sizeof is);
 }
 KOS_INIT_EARLY(copy_bios);
-void psxMemReset(void) { Config.HLE = 0; Config.SlowBoot = 0; }
-
 extern uint32_t idle_skipped;
 static int german;
 #define T(en, de) (german ? de : en)
@@ -194,59 +183,82 @@ static uint32_t scripted(void) {
 	for (int i = 0; i < n; i++) if (frames - list[i].at < list[i].n) r |= list[i].b;
 	return r;
 }
-unsigned short in_keystate[8]; int in_type[8]; static int multitap;
-static struct { uint16_t buttons; uint8_t lx, ly, rx, ry, start, combo, tap; int dx, dy, mouse; } pad[4];
-static int wide(int v) { v = v * 181 / 128 + 128; return v < 0 ? 0 : v > 255 ? 255 : v; }      /* the stick of the Dreamcast goes round, that of the PlayStation further */
+/* A pad of the Dreamcast lacks Select, the second pair L2 and R2, L3, R3 and the right stick: Start and another button, or the stick, together are
+ * those. So Start alone is only known when it is let go, and is pressed then for four pictures. */
+static struct pad { uint32_t was; int start, used; uint16_t keys; uint8_t lx, ly, rx, ry; } pad[4];
+static int mice; static int mouse_x, mouse_y; static uint16_t mouse_keys;
+int in_type[8]; unsigned short in_keystate[8];
+#define K(n) (1u << DKEY_##n)
+static uint8_t axis(int a, int other, int all) {       /* the stick is round here, and reaches the corners of a square there */
+	int big = abs(a) > abs(other) ? abs(a) : abs(other); if (!big) return 128;
+	a = a * all / big; a = a < -128 ? -128 : a > 127 ? 127 : a;
+	return 128 + a;
+}
+static int length(int x, int y) { const int n = (int)__builtin_sqrtf((float)(x * x + y * y)); return n < 16 ? 0 : n + n / 16; }
 static void read_pads(void) {
-	multitap = 0;
 	for (int i = 0; i < 4; i++) {
-		maple_device_t *d = maple_enum_dev(i, 0); uint32_t f = d ? d->info.functions : 0; void *st = d ? maple_dev_status(d) : NULL;
-		in_type[i] = f & MAPLE_FUNC_CONTROLLER ? PSE_PAD_TYPE_ANALOGPAD : f & MAPLE_FUNC_MOUSE ? PSE_PAD_TYPE_MOUSE : PSE_PAD_TYPE_NONE;
-		if (i > 1 && in_type[i] != PSE_PAD_TYPE_NONE) multitap = 1;
-		pad[i].buttons = 0; pad[i].lx = pad[i].ly = pad[i].rx = pad[i].ry = 128; pad[i].mouse = 0;
-		if (in_type[i] == PSE_PAD_TYPE_MOUSE) { mouse_state_t *m = st; pad[i].mouse = 1; if (m) { pad[i].dx = m->dx; pad[i].dy = m->dy; if (m->buttons & MOUSE_RIGHTBUTTON) pad[i].buttons |= 1 << 10; if (m->buttons & MOUSE_LEFTBUTTON) pad[i].buttons |= 1 << 11; } continue; }
-		if (in_type[i] == PSE_PAD_TYPE_NONE) continue;
-		uint32_t b = held(i) | (i ? 0 : scripted()); cont_state_t *c = f & MAPLE_FUNC_CONTROLLER ? st : NULL; int x = c ? c->joyx : 0, y = c ? c->joyy : 0;
-		uint16_t p = 0;
-		/* Start with another button is a button that the Dreamcast has not; so it counts when it is let go */
-		if (b & CONT_START) { if (!pad[i].start) pad[i].start = 1, pad[i].combo = 0; } else if (pad[i].start) { pad[i].start = 0; if (!pad[i].combo) pad[i].tap = 4; }
-		if (pad[i].tap) { pad[i].tap--; p |= 1 << DKEY_START; }
-		const int with = pad[i].start; if (with && b & (LT | RT | CONT_A | CONT_B | CONT_X | CONT_Y)) pad[i].combo = 1;
-		if (b & LT) p |= 1 << (with ^ set.triggers ? DKEY_L2 : DKEY_L1);
-		if (b & RT) p |= 1 << (with ^ set.triggers ? DKEY_R2 : DKEY_R1);
-		if (b & CONT_A) p |= 1 << (with ? DKEY_SELECT : DKEY_CROSS);
-		if (b & CONT_B) p |= 1 << (with ? DKEY_R3 : DKEY_CIRCLE);
-		if (b & CONT_X) p |= 1 << (with ? DKEY_L3 : DKEY_SQUARE);
-		if (b & CONT_Y) p |= 1 << DKEY_TRIANGLE;
-		if (b & CONT_C) p |= 1 << DKEY_L2; if (b & CONT_D) p |= 1 << DKEY_R2; if (b & CONT_Z) p |= 1 << DKEY_SELECT;
-		if (b & 1 << 20) p |= 1 << DKEY_START; if (b & 1 << 21) p |= 1 << DKEY_SELECT;
-		if (!set.analog) b |= stick(x, y);
-		else if (with) { pad[i].rx = wide(x); pad[i].ry = wide(y); if (abs(x) > 40 || abs(y) > 40) pad[i].combo = 1; }
-		else { pad[i].lx = wide(x); pad[i].ly = wide(y); }
-		if (c && (c->joy2x || c->joy2y)) { pad[i].rx = wide(c->joy2x); pad[i].ry = wide(c->joy2y); }
-		if (b & CONT_DPAD_UP) p |= 1 << DKEY_UP; if (b & CONT_DPAD_DOWN) p |= 1 << DKEY_DOWN;
-		if (b & CONT_DPAD_LEFT) p |= 1 << DKEY_LEFT; if (b & CONT_DPAD_RIGHT) p |= 1 << DKEY_RIGHT;
-		pad[i].buttons = p;
+		struct pad *p = pad + i; maple_device_t *d = maple_enum_dev(i, 0); cont_state_t *c = d && d->info.functions & MAPLE_FUNC_CONTROLLER ? maple_dev_status(d) : NULL;
+		uint32_t b = held(i) | (i ? 0 : scripted()), k = 0; int x = c ? c->joyx : 0, y = c ? c->joyy : 0, x2 = c ? c->joy2x : 0, y2 = c ? c->joy2y : 0;
+		const int shift = b & CONT_START && (b & (CONT_START | LT | RT)) != (CONT_START | LT | RT), n = length(x, y);
+		if (shift) { if (!(p->was & CONT_START)) p->used = 0; if (n || b & (CONT_A | CONT_B | CONT_X | LT | RT)) p->used = 1; }
+		else if (p->was & CONT_START && !p->used && !(b & CONT_START)) p->start = 4;
+		p->was = b;
+		if (p->start) { p->start--; k |= K(START); }
+		if (b >> 20 & 1) k |= K(START);
+		if (b >> 21 & 1) k |= K(SELECT);
+		if (shift) { k |= (b & CONT_A ? K(SELECT) : 0) | (b & CONT_X ? K(L3) : 0) | (b & CONT_B ? K(R3) : 0); x2 = x; y2 = y; x = y = 0; }
+		else k |= (b & CONT_A ? K(CROSS) : 0) | (b & CONT_X ? K(SQUARE) : 0) | (b & CONT_B ? K(CIRCLE) : 0);
+		if (b & CONT_Y) k |= K(TRIANGLE);
+		const int second = !shift != !set.triggers;
+		if (b & LT) k |= second ? K(L2) : K(L1);
+		if (b & RT) k |= second ? K(R2) : K(R1);
+		/* pads with more buttons */
+		if (b & CONT_C) k |= K(L2);
+		if (b & CONT_Z) k |= K(R2);
+		if (b & CONT_D) k |= K(SELECT);
+		p->lx = p->ly = 128;
+		if (set.analog) { const int l = length(x, y); p->lx = axis(x, y, l); p->ly = axis(y, x, l); } else b |= stick(x, y);
+		{ const int l = length(x2, y2); p->rx = axis(x2, y2, l); p->ry = axis(y2, x2, l); }
+		k |= (b & CONT_DPAD_UP ? K(UP) : 0) | (b & CONT_DPAD_DOWN ? K(DOWN) : 0) | (b & CONT_DPAD_LEFT ? K(LEFT) : 0) | (b & CONT_DPAD_RIGHT ? K(RIGHT) : 0);
+		p->keys = k; in_keystate[i] = k;
 	}
+	maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_MOUSE); mouse_state_t *m = d ? maple_dev_status(d) : NULL;
+	mice = m != NULL; mouse_keys = 0;
+	if (m) { mouse_x += m->dx; mouse_y += m->dy; mouse_keys = (m->buttons & MOUSE_LEFTBUTTON ? 0x800 : 0) | (m->buttons & MOUSE_RIGHTBUTTON ? 0x400 : 0); }
 }
-void PAD1_readPort(PadDataS *p, int *tap) {
-	static uint8_t was[4]; int i = p->requestPadIndex & 3;
-	p->controllerType = in_type[i]; *tap = i == 1 && multitap; p->portMultitap = *tap;
-	if (p->controllerType == PSE_PAD_TYPE_NONE) return;
-	p->buttonStatus = ~pad[i].buttons;
-	if (pad[i].mouse) { p->moveX = pad[i].dx; p->moveY = pad[i].dy; return; }
-	if (was[i] != set.analog + 1) { was[i] = set.analog + 1; p->ds.padMode = set.analog; }        /* the button "Analog" of the controller */
-	p->leftJoyX = pad[i].lx; p->leftJoyY = pad[i].ly; p->rightJoyX = pad[i].rx; p->rightJoyY = pad[i].ry;
+static int there(int port) { maple_device_t *d = maple_enum_dev(port, 0); return d && d->info.functions & MAPLE_FUNC_CONTROLLER; }
+static int analog_told[8];                     /* the "Analog" button of the pad: pressed when the setting is another than last time */
+static void one_pad(PadDataS *p, int port, int index) {
+	if (!there(port) && port) {
+		p->controllerType = PSE_PAD_TYPE_NONE; p->buttonStatus = 0xFFFF;
+		/* a mouse takes the second socket, or the first one if there is no pad at all */
+		if (mice && port == 1) {
+			int x = mouse_x < -128 ? -128 : mouse_x > 127 ? 127 : mouse_x, y = mouse_y < -128 ? -128 : mouse_y > 127 ? 127 : mouse_y;
+			p->controllerType = PSE_PAD_TYPE_MOUSE; p->buttonStatus = ~mouse_keys; p->moveX = x; p->moveY = y; mouse_x -= x; mouse_y -= y;
+		}
+		in_type[index] = p->controllerType;
+		return;
+	}
+	struct pad *a = pad + port;
+	in_type[index] = p->controllerType = PSE_PAD_TYPE_ANALOGPAD; p->buttonStatus = ~a->keys;
+	p->leftJoyX = a->lx; p->leftJoyY = a->ly; p->rightJoyX = a->rx; p->rightJoyY = a->ry;
+	if (analog_told[index] != set.analog) { analog_told[index] = set.analog; if (p->ds.padMode != set.analog) padToggleAnalog(index); }
 }
-void PAD2_readPort(PadDataS *p, int *tap) { PAD1_readPort(p, tap); }
-long PAD__open(void) { return PSE_PAD_ERR_SUCCESS; }
-long PAD__close(void) { return PSE_PAD_ERR_SUCCESS; }
-void pl_gun_byte2(int port, unsigned char byte) { }
-void plat_trigger_vibrate(int port, int low, int high) {
-	if (!set.rumble) return;
-	for (int i = 0; i < MAPLE_UNIT_COUNT; i++) {
-		maple_device_t *d = maple_enum_dev(port, i);
-		if (d && d->info.functions & MAPLE_FUNC_PURUPURU) { purupuru_effect_t e = { .cont = true, .motor = 1, .fpow = low ? 1 : high >> 5, .freq = 21, .inc = 38 }; purupuru_rumble(d, &e); return; }
+void PAD1_readPort(PadDataS *p, int *tap) { if (tap) *tap = 0; one_pad(p, 0, 0); }
+void PAD2_readPort(PadDataS *p, int *tap) {
+	if (tap) *tap = there(2) || there(3);
+	one_pad(p, p->requestPadIndex & 3 ? p->requestPadIndex & 3 : 1, p->requestPadIndex & 7);
+}
+long PAD__open(void) { memset(pad, 0, sizeof pad); memset(analog_told, 0, sizeof analog_told); mouse_x = mouse_y = 0; return 0; }
+long PAD__close(void) { for (int i = 0; i < 4; i++) plat_trigger_vibrate(i, 0, 0); return 0; }
+void pl_gun_byte2(int port, unsigned char b) { }
+void plat_trigger_vibrate(int i, int low, int high) {  /* low: the small motor, on or off; high: the large one, 0 to 255 */
+	maple_device_t *d; static uint8_t shakes[4]; if (i < 0 || i > 3) return;
+	const int power = !set.rumble ? 0 : high > 32 ? 1 + high * 6 / 255 : low ? 2 : 0;
+	if (!power && !shakes[i]) return;
+	for (int u = 1; u < 3; u++) if ((d = maple_enum_dev(i, u)) && d->info.functions & MAPLE_FUNC_PURUPURU) {
+		purupuru_effect_t e = { .cont = power != 0, .motor = 1, .fpow = power, .freq = high > 32 ? 26 : 45, .inc = 0 };
+		purupuru_rumble(d, &e); shakes[i] = power != 0;
 	}
 }
 
@@ -299,12 +311,20 @@ static void want_disc(void) {                  /* until there is one */
 static unsigned clock_now = 1024;
 static void clock_reset(void) { clock_now = 1024; playstation_clock(1024); }
 static void clock_frame(uint32_t took, uint32_t slept, uint32_t nominal) {
-	static uint32_t t, s, n, k, slow;
+	static uint32_t t, s, n, k, slow, raised;
 	t += took; s += slept; n += nominal; if (++k < 30) return;
 	unsigned c = clock_now;
+	/* compiling new parts of the program takes about 0.8 ms for a block, at any clock, and passes */
+	extern unsigned lightrec_compiled; static unsigned before; const unsigned new = lightrec_compiled - (lightrec_compiled >= before ? before : 0); before = lightrec_compiled;
 	if (set.clock) c = 1024;
-	else if (t > n + n / 32) { if (++slow >= 2) { uint32_t f = (uint64_t)n * 1000 / t; if (f < 750) f = 750; c = c * f / 1000; if (c < 410) c = 410; } }
-	else { slow = 0; if (s > n / 12) c = c * 17 / 16 + 1; if (c > 1024) c = 1024; }
+	/* time went by with waiting for the PowerVR: another clock does not change that */
+	else if (t > n + n / 32 && t - s < n / 2) slow = 0;
+	/* too slow for a whole second, much too slow, or already by the last step up */
+	else if (t > n + n / 32) { if (++slow >= 2 || raised || t > n + n / 2 + new * 800) { uint32_t f = (uint64_t)n * 1000 / t; if (f < 650) f = 650; c = c * f / 1000; if (c < 410) c = 410; raised = 0; } }
+	else {                                       /* back up as far as the time left allows: the work grows with the clock at most */
+		slow = raised = 0; const uint32_t work = t > s ? t - s : 1, most = n - n / 10;
+		if (work < most) { const uint32_t f = (uint64_t)most * 1000 / work; c = c * (f < 1300 ? f : 1300) / 1000 + 1; if (c > 1024) c = 1024; raised = c > clock_now + clock_now / 8; }
+	}
 	if (c != clock_now) playstation_clock(clock_now = c);
 	t = s = n = k = 0;
 }
@@ -332,7 +352,7 @@ static void menu(void) {
 		}
 		ui_text(36, 342, GREY, T("Start with A: Select, with L, R: the", "Start mit A: Select, mit L, R: die"));
 		ui_text(36, 366, GREY, T("other pair, with X, B: L3, R3.  L+R+Start: menu", "anderen beiden, mit X, B: L3, R3"));
-		ui_text(36, 406, GOLD, "Dreamcast Port by Pascal Papara"); ui_text(36, 432, GREY, "Bloom by Paul Cercueil, PCSX-ReARMed, OpenBIOS");
+		ui_text(36, 406, GOLD, "Dreamcast Port by Pascal Papara"); ui_text(36, 432, GREY, "PCSX-ReARMed, Lightrec by Paul Cercueil, OpenBIOS");
 		ui_picture(); vid_waitvbl();
 		uint32_t b = again_key(); int d = b & (CONT_DPAD_RIGHT | CONT_DPAD_LEFT), ok = b & CONT_A;
 		if (b & CONT_DPAD_DOWN) at = (at + 1) % ITEMS; if (b & CONT_DPAD_UP) at = (at + ITEMS - 1) % ITEMS;
@@ -378,18 +398,18 @@ static void profile(void) {
 /* ---- once a picture of the PlayStation */
 static uint64_t due;
 void pl_frame_limit(void) {
-	static int skipped; static uint64_t busy_from, busy; static uint32_t second; static unsigned drawn, of;
+	static uint64_t busy_from, busy; static uint32_t second; static unsigned drawn, of;
 	/* the program says in which rhythm it wants to run, as with the real one */
-	extern uint32_t GPUreadStatus(void); Config.PsxType = GPUreadStatus() >> 20 & 1;
+	Config.PsxType = GPU_readStatus() >> 20 & 1;
 	uint64_t now = timer_us_gettime64(); const uint32_t step = Config.PsxType ? 20000 : 16683;
 	busy += now - busy_from; frames++;
 	/* behind: the machine goes on, pictures are left out */
 	static uint64_t last; uint32_t took = last ? now - last : step, slept = 0; last = now;
 	if (now + 1000 < due) { thd_sleep((due - now) / 1000); slept = timer_us_gettime64() - now; }
-	extern unsigned screen_waited; slept += screen_waited; screen_waited = 0;
+	slept += screen_waited; screen_waited = 0;
 	if (took < 500000) clock_frame(took, slept, step);
 	int64_t late = (int64_t)(now - due);
-	dc_rearmed_cbs.fskip_advice = late > (int64_t)step && skipped < 3; skipped = dc_rearmed_cbs.fskip_advice ? skipped + 1 : 0;
+	dc_rearmed_cbs.fskip_advice = late > (int64_t)step;                      /* gpulib never leaves out two in a row */
 	if (late > 150000) due = now;
 	due += step;
 	read_pads();
@@ -408,6 +428,8 @@ void pl_frame_limit(void) {
 	extern unsigned lightrec_compiled, lightrec_code_full;
 	if (++of == 60) {
 		uint32_t t = timer_ms_gettime64();
+#define PUT(n) printf(" %u " #n, gpu_count.n);
+		printf("PS gpu:"); GPU_COUNTS(PUT) printf("\n"); memset(&gpu_count, 0, sizeof gpu_count);
 		printf("PS %u: %u ms for 60 (busy %u) of %u, %u drawn, %ux%u-%u, sound %u keys %u blocks %u dry %u full, disc %u reads %u waits %u errors, idle %u%%, clock %u, compiled %u full %u, pc %08x\n", frames, (unsigned)(t - second), (unsigned)(busy / 1000), Config.PsxType ? 1200 : 1001, frames_drawn - drawn, (unsigned)(640 / screen_fw), (unsigned)(480 / screen_fh), screen_bpp,
 		       sound_stats.keys, sound_stats.blocks, sound_stats.dry, sound_stats.full, drive_stats.reads, drive_stats.waits, drive_stats.errors, (unsigned)(idle_skipped / (Config.PsxType ? 406428 : 338688)), clock_now * 100 / 1024, lightrec_compiled, lightrec_code_full, (unsigned)psxRegs.pc); { extern unsigned wild_count; extern uint32_t wild_where, wild_address; if (wild_count) printf("PS wild: %u, first at %08x address %08x (pc %08x)\n", wild_count, (unsigned)wild_where, (unsigned)wild_address, (unsigned)psxRegs.pc); wild_count = 0; } { extern uint32_t idle_count[6]; printf("PS idle: asked %u known %u short %u resting %u vain %u new %u\n", (unsigned)idle_count[0], (unsigned)idle_count[1], (unsigned)idle_count[2], (unsigned)idle_count[3], (unsigned)idle_count[4], (unsigned)idle_count[5]); memset(idle_count, 0, sizeof idle_count); } idle_skipped = lightrec_compiled = 0;
 		memset(&sound_stats, 0, sizeof sound_stats); memset(&drive_stats, 0, sizeof drive_stats); second = t; of = 0; busy = 0; drawn = frames_drawn;
@@ -439,49 +461,51 @@ int playstation_boot(void) {
 	return r;
 }
 
-static pvr_init_params_t params = {
-	.opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_8, PVR_BINSIZE_16 },
-	.vertex_buf_size = 768 * 1024, .opb_overflow_count = 3,
-};
-static void picture_mode(void) { const int pal = disc.pal && vid_check_cable() != CT_VGA; vid_set_mode(pal ? DM_640x480_PAL_IL : DM_640x480, PM_RGB565); }
-
-int main(void) {
+/* ---- start */
+static int fifty = -1;
+static void screen_mode(int pal) {             /* 50 Hz for discs from Europe; a VGA screen has only 60 */
+	pal = pal && vid_check_cable() != CT_VGA; if (pal == fifty) return;
+	fifty = pal; vid_set_mode(pal ? DM_640x480_PAL_IL : DM_640x480, PM_RGB565);
+}
+static void hello(void) {
+	const uint64_t end = timer_ms_gettime64() + 2500;
+	again_key();
+	while (timer_ms_gettime64() < end) {
+		background(); ui_text(36, 18, GOLD, "PLAYSTATION");
+		middle(190, WHITE, "Dreamcast Port by Pascal Papara"); middle(236, GREY, "PCSX-ReARMed, Lightrec, OpenBIOS");
+		ui_picture(); vid_waitvbl();
+		if (again_key()) break;
+	}
+}
+int main(int argc, char **argv) {
 #ifdef STATS
-	scif_set_parameters(1562500, 1); scif_init();     /* what is measured must not wait for what it writes */
+	scif_set_parameters(1562500, 1); scif_init(); dbgio_dev_select("scif");      /* the time that is measured must not wait for the output */
 #endif
-	dbgio_dev_select("scif");
-	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
+	flashrom_syscfg_t lang; german = !flashrom_get_syscfg(&lang) && lang.language == FLASHROM_LANG_GERMAN;
 	make_icon(); mc_packed = malloc(MC_MAX);
 	memset(&Config, 0, sizeof Config);
-	Config.PsxAuto = 1; Config.cycle_multiplier = CYCLE_MULT_DEFAULT; Config.GpuListWalking = -1; Config.FractionalFramerate = -1;
-	strcpy(Config.PluginsDir, "plugins"); strcpy(Config.Gpu, "builtin_gpu"); strcpy(Config.Spu, "builtin_spu");
-	vid_set_mode(DM_640x480, PM_RGB565);
-	if (pvr_init(&params) || ui_init() || !mc_packed || drive_init() || EmuInit() == -1 || LoadPlugins() < 0) { printf("PS cannot start\n"); return 1; }
-	pvr_set_vertical_scale(1.0f); PVR_SET(PVR_OBJECT_CLIP, 0.00001f);
-	pvr_renderer_init(); plugin_call_rearmed_cbs();
-	uint64_t shown = timer_ms_gettime64();
-	while (drive_state() == DRIVE_WAIT || (timer_ms_gettime64() - shown < 2500 && !held(0) && !KEYS[0])) {
-		background(); ui_text(36, 18, GOLD, "PLAYSTATION"); middle(150, WHITE, T("PlayStation emulator for the Dreamcast", "PlayStation-Emulator f\xFCr die Dreamcast"));
-		middle(210, WHITE, "Dreamcast Port by Pascal Papara");
-		middle(270, GREY, T("Based on Bloom by Paul Cercueil,", "Beruht auf Bloom von Paul Cercueil,")); middle(296, GREY, "PCSX-ReARMed, Lightrec, OpenBIOS"); middle(340, GREY, "GPL v2");
-		ui_picture(); vid_waitvbl();
-	}
+	Config.PsxAuto = 1; Config.cycle_multiplier = CYCLE_MULT_DEFAULT; Config.GpuListWalking = -1; Config.FractionalFramerate = -1; Config.AlternativeFlip = -1;
+	strcpy(Config.PluginsDir, "plugins"); strcpy(Config.Gpu, "gpulib"); strcpy(Config.Spu, "aica");
+	screen_mode(0);
+	if (gpu_start() || ui_init() || drive_init()) arch_panic("no memory");
+	if (EmuInit() < 0 || LoadPlugins() < 0) arch_panic("PCSX does not start");
+	if (!*KEYS) hello();
 	set_load();
-	printf("PS memory: %u KB left\n", (unsigned)(mallinfo().fordblks + _arch_mem_top - (uint32_t)sbrk(0)) >> 10);
-	for (;;) {
+	printf("PS memory: %u KB left\n", (unsigned)((_arch_mem_top - THD_KERNEL_STACK_SIZE - (uint32_t)sbrk(0) + mallinfo().fordblks) >> 10));
+	for (restart = 0;;) {
 		if (restart != 1) {
 			want_disc();
 			if (restart != 2 && disc_count > 1) { int n = choose(disc_now, 0); if (n < 0) continue; disc_select(n); }
-			picture_mode();
+			screen_mode(disc.pal);
 		}
-		restart = 0; started = true;
-		if (OpenPlugins(1) < 0) return 1;
-		if (CheckCdrom()) printf("PS disc: no program found\n");
-		disc.pal |= Config.PsxType;
+		restart = 0;
+		PAD__open();
+		if (OpenPlugins(1) < 0) arch_panic("no plugins");
+		CheckCdrom(); disc.pal |= Config.PsxType;
 		mc_load(); clock_reset(); fast_boot(1); EmuReset();
-		say(T("L+R+Start: menu, change the disc", "L+R+Start: Men\xFC, Disc wechseln")); due = timer_us_gettime64();
-		psxRegs.stop = 0;
+		say(T("L+R+Start: menu, change the disc", "L+R+Start: Men\xFC, Disc wechseln"));
+		due = timer_us_gettime64(); psxRegs.stop = 0;
 		while (!psxRegs.stop) psxCpu->Execute(&psxRegs);
-		mc_frame(1); ClosePlugins();
+		mc_frame(1); PAD__close(); ClosePlugins();
 	}
 }

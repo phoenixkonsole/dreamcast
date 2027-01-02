@@ -120,8 +120,22 @@ static void lightrec_flush_code_buffer(struct lightrec_state *state, void *d)
 {
 	struct recompiler *rec = d;
 
+	void *volatile room;
+
 	lightrec_remove_outdated_blocks(state->block_cache, NULL);
+
+	/* Dreamcast: when that was not enough memory for a while, all of them */
+	room = malloc(0x60000);
+	if (room)
+		free(room);
+	else
+		lightrec_free_all_blocks(state->block_cache);
 	rec->must_flush = false;
+}
+
+bool lightrec_recompiler_must_flush(const struct recompiler *rec)
+{
+	return rec->must_flush;
 }
 
 static void lightrec_compile_list(struct recompiler *rec,

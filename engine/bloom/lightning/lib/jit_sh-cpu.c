@@ -1306,7 +1306,7 @@ static uint32_t sh4_load_mask(const sh4_code_t *code)
     return load;
 }
 
-static int find_instr(uint32_t write_mask, uint32_t old_write_mask,
+static inline __attribute__((always_inline)) int find_instr(uint32_t write_mask, uint32_t old_write_mask,
                       const sh4_code_t *code,
                       unsigned int prev_group,
                       unsigned int nb_ops, int idx_skip)
@@ -1315,7 +1315,7 @@ static int find_instr(uint32_t write_mask, uint32_t old_write_mask,
     uint32_t read_mask = 0;
     uint32_t op_read_mask, op_write_mask, curr_write_mask;
     int best_coef = -1;
-    int best_index = -1;
+    const sh4_code_t *best = NULL;
 
     if (nb_ops > 6)
         nb_ops = 6;			/* Dreamcast: looking further takes longer than it saves */
@@ -1339,7 +1339,7 @@ static int find_instr(uint32_t write_mask, uint32_t old_write_mask,
                 && (c->group == SH4_GROUP_MT || prev_group == SH4_GROUP_NONE
                     || (c->group != SH4_GROUP_CO && c->group != prev_group))) {
                 best_coef = c->coef;
-                best_index = c - code;
+                best = c;
             }
         }
 
@@ -1347,7 +1347,7 @@ static int find_instr(uint32_t write_mask, uint32_t old_write_mask,
         read_mask |= op_read_mask;
     }
 
-    return best_index;
+    return best ? best - code : -1;
 }
 
 static void sh4_handle_patches(jit_state_t *_jit, unsigned int from,
@@ -1615,7 +1615,12 @@ _flush(jit_state_t *_jit, jit_bool_t all)
     for (i = _jitc->ioff; i > 0; i--) {
         coef = code[i - 1].group;
 
+        /* Dreamcast: few bits are set, so go over the empty bytes at once */
         for (mask = code[i - 1].read, reg = reg_coefs; mask; mask >>= 1, reg++) {
+            while (!(mask & 0xff)) {
+                mask >>= 8;
+                reg += 8;
+            }
             if (mask & 1)
                 coef += (*reg)++;
         }
@@ -1623,6 +1628,10 @@ _flush(jit_state_t *_jit, jit_bool_t all)
         code[i - 1].coef = coef;
 
         for (mask = code[i - 1].write, reg = reg_coefs; mask; mask >>= 1, reg++) {
+            while (!(mask & 0xff)) {
+                mask >>= 8;
+                reg += 8;
+            }
             if (mask & 1)
                 *reg += coef;
         }

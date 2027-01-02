@@ -29,7 +29,7 @@
 
 #include "mem.h"
 #include "plugin.h"
-#include "../../../../../playstation/sys/emu.h"
+#include "../../../../../playstation/sys/playstation.h"
 
 #ifdef __PS3__
 #include "ps3.h"

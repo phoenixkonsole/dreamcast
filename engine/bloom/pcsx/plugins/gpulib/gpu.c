@@ -596,6 +596,7 @@ static noinline void start_vram_transfer(struct psx_gpu *gpu, uint32_t pos_word,
   //sync_renderer(gpu);
 
   if (is_read) {
+    extern void renderer_read(int, int, int, int); renderer_read(gpu->dma.x, gpu->dma.y, gpu->dma.w, gpu->dma.h);  // Dreamcast
     const uint16_t *mem = VRAM_MEM_XY(gpu->vram, gpu->dma.x, gpu->dma.y);
     gpu->status |= PSX_GPU_STATUS_IMG;
     // XXX: wrong for width 1
@@ -666,6 +667,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
   uint32_t x, y;
 
   renderer_flush_queues();
+  { extern int renderer_copy(int, int, int, int, int, int); if (renderer_copy(sx, sy, dx, dy, w, h)) return 4; }  // Dreamcast: what the PowerVR has drawn is not in vram
 
   if (unlikely((sx < dx && dx < sx + w) || sx + w > 1024 || dx + w > 1024 || msb))
   {
@@ -695,7 +697,6 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
   }
 
   renderer_update_caches(dx, dy, w, h, 0);
-  { extern void renderer_copied(int, int, int, int, int, int); renderer_copied(sx, sy, dx, dy, w, h); }  // Dreamcast
   return 4;
 }
 
@@ -1030,7 +1031,14 @@ long GPUdmaChain(uint32_t *rambase, uint32_t start_addr,
       continue;
     }
 
+    // Dreamcast: most packets are one polygon
     if (len) {
+      extern int renderer_quick(const uint32_t *list, int len, int *sum, int *last);
+      if (!gpu.frameskip.active && !gpu.dma.h && renderer_quick(list + 1, len, &cpu_cycles_sum, &cpu_cycles_last)) {
+        gpu.state.fb_dirty_display_area |= gpu.state.draw_display_intersect;
+        gpu.state.fb_dirty = 1;
+        goto next;
+      }
       left = do_cmd_buffer(&gpu, list + 1, len, &cpu_cycles_sum, &cpu_cycles_last);
       if (left) {
         memcpy(gpu.cmd_buffer, list + 1 + len - left, left * 4);
@@ -1038,6 +1046,7 @@ long GPUdmaChain(uint32_t *rambase, uint32_t start_addr,
         log_anomaly(&gpu, "GPUdmaChain: %d/%d words left\n", left, len);
       }
     }
+next:
 
     if (progress_addr) {
       // hack for bios boot logo race (must be not too fast or too slow)
@@ -1175,7 +1184,10 @@ static void GPUupdateLace(void)
   }
 
 #ifndef RAW_FB_DISPLAY
-  if (gpu.status & PSX_GPU_STATUS_BLANKING) {
+  // Dreamcast: some small programs reset the GPU and never switch the display on (regs[3] is 1 only after a reset);
+  // what they draw is shown after a second
+  static int off; if (gpu.regs[3] != 1) off = 0; else if (off < 60 && ++off == 60) gpu.state.fb_dirty_display_area = 1;
+  if (gpu.status & PSX_GPU_STATUS_BLANKING && off < 60) {
     if (!gpu.state.blanked) {
       vout_blank(&gpu);
       gpu.state.blanked = 1;
