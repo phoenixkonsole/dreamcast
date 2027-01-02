@@ -213,7 +213,7 @@ static inline void clamp01(float *c, int n) { while (n--) { *c = *c < 0 ? 0 : *c
 static void fixed(float in[16][4], float o[16][4]) { /* the calculations of the chip without a program */
 	const float *p = in[0], *cm = &F(0x680), *mv = &F(0x480); float cl[4]; for (int i = 0; i < 4; i++) cl[i] = dot4(cm + i * 4, p);
 	float w = cl[3], iw = w == 0 ? 1e18f : 1 / w; for (int i = 0; i < 3; i++) o[0][i] = cl[i] * iw + (i < 2 ? F(0xA20 + i * 4) : F(0xA28)); o[0][3] = w;
-	float e[4], n[3]; int light = r(0x314), gen = 0; for (int s = 0; s < 2; s++) gen |= r(0x3C0 + s * 16) | r(0x3C4 + s * 16); if (light || gen || r(0x2A4)) { for (int i = 0; i < 4; i++) e[i] = dot4(mv + i * 4, p); const float *im = &F(0x580); for (int i = 0; i < 3; i++) n[i] = im[i * 4] * in[2][0] + im[i * 4 + 1] * in[2][1] + im[i * 4 + 2] * in[2][2]; if (r(0x3A4)) { float l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]; if (l > 0) { l = over_root(l); n[0] *= l; n[1] *= l; n[2] *= l; } } }
+	float e[4], n[3]; int light = r(0x314), gen = 0; for (int s = 0; s < 2; s++) if (bound[s]) gen |= r(0x3C0 + s * 16) | r(0x3C4 + s * 16); if (light || gen || r(0x2A4)) { for (int i = 0; i < 4; i++) e[i] = dot4(mv + i * 4, p); const float *im = &F(0x580); for (int i = 0; i < 3; i++) n[i] = im[i * 4] * in[2][0] + im[i * 4 + 1] * in[2][1] + im[i * 4 + 2] * in[2][2]; if (r(0x3A4)) { float l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]; if (l > 0) { l = over_root(l); n[0] *= l; n[1] *= l; n[2] *= l; } } }
 	memcpy(o[3], in[3], 16); memcpy(o[4], in[4], 16);
 	if (light) {
 		u32 cmt = r(0x298), on = r(0x3BC); float d[4] = { 0 }, sp[3] = { 0 }; const float *vd = in[3];
@@ -229,7 +229,7 @@ static void fixed(float in[16][4], float o[16][4]) { /* the calculations of the 
 		d[3] = (cmt >> 4 & 3) == 1 ? vd[3] : F(0x3B4); memcpy(o[3], d, 16); memcpy(o[4], sp, 12); o[4][3] = in[4][3];
 	}
 	for (int s = 0; s < 2; s++) {
-		float t[4]; memcpy(t, in[9 + s], 16); u32 g[3] = { r(0x3C0 + s * 16), r(0x3C4 + s * 16), r(0x3C8 + s * 16) };
+		if (!bound[s]) continue; float t[4]; memcpy(t, in[9 + s], 16); u32 g[3] = { r(0x3C0 + s * 16), r(0x3C4 + s * 16), r(0x3C8 + s * 16) };
 		if (g[0] | g[1] | g[2]) {
 			float q = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; q = q > 0 ? over_root(q) : 0; float u[3] = { e[0] * q, e[1] * q, e[2] * q }, nu = 2 * (n[0] * u[0] + n[1] * u[1] + n[2] * u[2]), R_[3] = { u[0] - n[0] * nu, u[1] - n[1] * nu, u[2] - n[2] * nu }, mm = R_[0] * R_[0] + R_[1] * R_[1] + (R_[2] + 1) * (R_[2] + 1), m = mm > 0 ? .5f * over_root(mm) : 0;
 			for (int i = 0; i < 3; i++) switch (g[i]) { case 0x2400: t[i] = dot4(&F(0x840 + s * 64 + i * 16), e); break; case 0x2401: t[i] = dot4(&F(0x840 + s * 64 + i * 16), p); break; case 0x2402: t[i] = R_[i] * m + .5f; break; case 0x8512: t[i] = R_[i]; break; case 0x8511: t[i] = n[i]; break; }
@@ -286,19 +286,37 @@ static void prepare(void) {
 	u8 need[16] = { 15 }; for (int c = 0; c < 2; c++) for (int j = 0; j < 4; j++) if ((fabsf(model.k[0][j][1 + c]) > .002f && tex_matters & (j < 3 ? 1 : 2)) || fabsf(model.k[1][j][1 + c]) > .002f) need[3 + c] |= 1 << j;
 	if (uses_fog) need[5] = 1; for (int s = 0; s < 2; s++) if (bound[s]) need[9 + tex_of[s]] = 11; vgo = vsh_ready(r(0x1EA0) & 255, need);
 }
-static void shade(Vert *v) { if (vgo) VSH_GO(vgo); else { fresh(); if (vprog) vsh_run(r(0x1EA0) & 255, in_, out_); else fixed(in_, out_); } finish_vert(v, out_); }
+static void shade(Vert *v) { if (vgo) VSH_GO(vgo); else if (vprog) { fresh(); vsh_run(r(0x1EA0) & 255, in_, out_); } else fixed(in_, out_); finish_vert(v, out_); }
 static u32 arr_at[16], arr_fm[16]; static u16 arr_on;
 /* The corners of this draw. vert: the different ones, in the order they came; tagv, which: for a number, where it is. Many programs do not number their corners but write each
  * of them again for every triangle: those are found by what they are made of (alike), and calculated once. raw: where the corners lie if all their parts are together */
 static u16 which[VERTS]; static int vert_n; static struct { u32 tag; u16 v; } alike[1024]; static const u32 *raw; static u32 raw_words; static int unlike;
 static void corners_new(void) { vert_n = 0; if (!(++draw_no & 4095)) { memset(tagv, 0, sizeof tagv); memset(alike, 0, sizeof alike); draw_no++; } }
+/* Which corners of a long list are alike does not change while the thing moves. So it is kept for some of them: shape[].same[k] is the first one that is like corner k. A few are
+ * compared each time. now_shape: the one for this list, first: the number of its corner 0 */
+#define LONG 4608
+static struct { const u32 *at; u32 words, n, used; u16 same[LONG]; } shape[4]; static __typeof__(&shape[0]) now_shape; static u32 shape_first;
 static void corners_begin(void) {
 	u32 lo = ~0u, hi = 0, by = 0, ok = 1; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) { if (arr_at[k] < lo) lo = arr_at[k]; if (arr_at[k] > hi) hi = arr_at[k]; if (by && by != arr_fm[k] >> 8) ok = 0; by = arr_fm[k] >> 8; }
-	corners_new(); unlike = 0; raw = ok && by && !((by | lo) & 3) && by <= 128 && hi - lo < by ? (const u32 *)GP(lo) : NULL; raw_words = by / 4;
+	corners_new(); unlike = 0; now_shape = NULL; raw = ok && by && !((by | lo) & 3) && by <= 128 && hi - lo < by ? (const u32 *)GP(lo) : NULL; raw_words = by / 4;
+}
+static Vert *corner(u32 i);
+static int alike_(const u32 *p, const u32 *q, u32 n) { while (n--) if (*p++ != *q++) return 0; return 1; }
+static void shape_find(const u32 *at, u32 n) {
+	static u32 clock; now_shape = NULL; if (!raw || n < 600 || n > LONG || at[n - 1] - at[0] != n - 1 || at[n / 2] - at[0] != n / 2) return; const u32 *p = raw + at[0] * raw_words; int old = 0;
+	for (int k = 0; k < 4; k++) {
+		if (shape[k].used < shape[old].used) old = k; if (shape[k].at != p || shape[k].words != raw_words || shape[k].n != n) continue;
+		static u32 dice; int ok = 1; for (int j = 0; j < 12 && ok; j++) { dice = dice * 1103515245 + 12345; u32 x = (dice >> 8) % n; ok = alike_(p + x * raw_words, p + shape[k].same[x] * raw_words, raw_words); }
+		if (!ok) { shape[k].used = 0; old = k; break; } shape[k].used = ++clock; now_shape = &shape[k]; shape_first = at[0]; return;
+	}
+	static s16 head_[1024]; memset(head_, 255, sizeof head_); __typeof__(&shape[0]) f = &shape[old]; u32 some = 0;
+	for (u32 k = 0; k < n; k++) { const u32 *q = p + k * raw_words; u32 h = 0; for (u32 j = 0; j < raw_words; j++) h = (h << 5 | h >> 27) ^ q[j]; h = (h ^ h >> 11 ^ h >> 21) & 1023; if (head_[h] >= 0 && alike_(q, p + head_[h] * raw_words, raw_words)) { f->same[k] = head_[h]; some++; } else head_[h] = f->same[k] = k; }
+	f->at = p; f->words = raw_words; f->n = n; f->used = ++clock; if (some > n / 4) { now_shape = f; shape_first = at[0]; } else { f->used = 0; f->at = NULL; }
 }
 static Vert *corner(u32 i) {
+	if (now_shape) i = shape_first + now_shape->same[i - shape_first];
 	u32 t = draw_no << 20 | (i & 0xFFFFF), k = i & (VERTS - 1); if (tagv[k] == t) return &vert[which[k]]; if (vert_n == VERTS) { corners_new(); t = draw_no << 20 | (i & 0xFFFFF); } tagv[k] = t;
-	if (raw && unlike < 64) {
+	if (raw && unlike < 64 && !now_shape) {
 		const u32 *p = raw + i * raw_words; u32 h = 0, n = raw_words; for (u32 q = 0; q < n; q++) h = (h << 5 | h >> 27) ^ p[q]; h = (h ^ h >> 11 ^ h >> 21) & 1023;
 		if (alike[h].tag >> 20 == (draw_no & 4095)) { const u32 *o = raw + (alike[h].tag & 0xFFFFF) * n; u32 q = 0; while (q < n && o[q] == p[q]) q++; if (q == n) { unlike = -100000; return &vert[which[k] = alike[h].v]; } }
 		alike[h].tag = t; alike[h].v = vert_n; unlike++;
@@ -386,6 +404,16 @@ static void row_end(void) {
 	int n = row_n; if (!n) return; row_n = 0;
 	for (int s = 0; s < passes; s++) { draw_look(&look[s]); Corner *c = draw_room(n); for (int k = 0; k < n; k++) { __builtin_prefetch(row[k + 1]); emit(c + k, row[k], s, k == n - 1); } draw_done(n); }
 }
+/* Does a small triangle have the middle of a point of the screen in it? If not, nobody would see it. When in doubt: yes */
+static int seen_at_all(const Vert *a, const Vert *b, const Vert *c) {
+	int l = a->px, h = l, t = a->py, u = t; if (b->px < l) l = b->px; else h = b->px; if (c->px < l) l = c->px; else if (c->px > h) h = c->px; if (b->py < t) t = b->py; else u = b->py; if (c->py < t) t = c->py; else if (c->py > u) u = c->py;
+	h -= l; u -= t; if (!h || !u) return 0; if (h > 3 || u > 3) return 1;
+	float x = l - 1022.5f, y = t - 1022.5f, ax = a->x * sx - x, ay = a->y * sy - y, bx = b->x * sx - x, by = b->y * sy - y, cx = c->x * sx - x, cy = c->y * sy - y;     /* from the first middle on */
+	float abx = bx - ax, aby = by - ay, bcx = cx - bx, bcy = cy - by, cax = ax - cx, cay = ay - cy; if (abx * bcy - aby * bcx < 0) { abx = -abx; aby = -aby; bcx = -bcx; bcy = -bcy; cax = -cax; cay = -cay; }
+	float e0 = aby * ax - abx * ay + .02f, e1 = bcy * bx - bcx * by + .02f, e2 = cay * cx - cax * cy + .02f;       /* >= 0: on the inner side */
+	for (int j = 0; j < u; j++) { float p = e0 + abx * j, q = e1 + bcx * j, o = e2 + cax * j; for (int i = 0; i < h; i++) { if (p >= 0 && q >= 0 && o >= 0) return 1; p -= aby; q -= bcy; o -= cay; } }
+	return 0;
+}
 static void triangles(const u32 *at, int n) {
 	int cull = look[0].cull, learnt = 0; Vert *next[3] = { NULL };
 	for (int i = 0; i + 2 < n; i += 3, at += 3) {
@@ -394,7 +422,7 @@ static void triangles(const u32 *at, int n) {
 		if (a->side & b->side & c->side & 15) continue;
 		if ((a->out | b->out | c->out) || (a->side | b->side | c->side) & 16 || (a->w == b->w && b->w == c->w && (a->side & 32 || !z_known))) { row_end(); Vert t[3] = { *a, *b, *c }, *p[3] = { t, t + 1, t + 2 }; piece(p, 3); continue; }
 		if (cull > 1) { float s = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y); if (cull == 2 ? s < 0 : s > 0) continue; }
-		if ((a->px == b->px && b->px == c->px) || (a->py == b->py && b->py == c->py)) continue;      /* between the points of the screen: nobody would see it */
+		if (!seen_at_all(a, b, c)) continue;
 		if (!learnt && a->w != b->w) { learn(a, b); learnt = 1; }
 		nv_stats.tris++;
 		if (row_n) {
@@ -417,7 +445,7 @@ static void draw(int n, Vert *(*at)(int)) {
 	nv_stats.draws++; scene_used = 1; prepare(); remember(target); Vert *v[8];
 	switch (prim) {
 	case 1: for (int i = 0; i < n; i++) spot(at(i)); break; case 2: for (int i = 0; i + 1 < n; i += 2) { Vert a = *at(i); line(&a, at(i + 1)); } break; case 3: case 4: { Vert f = *at(0), a = f; for (int i = 1; i < n; i++) { Vert b = *at(i); line(&a, &b); a = b; } if (prim == 3) line(&a, &f); break; }
-	case 5: if (at == by_index) { triangles(indices, n); break; } for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
+	case 5: if (at == by_index) { shape_find(indices, n); triangles(indices, n); now_shape = NULL; break; } for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
 	case 6: case 9: { static Vert c[122]; static Vert *p[122]; for (int i = 0; i < n; i += 118) { int k = n - i < 120 ? n - i : 120; if (k < 3) break; for (int j = 0; j < k; j++) { c[j] = *at(i + j); p[j] = &c[j]; } strip(p, k); } break; }
 	case 7: case 10: { static Vert c[3]; c[0] = *at(0); if (n > 1) c[1] = *at(1); for (int i = 2; i < n; i++) { c[2] = *at(i); v[0] = &c[0]; v[1] = &c[1]; v[2] = &c[2]; piece(v, 3); c[1] = c[2]; } break; }
 	case 8: for (int i = 0; i + 3 < n; i += 4) { static Vert c[4]; for (int k = 0; k < 4; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 4); } break;
