@@ -93,13 +93,13 @@ Der Takt ist der Durchschnitt im Spiel. Von diesen 145 Titeln bleibt keiner unte
 
 Dazu kommen 39 Module für das 32X: Spiele aus dem Handel, drei Prototypen, eine Demo und die Prüf- und Beispielprogramme von Sega. Sie liegen nicht bei.
 Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bis 50 Sekunden nach einem festen Ablauf von Tasten, keines bis zum Ende.
-33 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
+34 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
 
 | Titel | Tempo | Bilder je Sekunde | Takt der SH-2 |
 |---|---|---|---|
-| After Burner Complete | 100 % | 49 | 92 % |
+| After Burner Complete | 100 % | 52 | 55 % |
 | BC Racers | 100 % | 21 | 12 % |
-| Beispiel Gnu Sierra | 100 % | 46 | 95 % |
+| Beispiel Gnu Sierra | 100 % | 46 | 96 % |
 | Beispiel Pharaoh | 100 % | 60 | 100 % |
 | Beispiel Runlength Mode | 100 % | 60 | 100 % |
 | Beispiel Texture Test | 100 % | 60 | 100 % |
@@ -107,35 +107,35 @@ Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bi
 | Brutal Unleashed: Above the Claw | 100 % | 60 | 100 % |
 | Chaotix | 100 % | 30 | 15 % |
 | Cosmic Carnage (Cyber Brawl) | 100 % | 34 | 32 % |
-| Doom | 100 % | 39 | 69 % |
+| Doom | 100 % | 37 | 68 % |
 | ECCO the Dolphin, CinePak-Demo | 100 % | 60 | 100 % |
 | Golf Magazine: 36 Great Holes | 100 % | 30 | 38 % |
-| Kolibri | 100 % | 30 | 15 % |
-| Mars Check Program Set 1 | 100 % | 57 | 89 % |
+| Kolibri | 100 % | 30 | 16 % |
+| Mars Check Program Set 1 | 100 % | 56 | 88 % |
 | Mars Check Program Set 2 | 100 % | 60 | 100 % |
 | Metal Head | 100 % | 11 | 12 % |
 | NBA Jam Tournament Edition | 100 % | 56 | 91 % |
-| NFL Quarterback Club | 100 % | 35 | 49 % |
+| NFL Quarterback Club | 100 % | 35 | 45 % |
 | Parasquad (Zaxxon's Motherbase 2000) | 100 % | 33 | 40 % |
 | Pitfall: The Mayan Adventure | 100 % | 32 | 58 % |
-| Primal Rage | 93 % | 16 | 13 % |
-| RBI Baseball '95 | 100 % | 36 | 60 % |
-| Shadow Squadron (Stellar Assault) | 100 % | 36 | 55 % |
-| Soulstar X (Prototyp) | 100 % | 30 | 15 % |
-| Space Harrier | 100 % | 21 | 14 % |
-| Star Trek: Starfleet Academy | 98 % | 32 | 62 % |
+| Primal Rage | 93 % | 17 | 13 % |
+| RBI Baseball '95 | 100 % | 35 | 61 % |
+| Shadow Squadron (Stellar Assault) | 100 % | 36 | 54 % |
+| Soulstar X (Prototyp) | 100 % | 30 | 14 % |
+| Space Harrier | 99 % | 20 | 14 % |
+| Star Trek: Starfleet Academy | 100 % | 58 | 95 % |
 | Star Wars Arcade | 87 % | 11 | 12 % |
-| T-Mek | 95 % | 13 | 15 % |
-| Tempo | 100 % | 34 | 49 % |
-| The Amazing Spider-Man: Web of Fire | 100 % | 34 | 25 % |
-| Toughman Contest | 100 % | 30 | 38 % |
-| Virtua Fighter | 100 % | 59 | 96 % |
-| Virtua Hamster (Prototyp) | 100 % | 39 | 72 % |
+| T-Mek | 95 % | 14 | 16 % |
+| Tempo | 100 % | 34 | 50 % |
+| The Amazing Spider-Man: Web of Fire | 100 % | 33 | 24 % |
+| Toughman Contest | 100 % | 30 | 39 % |
+| Virtua Fighter | 100 % | 30 | 19 % |
+| Virtua Hamster (Prototyp) | 100 % | 39 | 74 % |
 | Virtua Racing Deluxe | 100 % | 60 | 100 % |
-| World Series Baseball | 100 % | 35 | 40 % |
-| WWF Raw | 97 % | 27 | 27 % |
+| World Series Baseball | 100 % | 36 | 37 % |
+| WWF Raw | 98 % | 29 | 25 % |
 | WWF WrestleMania: The Arcade Game | 93 % | 54 | 89 % |
-| X-Men (Prototyp) | 100 % | 32 | 32 % |
+| X-Men (Prototyp) | 100 % | 32 | 29 % |
 
 Ein Takt unter etwa 40 % heißt: Das Spiel bleibt im Takt, aber sein 32X-Bild ruckelt deutlich. Shadow Squadron steht am Ende des
 Laufs noch vor dem Start, Brutal, NBA Jam, Virtua Racing und WWF Raw in einem Menü: Im Spiel selbst können sie langsamer sein. Den Cache der SH-2 bildet der Emulator absichtlich nicht nach,
