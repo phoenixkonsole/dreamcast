@@ -62,12 +62,15 @@ static int layer_tiles(Key *k) {                    /* text, affine and its exte
 	k->pages = pages_of(map, mask, k->map, mapn) * 31 + pages_of(map, mask, k->tiles, chars); Layer *l = layer_get(k, k->ext ? T_1555 : T_PAL8); if (!l) return -1;
 	const u16 *pal = k->ext ? ext_palette(v_bgx[k->engine], k->slot, 0) : NULL; u32 xg = pal ? newest(v_bgx[k->engine], 1, k->slot * 0x2000, 0x2000) : 0; int all = !l->built || (pal && xg > l->built);
 	if (!all && newest(map, mask, k->map, mapn) <= l->built && newest(map, mask, k->tiles, chars) <= l->built) return l->tex;
-	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32))); x_done = 0; u32 last = ~0u;
-	for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
-		u32 e, a; if (k->kind == K_TEXT) { a = k->map + ((y & 31) * 32 + (x & 31)) * 2 + (x >> 5) * 2048 + (y >> 5) * (cols > 32 ? 4096 : 2048); e = R16(seen(map, mask, a)); } else if (k->kind == K_AFFINE) e = *seen(map, mask, k->map + y * cols + x); else e = R16(seen(map, mask, k->map + (y * cols + x) * 2));
-		const u8 *s = seen(map, mask, k->tiles + (e & 1023) * size); u16 *w = &l->was[y * cols + x]; if (*w == e && gen_of(s) <= l->built && l->built && (!all || empty(s))) continue; *w = e; stats.tiles++;
+	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32))); x_done = 0; u32 last = ~0u, clear = ~0u;      /* most are one and the same empty one */
+	const u8 *page[4]; for (int i = 0; i < 4; i++) page[i] = seen(map, mask, k->tiles + i * 0x4000); const int drawn = !all && newest(map, mask, k->tiles, chars) <= l->built, text = k->kind == K_TEXT;      /* drawn: only the map may be another */
+	for (int y = 0; y < rows; y++) for (int from = 0, n = text ? 32 : cols; from < cols; from += n) {
+		/* a piece of a row of the map lies together */
+		const u8 *m = seen(map, mask, k->map + (text ? (y & 31) * 64 + (from >> 5) * 2048 + (y >> 5) * (cols > 32 ? 4096 : 2048) : k->kind == K_AFFINE ? y * cols : y * cols * 2)); if (drawn && (k->kind == K_AFFINE ? gen_of(m) <= l->built : !memcmp(m, &l->was[y * cols + from], n * 2))) continue;
+		for (int i = 0; i < n; i++) {
+		const int x = from + i; const u32 e = k->kind == K_AFFINE ? m[i] : ((const u16 *)m)[i], so = (e & 1023) * size; const u8 *s = page[so >> 14] + (so & 0x3FFF); u16 *w = &l->was[y * cols + x]; if (*w == e && gen_of(s) <= l->built && l->built && (!all || (so == clear ? 1 : empty(s) ? clear = so, 1 : 0))) continue; *w = e; stats.tiles++;
 		if (pal) { if (e != last) tile_x(s, e, pal, dx), last = e; tex_tile16(l->tex, x, y, dx); } else { if (k->deep) tile8(s, e, d); else tile4(s, e, d); tex_tile8(l->tex, x, y, d); }
-	}
+	} }
 	tex_done(); l->built = vram_time; return l->tex;
 }
 static int layer_bits(Key *k) {

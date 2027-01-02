@@ -386,14 +386,14 @@ static void note(Cpu *c, u32 a) { a &= ~3u; struct Reads *r = &reads[c->nine][4]
 /* All a round touched, in order, and the state before each of its steps: so it is known again at any place of it, not only where it began */
 #define LOGS 320
 #define STEPS 512
-static struct Log { int n, steps; u32 a[LOGS], v[LOGS], h[STEPS]; u16 at[LOGS]; } logs[2][5];
+static struct Log { int n, steps; u32 a[LOGS], v[LOGS], h[STEPS]; u16 at[LOGS]; s16 head[64], next[STEPS]; } logs[2][5];      /* by the lowest bits of the sum: where to look */
 static void note_log(Cpu *c, u32 a, int write) { struct Log *l = &logs[c->nine][4]; if (l->n < LOGS) l->a[l->n] = (a & ~3u) | write, l->at[l->n] = l->steps - 1, l->v[l->n] = write ? 0 : peek(c, a & ~3u); l->n++; }
 void watch_mark(Cpu *c, u32 h) { struct Log *l = &logs[c->nine][4]; if (l->steps < STEPS) l->h[l->steps] = h; l->steps++; }
 /* Is it at a place of this round, and will all it reads from here on be what it was? What others see must be as it is at the beginning: it may not sleep with a lock in its hand */
 int watch_full(Cpu *c, int k) { const struct Log *l = &logs[c->nine][k]; return l->n > LOGS || l->steps > STEPS; }
 int watch_known(Cpu *c, int k, u32 h, u32 sp, const u32 *but, int n) {
 	const struct Log *l = &logs[c->nine][k]; const u32 b0 = n > 0 ? but[0] & ~3u : 1, b1 = n > 1 ? but[1] & ~3u : 1;      /* those count the rounds */
-	for (int i = 0; i < l->steps; i++) if (l->h[i] == h) {
+	for (int i = l->head[h & 63]; i >= 0; i = l->next[i]) if (l->h[i] == h) {
 		int from = 0, ok = 1; while (from < l->n && l->at[from] < i) from++;
 		for (int q = 0; q < l->n && ok; q++) { const int j = from + q < l->n ? from + q : from + q - l->n; const u32 a = l->a[j] & ~3u; if (a == b0 || a == b1) continue; if (l->a[j] & 1) { if (a - sp + 0x400 >= 0x800 && peek(c, a) != l->v[j]) ok = 0; continue; }
 			if (peek(c, a) == l->v[j]) continue; ok = 0; for (int z = 0; z < q && !ok; z++) { const int y = from + z < l->n ? from + z : from + z - l->n; if (l->a[y] == (a | 1)) ok = 1; } }
@@ -401,7 +401,7 @@ int watch_known(Cpu *c, int k, u32 h, u32 sp, const u32 *but, int n) {
 	return 0;
 }
 void watch_reads(Cpu *c, int on) { reading = on; if (on) reads[c->nine][4].n = logs[c->nine][4].n = logs[c->nine][4].steps = 0; }
-void watch_keep(Cpu *c, int k) { struct Log *l = &logs[c->nine][k]; *l = logs[c->nine][4]; if (l->n <= LOGS) for (int i = 0; i < l->n; i++) if (l->a[i] & 1) l->v[i] = peek(c, l->a[i] & ~3u); struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
+void watch_keep(Cpu *c, int k) { struct Log *l = &logs[c->nine][k]; *l = logs[c->nine][4]; memset(l->head, -1, sizeof l->head); for (int i = (l->steps < STEPS ? l->steps : STEPS) - 1; i >= 0; i--) { s16 *t = &l->head[l->h[i] & 63]; l->next[i] = *t; *t = i; } if (l->n <= LOGS) for (int i = 0; i < l->n; i++) if (l->a[i] & 1) l->v[i] = peek(c, l->a[i] & ~3u); struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
 int watch_still(Cpu *c, int k, const u32 *but, int n) { const struct Reads *r = &reads[c->nine][k]; if (r->n >= 97) return 0; for (int i = 0; i < r->n; i++) if (peek(c, r->w[i].a) != r->w[i].v) { int q = 0; while (q < n && (but[q] & ~3u) != r->w[i].a) q++; if (q == n) return 0; } return 1; }
 /* for quiet.c: words that stay where they are, and registers of devices that can be asked without doing anything */
 u32 *quiet_at(Cpu *c, u32 a) { u32 room; u32 *p = (u32 *)plain(c, a, &room); return a >> 24 == 6 || a >> 24 == 0xFF || (a >> 24 == 3 && a - c->dtcm >= c->dtcm_size) ? NULL : p; }
@@ -493,6 +493,30 @@ void arm_many(Cpu *c, u32 op, u32 pc) {
 void gx_send(const u32 *p, u32 n) { stats.io += n; poll[1].a = 0; gx_fifo(p, n); }
 /* a loop that fetches a page word by word, for hle.c: how many words it took; it ends when all are there */
 int card_page(Cpu *c, u32 to, u32 at, u32 most) {
-	int n = 0; while (card.left && R32(io9 + 0x1A4) >> 23 & 1) { const u32 v = card_data(0); n++; if (at < most) { u32 room; u32 *p = (u32 *)plain(c, to + at * 4, &room); if (p && to >> 24 == 2) *p = v; else mem_write(c, to + at * 4, v, 2); at++; } }
+	int n = 0; while (card.left && R32(io9 + 0x1A4) >> 23 & 1) {
+		if (card.left > 4 && at < most && to >> 24 == 2 && card_from == (card.at & ~511u) && (card.kind == 0xB7 || !card.kind)) {      /* many at once, but for the last one */
+			u32 room, k = card.left / 4 - 1; u8 *p = plain(c, to + at * 4, &room); const u32 f = card.at >> 2 & 127; if (k > 128 - f) k = 128 - f; if (k > most - at) k = most - at; if (k > room / 4) k = room / 4;
+			if (p && k) { memcpy(p, card_buf + f, k * 4); n += k; at += k; card.left -= k * 4; card.at = (card.at & ~0xFFFu) | ((card.at + k * 4) & 0xFFF); continue; } }
+		const u32 v = card_data(0); n++; if (at < most) { u32 room; u32 *p = (u32 *)plain(c, to + at * 4, &room); if (p && to >> 24 == 2) *p = v; else mem_write(c, to + at * 4, v, 2); at++; } }
 	stats.io += n * 2; poll[1].a = 0; return n;
+}
+/* ---- accesses of translated programs to what is not plain memory (jit.c). First what each interrupt asks for: that way is a short one */
+#define DEV(a) const u32 o = (a) - 0x04000000; if (o - 0x1C0 < 0x58 && !watching)
+u32 s_r8(u32 a, Cpu *c) { return (s8)mem_read(c, a - c->bias, 0); }
+u32 s_r16(u32 a, Cpu *c) {
+	a = (a - c->bias) & ~1u; DEV(a) { u32 v; switch (o) { case 0x208: v = c->ime; break; case 0x210: v = c->ie; break; case 0x214: v = c->iff; break; case 0x1C0: if (c->nine) goto no; v = spi_ctl & ~0x80; break; case 0x1C2: if (c->nine) goto no; v = spi_out; break; default: goto no; } stats.io++; poll[c->nine].a = 0; return (s16)v; }
+no:	return (s16)mem_read(c, a, 1);
+}
+u32 s_r32(u32 a, Cpu *c) {
+	a -= c->bias; DEV(a) { u32 v; switch (o) { case 0x208: v = c->ime; break; case 0x210: v = c->ie; break; case 0x214: v = c->iff; break; default: goto no; } stats.io++; poll[c->nine].a = 0; return v; }
+no:;	const u32 v = mem_read(c, a & ~3u, 2); const int n = (a & 3) * 8; return n ? v >> n | v << (32 - n) : v;
+}
+void s_w8(u32 a, Cpu *c, u32 v) { mem_write(c, a - c->bias, v & 255, 0); }
+void s_w16(u32 a, Cpu *c, u32 v) {
+	a = (a - c->bias) & ~1u; v &= 0xFFFF; DEV(a) { if (o == 0x208) c->ime = v & 1, irq_check(c); else if (c->nine) goto no; else if (o == 0x1C0) { if (!(v & 0x8000)) spi.n = 0; spi_ctl = v; } else if (o == 0x1C2) spi_write(v); else goto no; stats.io++; poll[c->nine].a = 0; return; }
+no:	mem_write(c, a, v, 1);
+}
+void s_w32(u32 a, Cpu *c, u32 v) {
+	a = (a - c->bias) & ~3u; DEV(a) { if (o == 0x208) c->ime = v & 1, irq_check(c); else if (o == 0x210) c->ie = v, irq_check(c); else if (o == 0x214 && !c->nine) c->iff &= ~v; else goto no; stats.io++; poll[c->nine].a = 0; return; }
+no:	mem_write(c, a, v, 2);
 }

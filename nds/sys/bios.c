@@ -40,9 +40,14 @@ static void lz(Cpu *c, u32 s, u32 d, int halves) {
 		if (f & 0x80) { u32 a = in8(c, s), b = in8(c, s + 1), k = (a >> 4) + 3, o = (a & 15) << 8 | b; s += 2; while (k-- && n) { u8 v = back[(w - o - 1) & 4095]; back[w++ & 4095] = v; out(c, v, halves); n--; } }
 		else { u8 v = in8(c, s++); back[w++ & 4095] = v; out(c, v, halves); n--; } } }
 }
+static void out_run(Cpu *c, u8 v, u32 k, int halves) {      /* k times the same */
+	while (k) {
+		if (k < 4 || (halves ? out_odd : out_at >> 24 > 3)) { out(c, v, halves); k--; continue; }
+		u8 *p = out_to(c, out_at); u32 n = p ? out_room - (out_at - out_from) : 0; if (n > k) n = k; n &= ~1u; if (!n) { out(c, v, halves); k--; continue; } memset(p, v, n); out_at += n; k -= n; }
+}
 static void rl(Cpu *c, u32 s, u32 d, int halves) {
 	u32 n = in_word(c, s) >> 8; s += 4; out_begin(d); c->left -= n * 4;
-	while (n) { u8 f = in8(c, s++); u32 k = (f & 127) + (f & 128 ? 3 : 1); if (f & 128) { u8 v = in8(c, s++); while (k-- && n) { out(c, v, halves); n--; } } else while (k-- && n) { out(c, in8(c, s++), halves); n--; } }
+	while (n) { u8 f = in8(c, s++); u32 k = (f & 127) + (f & 128 ? 3 : 1); if (f & 128) { u8 v = in8(c, s++); if (k > n) k = n; out_run(c, v, k, halves); n -= k; } else while (k-- && n) { out(c, in8(c, s++), halves); n--; } }
 }
 static void huff(Cpu *c, u32 s, u32 d) {
 	u32 h = in_word(c, s), n = h >> 8, bits = h & 15, tree = s + 5, node = tree, acc = 0, have = 0; u32 in = s + 4 + (in8(c, s + 4) + 1) * 2; c->left -= n * 10; if (!bits) return;

@@ -16,6 +16,7 @@ typedef struct Cpu {
 	u32 q, mode, irq_off, halted;       /* halted: 1 until an interrupt, 2 for ever */
 	s32 budget; u32 nine;               /* cycles this slice had; 1: the ARM946, 0: the ARM7 */
 	u32 copy_at;                        /* the jit's: where a loop began to write */
+	void *places;                       /* the jit's: its table of jumps */
 	u32 ime, ie, iff, waiting;          /* waiting: within IntrWait */
 	u32 r13[6], r14[6], spsr[6], fiq[2][5];
 	u32 control, dtcm_reg, itcm_reg, dtcm, dtcm_size, itcm_size;

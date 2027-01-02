@@ -16,7 +16,7 @@
 #include "hle.h"
 void jit_enter(Cpu *c, const void *code); extern u8 jit_leave[], jit_out[], jit_unlinked[], jit_jump[], jit_slow[], jit_clz[], jit_mrs[], jit_msr[], jit_msr_slow[], jit_carry[], jit_may[]; void jit_cpsr(Cpu *c, u32 v) { cpsr_set(c, v, 0xFF); }
 void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n); int map_page(u32 a);      /* by the platform */
-_Static_assert(offsetof(Cpu, fn) == 64 && offsetof(Cpu, left) == 64 + C_LEFT && offsetof(Cpu, bias) == 64 + C_BIAS && offsetof(Cpu, fault) == 64 + C_TMP && offsetof(Cpu, nine) == 64 + C_NINE && offsetof(Cpu, copy_at) == 64 + C_COPY, "jit.h");
+_Static_assert(offsetof(Cpu, fn) == 64 && offsetof(Cpu, left) == 64 + C_LEFT && offsetof(Cpu, bias) == 64 + C_BIAS && offsetof(Cpu, fault) == 64 + C_TMP && offsetof(Cpu, nine) == 64 + C_NINE && offsetof(Cpu, copy_at) == 64 + C_COPY && offsetof(Cpu, places) == 64 + C_PLACES, "jit.h");
 typedef struct { u32 key; const void *code; } Place;
 Place jit_tables[2][1 << J_HASH] __attribute__((aligned(32))), jit_slows[(1 << J_SLOW) + 64] __attribute__((aligned(32)));
 #ifndef CODE_SIZE
@@ -312,7 +312,7 @@ static u32 sum_of(const Block *b) { u32 s = b->parts; Cpu *c = b->nine ? &arm9 :
 static u32 where(const u8 *p) { return (u32)(p - main_ram) < MAIN_SIZE ? p - main_ram : (u32)(p - itcm) < 0x8000 ? MAIN_SIZE + (p - itcm) : (u32)(p - wram) < 0x8000 ? MAIN_SIZE + 0x8000 + (p - wram) : (u32)(p - wram7) < 0x10000 ? MAIN_SIZE + 0x10000 + (p - wram7) : ~0u; }
 static void mark(u32 k, u32 n) { if (k != ~0u) for (u32 i = k >> 5; i <= (k + n - 1) >> 5; i++) has_code[i >> 5] |= 1u << (i & 31); }
 static void changed(u32 k, u32 n);
-static void no_places(void) { memset(jit_tables, 0xFF, sizeof jit_tables); for (int i = 0; i < 2; i++) jit_tables[i][(1 << J_HASH) - 1].key = 0; }      /* lost programs do jump to -1 */
+static void no_places(void) { arm9.places = jit_tables[1]; arm7.places = jit_tables[0]; memset(jit_tables, 0xFF, sizeof jit_tables); for (int i = 0; i < 2; i++) jit_tables[i][(1 << J_HASH) - 1].key = 0; }      /* lost programs do jump to -1 */
 static u32 link_free;                               /* places of joints that were taken apart */
 static void unlink_all(void) { link_free = 0; for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; no_places(); }
 static void flush(void) {
@@ -377,7 +377,7 @@ static Block *make(Cpu *c, u32 key) {
 		for (int i = nops - 1; i >= 0; i--) { Op *p = &ops[i]; if (p->kind == K_B && p->cc < 14) live |= p->link ? 0 : p->to == key ? top : flags_live(c, p->to, FALL & ~live); else if (p->kind == K_BX || p->wr & 0x8000) live = FALL; p->live = live; if (p->cc == 14 && p->kind != K_C && p->kind != K_CEND) live &= ~p->fw; live |= p->fr; }
 		again = loops && live & ~top; top |= live; }
 	/* registers */
-	int uses[16] = { 0 }; u32 read = 0, written = 0; for (int i = 0; i < nops; i++) { Op *p = &ops[i]; if (p->kind == K_C || p->kind == K_CEND) { written |= p->wr; continue; } for (int g = 0; g < 15; g++) { uses[g] += (p->rd >> g & 1) + (p->wr >> g & 1); } read |= p->rd & ~written; if (p->cc < 14) read |= p->wr & ~written; else written |= p->wr; if (p->cc < 14) written |= 0; }
+	int uses[16] = { 0 }; u32 read = 0, written = 0; for (int i = 0; i < nops; i++) { Op *p = &ops[i]; if (p->kind == K_C || p->kind == K_CEND) { written |= p->wr; continue; } for (u32 m = p->rd & 0x7FFF; m; m &= m - 1) uses[__builtin_ctz(m)]++; for (u32 m = p->wr & 0x7FFF; m; m &= m - 1) uses[__builtin_ctz(m)]++; read |= p->rd & ~written; if (p->cc < 14) read |= p->wr & ~written; else written |= p->wr; if (p->cc < 14) written |= 0; }
 	static const u8 pool[8] = { 8, 9, 10, 11, 4, 5, 6, 7 }; memset(host, -1, sizeof host); all_dirty = 0; int carried = 0;
 	for (int i = 0; i < 8; i++) { int b = -1; for (int g = 0; g < 15; g++) if (host[g] < 0 && uses[g] > 1 && (b < 0 || uses[g] > uses[b])) b = g; if (b < 0) break; host[b] = pool[i]; }
 	u32 wr_all = 0; for (int i = 0; i < nops; i++) wr_all |= ops[i].wr; if (loops) for (int g = 0; g < 15; g++) if (host[g] >= 0 && wr_all >> g & 1) { all_dirty |= 1u << g; read |= 1u << g; if (1) carried = 1; }
@@ -457,9 +457,7 @@ int jit_is_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(u
 
 /* ---- accesses to what is not plain memory */
 #define TO7(a) ((a) - arm7.bias)
-static u32 s_r8(u32 a, Cpu *c) { return (s8)mem_read(c, a - c->bias, 0); } static u32 s_r16(u32 a, Cpu *c) { return (s16)mem_read(c, (a - c->bias) & ~1u, 1); }
-static u32 s_r32(u32 a, Cpu *c) { a -= c->bias; u32 v = mem_read(c, a & ~3u, 2); int n = (a & 3) * 8; return n ? v >> n | v << (32 - n) : v; }
-static void s_w8(u32 a, Cpu *c, u32 v) { mem_write(c, a - c->bias, v & 255, 0); } static void s_w16(u32 a, Cpu *c, u32 v) { mem_write(c, (a - c->bias) & ~1u, v & 0xFFFF, 1); } static void s_w32(u32 a, Cpu *c, u32 v) { mem_write(c, (a - c->bias) & ~3u, v, 2); }
+u32 s_r8(u32 a, Cpu *c), s_r16(u32 a, Cpu *c), s_r32(u32 a, Cpu *c); void s_w8(u32 a, Cpu *c, u32 v), s_w16(u32 a, Cpu *c, u32 v), s_w32(u32 a, Cpu *c, u32 v);      /* mem.c */
 static const void *const s_fn[2][3] = { { s_w8, s_w16, s_w32 }, { s_r8, s_r16, s_r32 } };
 static struct { u16 insn; u16 *code; } thunks[512]; static int nthunks, thunk_epoch = -1;
 typedef struct { int load, size, n, m, kind, disp; } Acc;      /* kind: 0 @Rm, 1 @(r0,Rm), 2 @(disp,Rm), 3 @Rm+ or @-Rm. m: the address, n: the value */
@@ -502,6 +500,7 @@ int jit_start(void) {
 	blocks = calloc(BLOCKS, sizeof *blocks); link_site = malloc(LINKS * 4); link_next = malloc(LINKS * 2); parts_base = malloc(PARTS * 4); node = malloc(NODES * sizeof *node); code_base = jit_code_space(CODE_SIZE); if (!blocks || !link_site || !link_next || !parts_base || !node || !code_base) return 0; code_end = code_base + CODE_SIZE / 2; flush(); jit_stats.flushes = 0; return 1;
 }
 void cpu_run(Cpu *c) {
+	c->places = jit_tables[c->nine];
 	while (c->left > 0) { if (c->ie & c->iff && c->ime && !c->irq_off) { cpu_irq(c); hle_irq(c); if (c->left <= 0) return; } if (c->halted) return; const u32 key = c->r[15] | c->thumb; const Place *t = &jit_tables[c->nine][key >> 1 & ((1 << J_HASH) - 1)]; const void *q = t->key == key ? t->code : jit_find(c, key); if (q) jit_enter(c, q); else arm_step(c); }
 }
 

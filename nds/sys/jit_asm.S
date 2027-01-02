@@ -63,14 +63,9 @@ S(jit_jump):
 	mov.l a_mask,r2
 	mov r0,r1
 	shll2 r1
-	mov.l a_tables,r3
+	mov.l @(C_PLACES,r13),r3
 	and r2,r1
-	mov.l @(C_NINE,r13),r2
-	tst r2,r2
-	bt 1f
-	mov.l a_half,r2
-	add r2,r3
-1:	add r3,r1
+	add r3,r1
 	mov.l @r1+,r2
 	cmp/eq r0,r2
 	bf 2f
@@ -261,8 +256,6 @@ S(jit_clz):
 a_link:	.long S(jit_link)
 a_find:	.long S(jit_find)
 a_mask:	.long ((1<<J_HASH)-1)<<3
-a_tables: .long S(jit_tables)
-a_half:	.long 8<<J_HASH
 a_smask: .long ((1<<J_SLOW)-1)<<3
 a_slow:	.long S(jit_slows)
 

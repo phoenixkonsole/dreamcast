@@ -12,5 +12,6 @@
 #define C_IRQOFF 40
 #define C_NINE 52
 #define C_COPY 56
+#define C_PLACES 60
 #define J_HASH 12                       /* entries of the table of jumps, for each processor */
 #define J_SLOW 12                       /* of that of accesses to devices */
