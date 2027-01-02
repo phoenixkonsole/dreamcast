@@ -553,6 +553,17 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 				flags |= always;
 			}
 			if (flags & 0x80) { used_colors = groups; return 2; }
+			/* some are not there: on from the last two lines, and what does not have the flag becomes 0 */
+			u32 some = y > 2; at -= 2 * pitch;
+			for (y -= 2; y < 8; y += 2, at += 2 * pitch) {
+				const u32 *a = (const u32 *)(v + (at & 0x7FFFC)), *b = (const u32 *)(v + ((at + pitch) & 0x7FFFC));
+				__builtin_prefetch(b); __builtin_prefetch(v + ((at + 2 * pitch) & 0x7FFFC));
+				o = (u32 *)dots + ((y & 2) | (y & 4) << 1);
+#define TWO(i) ({ const u32 c = a[i], d = b[i], up = c >> 16 | (d & 0xFFFF0000), down = (c & 0xFFFF) | d << 16, m = down >> 7 & 0x00010001; some |= m; ((up & high) >> 1 | (up & low) << 2 | (down & high) >> 11 | on) & ((m << 16) - m); })
+				o[0] = TWO(0); o[1] = TWO(1); o[4] = TWO(2); o[5] = TWO(3); o[16] = TWO(4); o[17] = TWO(5); o[20] = TWO(6); o[21] = TWO(7);
+#undef TWO
+			}
+			used_colors = groups; return some ? 1 : 0;
 		}
 		for (int y = 0; y < 8; y += 2, base += 2 * pitch) {
 			const u32 *a = (const u32 *)(v + (base & 0x7FFFC)), *b = (const u32 *)(v + ((base + pitch) & 0x7FFFC));
