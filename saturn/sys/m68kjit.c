@@ -218,7 +218,15 @@ int m68_enter(int cycles, void *code, c68k_struc *cpu, u8 *ram);
 extern u8 m68_leave[], m68_link[], m68_jump[], m68_rb[], m68_rw[], m68_rl[], m68_fl[], m68_wb[], m68_ww[], m68_wl[];
 u32 m68_pc, m68_why, *m68_record; int m68_stop;    /* what the code tells when it is left */
 
-typedef struct { u32 pc; u16 *code; u16 next; } Block;
+/* A flush keeps the translations: programs for the sound are loaded again with each game of a disc and with each scene. gen: of the flush it was made or
+ * taken back after. sum: of all words that were looked at for it, which are spans[span ...]; the first `body` of them are its own, the others
+ * say which flags are needed behind it. spans 0: too many, it is not kept */
+typedef struct { u32 pc; u16 *code; u32 sum; u16 next, gen, span; u8 spans, body; } Block;
+#define SPANS 6000
+#define LINKS 3000
+static struct { u32 at : 18, n : 14; } span[SPANS]; static int nspans, first_span, body_spans;      /* in words */
+static u16 linked[LINKS]; static int nlinked;     /* the jumps from one to another, from the start of the code in longs */
+static u16 gen; static int all_new = 1;         /* all_new: the next flush throws all away */
 static Block *blocks; static int nblocks;
 static u16 look[1 << H68];
 static u16 *base, *limit, *o;
@@ -646,11 +654,23 @@ static u32 body(void) {                         /* returns bits: the block is cl
 	return 1;
 }
 
+static void decode_seen(u32 pc, Op *f) {          /* and notes what it looked at */
+	decode(pc, f); const int n = f->kind == INTERP ? 5 : f->len >> 1; const u32 at = (pc & 0x7FFFF) >> 1;
+	if (nspans > first_span && nspans != body_spans && span[nspans - 1].at + span[nspans - 1].n == at) { span[nspans - 1].n += n; return; }
+	if (nspans < SPANS) { span[nspans].at = at; span[nspans].n = n; }
+	nspans++;
+}
+static u32 sum_of(int first, int n) {
+	u32 h = m68k_exact;
+	for (; n--; first++) { const u16 *w = (u16 *)SoundRam + span[first].at; for (int k = span[first].n; k--; ) h = (h ^ *w++) * 16777619; }
+	return h;
+}
 static int live_at(u32 pc, int depth) {
 	int want = ALL, in = 0; Op f;
+	if (body_spans < 0) body_spans = nspans;
 	if (m68k_exact) return ALL;
 	for (int n = 0; n < 8 && pc < 0x7FF00; n++) {
-		decode(pc, &f);
+		decode_seen(pc, &f);
 		in |= f.rd & want; want &= ~f.wr;
 		if (!want || f.kind == INTERP) return in;
 		pc += f.len;
@@ -665,11 +685,11 @@ static void mark(u32 pc, int len) { for (u32 a = pc; a < pc + len; a += 2) m68k_
 static Block *translate(u32 pc) {
 	int most = MOST;
 again:
-	if (nblocks >= BLOCKS || limit - o < 4096) { m68k_flush(); }
-	u32 p = pc; nops = 0;
+	if (nblocks >= BLOCKS || limit - o < 4096 || nspans > SPANS - 300) { all_new = 1; m68k_flush(); }
+	u32 p = pc; nops = 0; first_span = nspans; body_spans = -1;
 	int out = ALL, closed = 0;
 	while (nops < most) {
-		Op *f = ops + nops; decode(p, f); at_pc[nops++] = p; p += f->len;
+		Op *f = ops + nops; decode_seen(p, f); at_pc[nops++] = p; p += f->len;
 		if (f->kind == INTERP || f->kind == RTS) { closed = 1; break; }
 		u32 to = 0;
 		if (f->kind == BCC && !f->cc || f->kind == BSR) to = f->to;
@@ -681,7 +701,7 @@ again:
 		p = to;
 	}
 	if (nops == most && !closed) out = live_at(p, 1);
-	at_pc[nops] = p;
+	at_pc[nops] = p; if (body_spans < 0) body_spans = nspans;
 	for (int i = nops; i--; ) {
 		Op *f = ops + i;
 		if (f->kind == BCC && f->cc) out |= live_at(f->to, 1);
@@ -698,27 +718,38 @@ again:
 	npool = nstubs = bad = 0; memset(holds, -1, sizeof holds); memset(used, 0, sizeof used); now = 0; fact = -1;
 	body(); put_stubs(); put_pool();
 	if ((u32)o & 2) E(NOP);
-	if (bad) { o = start; if (nops > 1) { most = nops / 2; goto again; } return NULL; }
+	if (bad) { o = start; nspans = first_span; if (nops > 1) { most = nops / 2; goto again; } return NULL; }
 	for (int i = 0; i < nops; i++) mark(at_pc[i], ops[i].len);
 #ifdef ALIGN
 	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("68000", (u16 *)start, (u16 *)o);
 #endif
 	icache_sync_range((uintptr_t)start, (o - start) * 2);
-	Block *k = blocks + nblocks; k->pc = pc; k->code = code;
+	Block *k = blocks + nblocks; k->pc = pc; k->code = code; k->gen = gen;
+	k->span = first_span; k->body = body_spans - first_span; k->spans = nspans - first_span < 60 ? nspans - first_span : 0;
+	if (k->spans) k->sum = sum_of(first_span, k->spans); else nspans = first_span;
 	int s = pc >> 1 & ((1 << H68) - 1); k->next = look[s]; look[s] = nblocks++;
 	m68k_stats.blocks++; m68k_stats.guest += nops; m68k_stats.host += o - code;
 	return k;
 }
 void m68k_flush(void) {
-	flush_wanted = 0; nblocks = 0; o = base; m68k_stats.flushes++;
-	memset(look, 0xFF, sizeof look); memset(m68k_code, 0, sizeof m68k_code);
+	flush_wanted = 0; m68k_stats.flushes++;
+	if (all_new || ++gen == 0) { all_new = gen = nblocks = nspans = nlinked = 0; o = base; memset(look, 0xFF, sizeof look); }
+	while (nlinked) ((u32 *)base)[linked[--nlinked]] = (u32)m68_link;
+	memset(m68k_code, 0, sizeof m68k_code);
 	for (int i = 0; i < 1 << H68; i++) m68_hash[i].pc = 1;
+}
+/* One of before the last flushes, if all it goes by is the same again */
+static int again(Block *k) {
+	if (!k->spans || sum_of(k->span, k->spans) != k->sum) return 0;
+	k->gen = gen; m68k_stats.kept++;
+	for (int i = k->span; i < k->span + k->body; i++) mark(span[i].at << 1, span[i].n << 1);
+	return 1;
 }
 void m68k_code_written(u32 a) {
 	flush_wanted = 1;
 	if (!inside) return;
 	m68_stop = 1; int free = 0;
-	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255) soft_n[i]++; if (soft_n[i] > 6) softs = 1; return; } if (soft_n[i] < soft_n[free]) free = i; }
+	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255) soft_n[i]++; if (soft_n[i] == 7) softs = all_new = 1; return; } if (soft_n[i] < soft_n[free]) free = i; }
 	soft[free] = a >> 4; soft_n[free] = 1;
 }
 
@@ -749,7 +780,8 @@ int m68_c_wl(u32 a, u32 v) { ww(a, v >> 16); ww(a + 2, v); return stop(); }
 /* ---- */
 static Block *block_at(u32 pc) {
 	int s = pc >> 1 & ((1 << H68) - 1), n = look[s];
-	while (n != 0xFFFF && blocks[n].pc != pc) n = blocks[n].next;
+	while (n != 0xFFFF && (blocks[n].pc != pc || blocks[n].gen != gen)) n = blocks[n].next;
+	if (n == 0xFFFF) for (n = look[s]; n != 0xFFFF && (blocks[n].pc != pc || !again(blocks + n)); ) n = blocks[n].next;
 	Block *k = n != 0xFFFF ? blocks + n : translate(pc);
 	if (k) { s = pc >> 1 & ((1 << H68) - 1); m68_hash[s].pc = pc; m68_hash[s].code = k->code; }
 	return k;
@@ -789,7 +821,7 @@ int m68k_run(int cycles) {
 			if (flush_wanted) m68k_flush();
 			continue;
 		}
-		if (link && flushes == m68k_stats.flushes) *link = (u32)k->code;
+		if (link && flushes == m68k_stats.flushes) { if (nlinked < LINKS) { *link = (u32)k->code; linked[nlinked++] = link - (u32 *)base; } }
 		link = NULL;
 		inside = 1; m68k_stats.enters++;
 		left = m68_enter(left, k->code, &C68K, SoundRam) + biased; biased = 0; inside = 0;

@@ -139,6 +139,10 @@ int m68k_test(int first, int tests) {
 		program(t < 200 ? 1 + in(4) : 4 + in(120)); put(); memcpy(before, SoundRam, 0x80000);
 		m68k_exact = t & 1;
 		for (int k = 0; k < 3; k++) {
+			static u16 full[sizeof prog / 2];
+			if (k == 1) { memcpy(full, prog, sizeof prog); for (int i = 0; i < nones; i++) if (!in(4)) for (int j = 0; j < ones[i][1]; j++) prog[ones[i][0] + j] = 0x4E71; }
+			if (k == 2) memcpy(prog, full, sizeof prog);
+			if (k) { put(); memcpy(before + CODE, prog, len * 2); }      /* another one in its place, and then the first again: what is kept has to be right */
 			u32 r[16], f = rnd() >> 9, how = rnd();
 			for (int i = 0; i < 16; i++) r[i] = i < 8 ? in(3) ? rnd() : in(200) - 100 : (in(6) ? 0x20000 + in(0x8000) * 2 : 0x100000 + in(0x400) * 2) + !in(8);
 			runs++;
@@ -157,7 +161,8 @@ int m68k_test(int first, int tests) {
 			for (int i = 0; i < len; i++) if (prog[i] != 0x4E71) printf("%s%04x", i && prog[i - 1] == 0x4E71 ? "  " : " ", prog[i]); printf("\n"); break;
 		}
 	}
-	printf("68000: %d runs, %d wrong. %d blocks, %d -> %d instructions, %d interpreted\n", runs, bad, m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.interpreted);
+	printf("68000: %d runs, %d wrong. %d blocks, %d -> %d instructions, %d interpreted, %d kept\n", runs, bad, m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.interpreted, m68k_stats.kept);
+	if (m68k_stats.kept < tests) { printf("68000: too few are kept\n"); bad++; }
 	free(before); free(after); C68K = was; m68k_exact = 0; m68k_flush();
 	return bad;
 }

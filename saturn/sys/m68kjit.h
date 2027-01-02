@@ -17,5 +17,5 @@ int m68k_step(void);
 int m68k_run(int cycles);                        /* like C68k_Exec */
 void m68k_flush(void);
 void m68k_code_written(unsigned long a);
-extern struct M68kJitStats { int blocks, guest, host, flushes, interpreted, enters, why[4]; } m68k_stats;
+extern struct M68kJitStats { int blocks, guest, host, flushes, interpreted, enters, why[4], kept; } m68k_stats;
 #endif
