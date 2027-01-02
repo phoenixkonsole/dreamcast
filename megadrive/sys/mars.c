@@ -353,7 +353,7 @@ void mars_sh_write(Sh2 *s, u32 a, u32 v, int size) {
 	else if (size == 2) sh16w(s, a, v, 0); else sh16w(s, a & ~1, a & 1 ? v : v << 8, a & 1 ? 0xFF00 : 0xFF);
 }
 /* ---- the time. Both SH-2 go in steps, first the master, and end where something happens. */
-#define STEP 2200                                /* less when one waits for the other */
+#define STEP 2200                                /* half of it when one waits for the other */
 static inline int still(Sh2 *s) { if (s->waits == 3) return sh2_still(s); return s->waits == 1 && s->level <= (int)SH2_LEVEL(s) && *s->wait == s->wait_value || s->asleep && s->level <= (int)SH2_LEVEL(s); }
 /* Who waits for what is there now has to see it before something else takes its place: the other SH-2 may have put it there just now,
  * or the 68000, whose time does not go on between two jumps of its translated programs */
@@ -362,21 +362,23 @@ static void listen(int r) {
 	for (int i = 0; i < 2; i++) if (sh2[i].waits ? !still(&sh2[i]) : k && !sh2[i].asleep) sh2_run(&sh2[i], 200);
 }
 /* Some do not ask if an SH-2 is done with the last word before they put the next one over it, they know how long it takes (Virtua Racing: 40 lines).
- * So who has answered each time and has not yet this time gets what it has missed by its slower clock, until it does */
-static u16 mine[8]; static u32 when[8]; static u8 answers;      /* what the 68000 has put where and when, and bits for the words that are answered */
+ * So who has answered each time and has not yet this time gets what it has missed by its slower clock, until it does.
+ * Most put a new word there without waiting for anything. After eight times for nothing it is left alone, that time is missing elsewhere (Star Wars) */
+static u16 mine[8]; static u32 when[8]; static u8 answers, vain[8];      /* what the 68000 has put where and when, and bits for the words that are answered */
 static void answered(int r, u32 v) {
 	u32 now = main_time(); int past = (int)(now - when[r]), b = 1 << r;
 	if (mars_comm[r] != mine[r]) answers |= b;
-	else if (answers & b && past > 10 * 1464) {
-		answers &= ~b;
-		if (m.booted && mars_clock < 256) for (int left = ((past < 262 * 1464 ? past : 262 * 1464) >> 8) * (256 - mars_clock); left > 0 && mars_comm[r] == mine[r] && !(still(&sh2[0]) & still(&sh2[1])); left -= 400)
+	else if (answers & b && past > 10 * 1464 && vain[r] < 8) {
+		int ran = 0; answers &= ~b;
+		if (m.booted && mars_clock < 256) for (int left = ((past < 262 * 1464 ? past : 262 * 1464) >> 8) * (256 - mars_clock); left > 0 && mars_comm[r] == mine[r] && !(still(&sh2[0]) & still(&sh2[1])); left -= 400, ran = 1)
 			for (int i = 0; i < 2; i++) if (!still(&sh2[i])) sh2_run(&sh2[i], 400);
-		if (mars_comm[r] != mine[r]) answers |= b;
+		if (mars_comm[r] != mine[r]) { answers |= b; vain[r] = 0; } else vain[r] += ran;
 	}
 	mine[r] = v; when[r] = now;
 }
 /* Who waits in the interrupt of the picture until the next one is there would never come back to the program (Chaotix) */
 int mars_late(void) { return mars_on && mars_clock < 256 && in_irq && (int)(main_time() - in_irq) < (cpu_main.flag_I >= 6 ? 262 * 1464 : 262 * 1464 / 4); }
+static int hasty;                                /* NBA Jam */
 static void run_until(u32 t) {
 	int d; settle();
 	/* No new picture for a while: it loads something. That may not take as long as it likes (T-Mek gives up after 200 pictures), so the SH-2 have
@@ -386,10 +388,10 @@ static void run_until(u32 t) {
 	int clocks[2]; for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 || m.now - rush[0] < 24 * 262 * 1464 ? 256 : clock;      /* it also waits for the second SH-2 then */
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]), least = STEP / 2;
-		if (!(a & b)) { int most = STEP; 
-			if (!(a | b)) { if (mars_clock < 160) most *= mars_clock < 64 ? 4 : 2; }      /* who is slow does the same in a longer step */
-			else { most = 300 * 256 / (clocks[0] > clocks[1] ? clocks[0] : clocks[1]); if (most > STEP) most = STEP; if (least > most) least = most; }      /* but not before the other one has seen what is for it: that is only there for 500 cycles (NBA Jam) */
-			 if (n > most) n = most; }
+		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= mars_clock < 64 && !(a | b) ? 4 : 2;      /* who is slow does the same in a longer step */
+			/* One SH-2 has something for the other and takes it back after 500 cycles. Such short steps are too slow for the rest */
+			if (hasty && a | b) { most = 300 * 256 / (clocks[0] > clocks[1] ? clocks[0] : clocks[1]); if (most > STEP) most = STEP; if (least > most) least = most; }
+			if (n > most) n = most; }
 		if (pwm_runs() && (m.mask[0] | m.mask[1]) & W_PWM) {
 			int each = m.pwm_ctl >> 8 & 15, k = (int)(m.pwm_at - m.now) + pwm_len() * (m.pwm_left > 0 ? m.pwm_left : 1);
 			places = POLL && each && each < 3 ? 2 + BATCH : 3; if (places - 3 > m.held) k += pwm_len() * each * (places - 3 - m.held); if (k < 1) k = 1; if (n > k) n = k; }
@@ -428,7 +430,8 @@ void mars_runs(int y, u8 *line) {
 void mars_reset(void) {
 	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
-	in_irq = 0; again[0] = again[1] = 0; answers = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
+	in_irq = 0; again[0] = again[1] = 0; answers = 0; memset(vain, 0, sizeof vain); swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
+	const u16 *name = (const u16 *)md.rom + 0x90; hasty = !m.cd && md.rom_size > 0x200 && name[0] == ('N' << 8 | 'B') && name[1] == ('A' << 8 | ' ') && name[2] == ('J' << 8 | 'A');
 	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
@@ -472,6 +475,6 @@ void mars_state(State *s) {
 		if (load) { keep.hash = c->hash; keep.map = c->map; keep.cache = c->cache; keep.id = i; *c = keep; }
 	}
 	if (!load) return;
-	in_irq = 0; again[0] = again[1] = 0; answers = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
+	in_irq = 0; again[0] = again[1] = 0; answers = 0; memset(vain, 0, sizeof vain); swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
 	mars_swaps++; memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
 }
