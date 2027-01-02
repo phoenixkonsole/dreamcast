@@ -1,0 +1,12 @@
+; DO NOT EDIT (unless you know what you are doing)
+;
+; This subdirectory is a git "subrepo", and this file is maintained by the
+; git-subrepo command. See https://github.com/ingydotnet/git-subrepo#readme
+;
+[subrepo]
+	remote = https://github.com/pcercuei/lightrec.git
+	branch = master
+	commit = 6dff9c7d8972e546bb0fed266b2921b56e612cbf
+	parent = 5a80d426a254acff5c7700155ddec9e846614cce
+	method = merge
+	cmdver = 0.4.9

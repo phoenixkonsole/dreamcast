@@ -326,7 +326,7 @@ class App(tk.Tk):
 
         def change():
             plan.own, plan.bare = way.get() == "own", way.get() == "bare"
-            if plan.own and not plan.folder:
+            if plan.own and not plan.folder and not entry.folders:      # a file or a folder: the player says which
                 self.pick(entry)
             if self.entry is entry:
                 self.draw_page()
@@ -347,6 +347,8 @@ class App(tk.Tk):
             row.pack(fill="x", padx=(look.px(26), 0), pady=(look.px(8), 0))
             self.folder = tk.StringVar(value=plan.folder)
             self.folder.trace_add("write", lambda *_: setattr(plan, "folder", self.folder.get()))
+            if entry.folders:
+                Button(row, look, tr("Folder …"), lambda: self.pick(entry, True)).pack(side="right", padx=(look.px(8), 0))
             Button(row, look, tr("Choose …"), lambda: self.pick(entry)).pack(side="right", padx=(look.px(8), 0))
             field(row, look, self.folder).pack(side="left", fill="x", expand=True)
 
@@ -418,12 +420,12 @@ class App(tk.Tk):
         if path:
             self.take(path)
 
-    def pick(self, entry):
+    def pick(self, entry, folder=False):
         path = filedialog.askopenfilename(title=tr(entry.own), filetypes=[(tr("Disc images"), entry.files), (tr("All files"), "*")]) \
-            if entry.files else filedialog.askdirectory(title=tr(entry.own))
+            if entry.files and not folder else filedialog.askdirectory(title=tr(entry.own))
         if path:
             self.take(path)
-        elif not self.plans[entry.key].folder:
+        elif not self.plans[entry.key].folder and not entry.folders:
             self.plans[entry.key].own = False
             self.draw_page()
             self.show_state()
@@ -682,6 +684,7 @@ class App(tk.Tk):
         elif kind == "done" and made:
             note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
+                    "playstation": "" if not self.used else tr("Only pass on images with software that you may pass on."),
                     "saturn": "" if not self.used else tr("Only for you: the image contains game data."),
                     "cd32": "" if not self.used else tr("Only pass on images with software that you may pass on."),
                     **dict.fromkeys(("qrx", "neogeo", "nintendont", "pcecd", "megadrive", "jaguar", "threedo"), tr("Only pass on images with software that you may pass on."))}.get(

@@ -53,6 +53,10 @@
   `megadrive/LICENCE.TXT`, also on each disc. It holds no BIOS, no firmware and no game, and has nothing to do with Sega. Source code: this
   repository, `megadrive`.
 - Picture `shots/megadrive.png`: Tideline GT for the 32X, MIT licence, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
+- **PlayStation emulator**: renderer, sound, drive, memory map and menu of our own (GPL v2 or later) with **PCSX-ReARMed** (GPL v2 or later),
+  **Lightrec** by Paul Cercueil (LGPL v2.1 or later), **GNU Lightning** (LGPL v3 or later) and **zlib**; **OpenBIOS** of PCSX-Redux (MIT) in place
+  of a BIOS of Sony. `playstation/1ST_READ.BIN`, a program of its own, as a whole under the GPL v3; licences `playstation/LICENCE.TXT`, also on each disc. It holds nothing of Sony and no
+  game. Source code: this repository, `playstation` and `engine/bloom`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: written for this project, GPL v3 or later, license `nintendont/LICENCE.TXT`, also on each disc.
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: written for this project, GPL v3 or later, license `pcecd/LICENCE.TXT`, also on each disc. It holds no
@@ -97,7 +101,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `playstation/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -180,6 +184,10 @@
   `megadrive/LICENCE.TXT`, auch auf jeder Disc. Es enthält kein BIOS, keine Firmware und kein Spiel und hat mit Sega nichts zu tun. Quelltext:
   dieses Repository, `megadrive`.
 - Bild `shots/megadrive.png`: Tideline GT für das 32X, MIT-Lizenz, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
+- **PlayStation-Emulator**: Renderer, Ton, Laufwerk, Speicheraufteilung und Menü von uns (GPL v2 oder neuer) mit **PCSX-ReARMed** (GPL v2 oder
+  neuer), **Lightrec** von Paul Cercueil (LGPL v2.1 oder neuer), **GNU Lightning** (LGPL v3 oder neuer) und **zlib**; statt eines BIOS von Sony
+  **OpenBIOS** von PCSX-Redux (MIT). `playstation/1ST_READ.BIN`, ein eigenes Programm, als Ganzes unter der GPL v3; Lizenzen `playstation/LICENCE.TXT`, auch auf jeder Disc. Es enthält nichts von Sony und kein
+  Spiel. Quelltext: dieses Repository, `playstation` und `engine/bloom`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `nintendont/LICENCE.TXT`, auch auf jeder
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `pcecd/LICENCE.TXT`, auch auf jeder Disc. Es
@@ -225,7 +233,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `playstation/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
