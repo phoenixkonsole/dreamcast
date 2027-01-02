@@ -110,13 +110,13 @@ Danach fünf weitere Discs. Alle starten:
 | Programm | Auf dem PC | In Flycast |
 |---|---|---|
 | Smash Court Tennis Pro Tournament 2 (SCED-52618) | Laden, Logos, Vorspann | Laden und Logos, nach etwa 45 Sekunden |
-| Championsheep Rally (SLPS-25001) | Logos, Titel, 3D-Menü | Ladebalken, in einer Minute zu drei Vierteln voll |
+| Championsheep Rally (SLPS-25001) | Logos, Titel, Menü | das erste Logo (NEKO), weiter in einer Minute nicht |
 | WipEout Fusion (SCED-50768) | Filme, Titel, Laden nach Start | bis „Sony Computer Entertainment Europe Presents“, langsam |
 | Sega-Disc (SCED-50761): Menü | richtig | nicht geprüft |
-| … Ecco the Dolphin | Logos, Unterwasserszene mit der Seite zur Steuerung. Kurze Tastendrücke wirken nicht | Logos |
-| … Headhunter | Logos, Titel. In der Auswahl 50/60 Hz fehlen Teile des Textes | Auswahl 50/60 Hz, weiter nicht probiert |
+| … Ecco the Dolphin | Logos, dann die Seite zur Steuerung vor der Unterwasserszene | Ladebalken, in einer Minute zu drei Vierteln voll |
+| … Headhunter | Logos, Titel. In der Auswahl 50/60 Hz und im Titel fehlen Teile der Schrift | Auswahl 50/60 Hz, weiter nicht probiert |
 | … Rez | Warnhinweis, weiter nicht geprüft | Warnhinweis, danach schwarz und langsam |
-| PBPX-95204 | startet | Film mit eigenem Player, dann der Hinweistext |
+| PBPX-95204 | Hinweistext, Menü | Film mit eigenem Player, dann der Hinweistext |
 
 **Spielbar ist von den Spielen keines.**
 
