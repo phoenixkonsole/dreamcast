@@ -31,6 +31,13 @@ static void deep(void) {
 	else if (d) { d--; switch (r >> 1 & 7) { case 0: case 1: b1(0xD9); operand(3, 0, 4); break; case 2: b1(0xDD); operand(3, 0, 8); break; case 3: b1(0xDB); operand(3, 0, 4); break; case 4: b1(0xDF); operand(rnd() & 1 ? 3 : 7, 0, 8); break; case 5: b1(0xDE); b1(0xC0 | (rnd() & 1) << 3 | (rnd() & 7)); break; case 6: b1(0xDE); b1(0xE0 | (rnd() & 1) << 3 | (rnd() & 7)); break; case 7: b1(0xDD); b1(0xD8 | (rnd() & 7)); break; } }
 	else { static const u8 f[] = { 0xD8, 0xDC }; switch (r >> 1 & 3) { case 0: b1(f[r >> 4 & 1]); operand(2, 0, 8); break; case 1: b1(0xD8); b1(0xD0 | (rnd() & 7)); break; case 2: b1(0xDD); b1(0xE0 | (rnd() & 7)); break; case 3: b1(0xD9); operand(7, 0, 4); break; } b1(0xDF); b1(0xE0); if (r & 256) { b1(0xF6); b1(0xC4); b1(r & 512 ? 0x41 : 5); } }
 }
+/* what is made of comparisons: the flags go by way of AH, and the parity decides */
+static void decide(void) {
+	u32 r = rnd() >> 7 ^ rnd() << 11 ^ rnd() << 3, c = rnd() >> 9 & 15; static const u8 mask[] = { 0x44, 0x41, 5, 1, 0x40, 4, 0xC5, 0x45 };
+	if (r & 1) { b1(0x0F); b1(0x2E | (r >> 1 & 1)); b1(0xC0 | (r >> 2 & 63)); if (r & 256) { b1(0x9F); if (r & 512) { b1(0xF6); b1(0xC4); b1(r & 1024 ? mask[r >> 11 & 7] : rnd()); } } else if (r & 2048) c = 2 + (c & 5); }
+	else if (r & 2) { b1(0xA8); b1(r & 4 ? mask[r >> 4 & 7] : rnd()); } else { b1(0x84 | (r >> 2 & 1)); b1(0xC0 | (r >> 3 & 63)); }
+	if (r & 1 << 20) { b1(0xB8 | (r >> 21 & 3)); b4(rnd()); } b1(0x0F); b1(0x90 | c); b1(0xC0 | (rnd() & 7)); if (r & 1 << 25) { b1(0x0F); b1(0x90 | (rnd() & 15)); b1(0xC0 | (rnd() & 7)); }
+}
 /* very small numbers are 0 for the SH-4 */
 static int tiny(u32 a, u32 b) { return !(a & 0x7F800000) && !(b & 0x7F800000); }
 int main(int n, char **v) {
@@ -38,12 +45,12 @@ int main(int n, char **v) {
 	if (mmap((void *)DATA, 0x20000, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)DATA) die("no memory");
 	jit_keep_empty = 1; extern int jit_all_odd; jit_all_odd = n > 5; catch_faults(); if (!jit_start(4 << 20)) die("no space"); u32 sum = 0; static u32 missed;
 	for (long t = start; t < start + many && bad < 10; t++) {
-		d = 0; seed_ = t * 7919; rnd(); rnd(); jit_all_flags = rnd() & 1; int mode = n > 4 ? atoi(v[4]) : rnd() & 7, fpu = mode == 1, vec = mode == 2 || mode == 3; for (int i = 0; vec && i < 8; i++) { cpu.mm[i] = number() | (u64)number() << 32; for (int k = 0; k < 4; k++) { cpu.x[i].f[k] = (s32)rnd() / (float)(1 << rnd() % 30); if (!(rnd() & 7)) cpu.x[i].u[k] = number(); if (!(cpu.x[i].u[k] & 0x7F800000)) cpu.x[i].u[k] |= 0x3F000000; } } jit_all_odd = !(rnd() & 3); gen_shapes = 0; gen_align = rnd() & 7 ? 4 : 1;
+		d = 0; seed_ = t * 7919; rnd(); rnd(); jit_all_flags = rnd() & 1; int mode = n > 4 ? atoi(v[4]) : rnd() & 7, fpu = mode == 1, vec = mode == 2 || mode == 3; for (int i = 0; !vec && i < 8; i++) { float f = (s32)(rnd() % 7) - 3; cpu.x[i].f[0] = f; if (!(rnd() & 15)) cpu.x[i].u[0] = 0x7FC00000; } for (int i = 0; vec && i < 8; i++) { cpu.mm[i] = number() | (u64)number() << 32; for (int k = 0; k < 4; k++) { cpu.x[i].f[k] = (s32)rnd() / (float)(1 << rnd() % 30); if (!(rnd() & 7)) cpu.x[i].u[k] = number(); if (!(cpu.x[i].u[k] & 0x7F800000)) cpu.x[i].u[k] |= 0x3F000000; } } jit_all_odd = !(rnd() & 3); gen_shapes = 0; gen_align = rnd() & 7 ? 4 : 1;
 		u32 from = CODE + (rnd() & 0xFF0); at_ = (u8 *)from; int len = 1 + rnd() % 20; u8 *hole[4]; int holes = 0, undefined = 0; u32 loop = 0;
 		if (!(rnd() & 3)) { b1(0x68); b4(1 + rnd() % 5); loop = (u32)at_; }
 		for (int i = 0; i < len; i++) {
 			u32 k = rnd() % 16; if (loop) { if (k < 3) k = 9; }
-			if (vec && rnd() & 7) { if (mode == 3) gen_sse(); else gen_mmx(); } else if (fpu && rnd() & 3) { if (rnd() & 1) gen_x87(); else deep(); } else if (k < 2) stack_op(); else if (k < 5) shaped(gen_align); else if (k == 5 && holes < 4) { if (rnd() & 1) { b1(0x70 | (rnd() & 15)); b1(0); } else { b1(0x0F); b1(0x80 | (rnd() & 15)); b4(0); } hole[holes++] = at_; }
+			if (vec && rnd() & 7) { if (mode == 3) gen_sse(); else gen_mmx(); } else if (fpu && rnd() & 3) { if (rnd() & 1) gen_x87(); else deep(); } else if (k == 15) decide(); else if (k < 2) stack_op(); else if (k < 5) shaped(gen_align); else if (k == 5 && holes < 4) { if (rnd() & 1) { b1(0x70 | (rnd() & 15)); b1(0); } else { b1(0x0F); b1(0x80 | (rnd() & 15)); b4(0); } hole[holes++] = at_; }
 			else { u8 *q = at_; gen_int(); int o = q[0] == 0x66 ? q[1] : q[0], m = q[0] == 0x66 ? q[2] : q[1]; if (((o & 0xFE) == 0xF6 && (m & 0x30) == 0x30)) at_ = q; }      /* no division: it may trap */
 			while (holes && !(rnd() & 3)) { u8 *h = hole[--holes]; if (h[-6] == 0x0F && !h[-1] && !h[-2] && !h[-3] && !h[-4]) *(u32a *)(h - 4) = at_ - h; else { if (at_ - h > 127) { holes++; break; } h[-1] = at_ - h; } }
 		}

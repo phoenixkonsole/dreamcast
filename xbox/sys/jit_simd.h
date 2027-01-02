@@ -119,9 +119,10 @@ static int sse_native(const Ins *i) {
 	case 0x2A: if (!one_) return 0; if (mem) { Ad a = address(i); load(&a, 4, 1); TO_FPUL(1); } else TO_FPUL(G[i->rm]); F1(2, 0); to_cpu(XO(g), 1, 0); return 1;
 	case 0x2C: if (!one_) return 0; if (mem) from_mem(i, 1, 0); else from_cpu(XO(i->rm), 1, 0); F1(3, 0); FROM_FPUL(G[g]); lit(0x7FFFFFFF, 1); NM(0x3000, G[g], 1); O(0x8B00); ADDI(1, G[g]); wrote(g); return 1;
 	case 0x2D: if (mem) { from_mem(i, one_ ? 1 : 2, 0); to_cpu(TMP, one_ ? 1 : 2, 0); } two(one_ ? cvt1 : cvt2, one_ ? TMP : MMO(g), mem ? TMP : XO(i->rm)); if (one_) { spot(TMP, 0); NM(0x6002, G[g], 0); wrote(g); } return 1;
-	case 0x2E: case 0x2F: if (mem) from_mem(i, 1, 4); else from_cpu(XO(i->rm), 1, 4); from_cpu(XO(g), 1, 0); {
+	case 0x2E: case 0x2F: if (mem) from_mem(i, 1, 4); else from_cpu(XO(i->rm), 1, 4); from_cpu(XO(g), 1, 0); if (keep[now_k]) {
 		u16 *x, *y, *z; O(0xE200); F(5, 4, 0); x = p; O(0x8900); O(0xE201); F(5, 0, 4); y = p; O(0x8900); O(0xE240); F(4, 0, 4); z = p; O(0x8900); O(0xE245); *x |= p - x - 2; *y |= p - y - 2; *z |= p - z - 2;
-		LD(1, 52, 14); lit(~0x8D5u, 0); NM(0x2009, 1, 0); NM(0x200B, 1, 2); ST(1, 52, 14); O(0xE000); ST(0, C_FL, 14); } return 1;
+		LD(1, 52, 14); lit(~0x8D5u, 0); NM(0x2009, 1, 0); NM(0x200B, 1, 2); ST(1, 52, 14); O(0xE000); ST(0, C_FL, 14); }
+		if (fuse[now_k] >= 0) { F(5, 4, 0); if (fuse[now_k] == 1) { O(0x8900); F(4, 0, 4); } t_inverted = 1; } return 1;      /* above, or at least equal; the opposite is below (or equal), and that is also so when there is no order */
 	case 0x50: if (mem) return 0; P = PTR(i->rm); O(0xE200); for (int k = 3; k >= 0; k--) { LD(1, XD(i->rm, k), P); O(0x4100); O(0x4224); } MOV(2, G[g]); wrote(g); return 1;
 	case 0x54: case 0x55: case 0x56: case 0x57:
 		if (o == 0x57 && !mem && g == i->rm) { for (int k = 0; k < 4; k++) O(0xF08D | k << 8); to_cpu(XO(g), 4, 0); return 1; }

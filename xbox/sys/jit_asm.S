@@ -12,7 +12,8 @@
 #define TO_JIT
 #endif
 #define SAVE mov.l r8,@r14; mov.l r9,@(4,r14); mov.l r10,@(8,r14); mov.l r11,@(12,r14); mov.l r12,@(16,r14); mov.l r13,@(20,r14); mov.l r4,@(24,r14); mov.l r5,@(28,r14)
-#define LOAD mov.l @r14,r8; mov.l @(4,r14),r9; mov.l @(8,r14),r10; mov.l @(12,r14),r11; mov.l @(16,r14),r12; mov.l @(20,r14),r13; mov.l @(24,r14),r4; mov.l @(28,r14),r5; mov.l a_mask,r6
+#define LOAD_(m) mov.l @r14,r8; mov.l @(4,r14),r9; mov.l @(8,r14),r10; mov.l @(12,r14),r11; mov.l @(16,r14),r12; mov.l @(20,r14),r13; mov.l @(24,r14),r4; mov.l @(28,r14),r5; mov.l m,r6
+#define LOAD LOAD_(a_mask)
 	.text
 	.align 5
 	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_carry), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0)
@@ -29,8 +30,8 @@ S(jit_enter):
 	fmov.s fr13,@-r15
 	fmov.s fr14,@-r15
 	fmov.s fr15,@-r15
-	mov.l a_cpu,r14
-	LOAD
+	mov.l n_cpu,r14
+	LOAD_(n_mask)
 	TO_JIT
 	mov.l @(32,r14),r0
 	bra S(jit_jump)
@@ -55,6 +56,9 @@ out:
 	mov.l @r15+,r9
 	rts
 	mov.l @r15+,r8
+	.align 2
+n_cpu: .long S(cpu)
+n_mask: .long 0x07FFFFFF
 
 /* r0: a jump to anywhere */
 	.align 5

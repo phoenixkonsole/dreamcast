@@ -49,7 +49,7 @@ typedef struct { Ins i; u32 at; int how; } Op;      /* how: 0 no flags, 1 makes 
 #define MOST 48
 static Op op_[MOST]; static int ops; static u32 need[MOST + 1];     /* flags that are looked at later */
 static s8 fuse[MOST]; static u8 keep[MOST], use_t[MOST], slow[MOST]; /* the condition that goes into T, if also kept in memory, if it comes from T, if the interpreter does it */
-static int t_inverted, careful; static s8 near_[2]; static int near_last; static u8 plain;      /* r7 and r3: a register of the program with the mask applied */
+static int now_k, t_inverted, careful; static s8 near_[2]; static int near_last; static u8 plain;      /* r7 and r3: a register of the program with the mask applied */
 static void forget_near(void) { near_[0] = near_[1] = -1; }
 static void wrote(int g) { if (near_[0] == g) near_[0] = -1; if (near_[1] == g) near_[1] = -1; if (g != ESP) plain &= ~(1 << g); }
 static int base(int g) {
@@ -120,7 +120,7 @@ static int producer(const Ins *i, u32 *reads, u32 *makes) {
 static int size_of(const Ins *i) { int o = i->op; if (!i->map) { if (o < 0x40 || (o >= 0x80 && o < 0x8C) || o == 0xC0 || o == 0xC1 || (o >= 0xD0 && o < 0xD4) || o == 0xC6 || o == 0xC7 || o == 0xF6 || o == 0xF7 || o == 0xFE || o == 0xFF || (o >= 0xA0 && o < 0xB0)) if (!(o & 1)) return 1; if (o >= 0xB0 && o < 0xB8) return 1; } return i->o16 ? 2 : 4; }
 static int can_fuse(int k, int c, const Ins *i) {   /* c: the condition / 2 */
 	int n = size_of(i);
-	switch (k) { case P_SUB: return c != 0 && c != 5; case P_ADD: return (c == 1 && n == 4) || c == 2 || c == 4; case P_LOGIC: return c != 0 && c != 5; case P_INC: return c == 2 || c == 4; case P_DEC: return c == 2 || c == 4 || c == 6 || c == 7;
+	switch (k) { case P_SUB: return c != 0 && c != 5; case P_ADD: return (c == 1 && n == 4) || c == 2 || c == 4; case P_LOGIC: return c != 0 && (c != 5 || (!i->map && ((i->op & 0xFE) == 0x84 || (i->op & 0xFE) == 0xA8 || (i->op & 0xFE) == 0xF6))); case P_COMI: return c == 1 || c == 3; case P_INC: return c == 2 || c == 4; case P_DEC: return c == 2 || c == 4 || c == 6 || c == 7;
 	case P_SHL: case P_SHR: case P_SAR: return c == 2 || c == 4; case P_NEG: return c == 1 || c == 2 || c == 4; case P_ADC: case P_SBB: return n == 4 && (c == 1 || c == 2 || c == 4); case P_BT: return c == 1; }
 	return 0;
 }
@@ -155,7 +155,14 @@ void *jit_link(u32 *l) {
 	int d = c - (q + 2); if (d >= -2048 && d < 2048) { q[0] = 0xA000 | (d & 0xFFF); q[1] = 9; } else { *l = (u32)c; q[2] = 9; q[1] = 0x402B; }
 	jit_flush_icache(q, 12); return c;
 }
-void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++; if (o->how == 2) x86_do(&o->i); else x86_do_light(&o->i, o->how); }
+#ifdef PROFILE
+u32 jit_x87[1024];
+#endif
+void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++;
+#ifdef PROFILE
+	if (!o->i.map && o->i.op >= 0xD8 && o->i.op < 0xE0) jit_x87[(o->i.op & 7) << 7 | (o->i.mod == 3) << 6 | o->i.reg << 3 | (o->i.mod == 3 ? o->i.rm : 0)]++;
+#endif
+	 if (o->how == 2) x86_do(&o->i); else x86_do_light(&o->i, o->how); }
 /* The heap of Microsoft's library is in every program, and looks for a place in the list of its free blocks: cmp size,[at-8]; jbe out; mov at,[at]; cmp at,head; jne again.
  * The list leads through the whole memory. So it is followed here, with mem_peek, and what is packed stays packed. The last round is left to the interpreter, for the flags */
 u32 mem_peek(u32 a);
@@ -182,7 +189,8 @@ static void t_result(int c, int r) { if (c == 2) { NM(0x2008, r, r); t_inverted 
 static void t_compare(int c, int a, int b) {        /* of a - b */
 	switch (c) { case 1: NM(0x3006, b, a); t_inverted = 0; break; case 2: NM(0x3000, a, b); t_inverted = 0; break; case 3: NM(0x3006, a, b); t_inverted = 1; break; case 6: NM(0x3003, a, b); t_inverted = 1; break; default: NM(0x3007, a, b); t_inverted = 1; }
 }
-static void t_logic(int c, int r) { switch (c) { case 1: O(0x0008); t_inverted = 0; break; case 2: case 3: NM(0x2008, r, r); t_inverted = 0; break; case 7: O(0x4015 | r << 8); t_inverted = 1; break; default: O(0x4011 | r << 8); t_inverted = 1; } }
+/* The parity (5) is that of the lowest byte: its two halves one on the other, and a table of 16 bits. r0 and r2 are lost */
+static void t_logic(int c, int r) { switch (c) { case 5: NM(0x600C, 2, r); MOV(2, 0); O(0x4009); O(0x4009); NM(0x200A, 0, 2); O(0xC90F); NM(0x600B, 0, 0); imm(0x6996, 2); NM(0x400D, 2, 0); O(0xE001); NM(0x2008, 2, 0); t_inverted = 0; break; case 1: O(0x0008); t_inverted = 0; break; case 2: case 3: NM(0x2008, r, r); t_inverted = 0; break; case 7: O(0x4015 | r << 8); t_inverted = 1; break; default: O(0x4011 | r << 8); t_inverted = 1; } }
 static void t_straight(void) { if (t_inverted) { O(0x0229); NM(0x2008, 2, 2); t_inverted = 0; } }
 static int holds(int k, int c) { if (use_t[k]) return t_inverted ^ (c & 1); fp_rest(); imm(c, 0); call(jit_cond); return 0; }       /* 0: the condition holds when T is set */
 /* the address once more, after a careful access has used it up */
@@ -310,6 +318,9 @@ static int one(int k) {
 	case 0x8F: if (n != 4 || i->mod == 3) return 0; if (i->base == ESP || careful) return 0; NM(0x6006, 1, 12); a = address(i); store(&a, 4, 1); return 1;
 	case 0x90: return 1;
 	case 0x91 ... 0x97: if (n != 4) return 0; g = o & 7; MOV(8, 1); MOV(G[g], 8); MOV(1, G[g]); wrote(g); wrote(EAX); return 1;
+	case 0x9F: {                                    /* after a comparison of numbers with a point the flags lie in memory as they are */
+		int q = k - 1; for (; q >= 0; q--) { u32 r_, m_; int K = producer(&op_[q].i, &r_, &m_); if (K == P_COMI) break; if (m_) return 0; } if (q < 0 || !keep[q]) return 0;
+		LD(1, 52, 14); imm(0xD5, 0); NM(0x2009, 1, 0); O(0xE002); NM(0x200B, 1, 0); put(4, 1, 1); return 1; }
 	case 0x98: if (n == 4) { NM(0x600F, 8, 8); wrote(EAX); } else { NM(0x600E, 1, 8); put(EAX, 2, 1); } return 1;
 	case 0x99: if (n != 4) return 0; MOV(8, 10); O(0xE2E1); NM(0x400C, 10, 2); wrote(EDX); return 1;
 	case 0x9B: return 1;
@@ -379,7 +390,7 @@ static void *compile(u32 at) {
 	if (!ops) { Op *o = &op_[ops++]; memset(o, 0, sizeof *o); o->at = at; o->i.op = 0xCC; o->i.next = at + 1; }
 	plan(); int k = 0, closed = 0; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15;
 	for (; k < ops; k++) {
-		const Ins *in = &op_[k].i; int x87 = !in->map && in->op >= 0xD8 && in->op < 0xE0; if (ends(in) || is_simd(in)) fp_rest();
+		now_k = k; const Ins *in = &op_[k].i; int x87 = !in->map && in->op >= 0xD8 && in->op < 0xE0; if (ends(in) || is_simd(in)) fp_rest();
 		if (x87) {
 			if (first_top < 0) first_top = cpu.top;
 			if (fp.no || slow[k] || !fp_native(k)) { int d = fp_delta(in), t = fp.on ? fp.t : fp.guess; interpret(k); if (!in->map && in->op == 0xDF && in->mod != 3 && in->reg == 5) fp.whole = 1; if (d == 99) { fp.no = 1; fp.on = 0; } else fp.guess = fp.t = fp.tmem = (t + d) & 7; } goto long_;

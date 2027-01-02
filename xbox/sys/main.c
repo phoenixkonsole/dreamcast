@@ -47,14 +47,30 @@ static void look_for_games(void) {
 	if (f) fclose(f);
 	for (int i = 1; i < games; i++) for (int k = i; k && strcasecmp(game[k].title, game[k - 1].title) < 0; k--) { struct Game t = game[k]; game[k] = game[k - 1]; game[k - 1] = t; }
 }
-int disc_read(u64 at, void *to, u32 n) {
-	disc_reads++; u32 have = 0; int bad = 0;
+/* Whole sectors into an aligned place. The drive may say that all went well although nothing came: KallistiOS reports that for a stream that has ended. So each sector gets a mark
+ * first, and where one is still there, nothing was read. Each attempt has other marks, for one of them may be what is really on the disc */
+static int sectors(off_t at, u8 *to, u32 n) {
+	static u32 mark = 0xD15C0001; mark += 0x01010101; for (u32 o = 0; o + 2048 <= n; o += 2048) *(u32 *)(to + o + 2044) = mark; dcache_purge_range((uintptr_t)to, n);
+	if (fs_seek(disc, at, SEEK_SET) != at) return -2; int r;
+#ifdef FAILS                                        /* for tests: now and then nothing comes */
+	static int count; if (++count % FAILS == 0) r = n; else
+#endif
+	r = (int)fs_read(disc, to, n); for (int o = 0; o + 2048 <= r; o += 2048) if (*(u32 *)(to + o + 2044) == mark) return -3; return r;
+}
+int disc_read(u64 at, void *to_, u32 n) {
+	static u8 between[8192] __attribute__((aligned(32))); u8 *to = to_; disc_reads++; u32 have = 0; int bad = 0;
 	while (have < n) {                              /* a disc may fail now and then */
-		off_t w = (off_t)(at + have); int r = fs_seek(disc, w, SEEK_SET) == w ? (int)fs_read(disc, (u8 *)to + have, n - have) : -2; if (r > 0) { have += r; continue; } if (!r) break;
-		if (bad < 8) say("the disc failed: %d, %u bytes at %08lx, errno %d\n", r, (unsigned)(n - have), (unsigned long)w, errno);
-		if (++bad == 12) { memset((u8 *)to + have, 0, n - have); return -1; } if (bad > 2) { cdrom_reinit(); thd_sleep(50); }
+		u32 rest = n - have, off = (u32)(at + have) & 2047, k; int r, direct = !off && rest >= 2048 && !((u32)(to + have) & 31);
+		if (direct) r = sectors(at + have, to + have, rest & ~2047u); else { k = (off + rest + 2047) & ~2047u; if (k > sizeof between) k = sizeof between; r = sectors(at + have - off, between, k); if (r > 0) { r = r > (int)off ? r - (int)off : 0; if (r > (int)rest) r = rest; memcpy(to + have, between + off, r); } }
+		if (r > 0) { have += r; continue; } if (!r) break;
+		static int told; if (told++ < 12) say("the disc failed: %d, %u bytes at %08lx, errno %d\n", r, (unsigned)rest, (unsigned long)(at + have), errno);
+		if (++bad == 12) { memset(to + have, 0, rest); return -1; } if (bad > 1) { cdrom_reinit(); thd_sleep(50); }
 	}
-	memset((u8 *)to + have, 0, n - have); return 0;
+#ifdef TWICE                                        /* for tests: the same again in small pieces that go another way, and compare */
+	static u8 t[513]; static int out; if (have < n) printf("TW short: %u of %u at %08lx\n", (unsigned)have, (unsigned)n, (unsigned long)at);
+	for (u32 o = 0; o < have; o += 512) { u32 k = have - o < 512 ? have - o : 512; fs_seek(disc, at + o, SEEK_SET); fs_read(disc, t + 1, k); if (memcmp(t + 1, to + o, k) && out++ < 60) printf("TW read %u at %08lx (%u asked): wrong in the piece at %u\n", (unsigned)disc_reads, (unsigned long)at, (unsigned)n, (unsigned)o); }
+#endif
+	memset(to + have, 0, n - have); return 0;
 }
 
 /* ---- time */
@@ -71,6 +87,7 @@ static void sample(u32 pc) {
 static void profile(void) {
 	void mem_census(void); static u64 last; u64 t = timer_us_gettime64(); if (t - last < 30000000) return; last = t; mem_census(); printf("PROFILE %u\n", (unsigned)samples);
 	for (int i = 0; i < 32768; i++) if (own[i] > 1) printf("PO %x %u\n", 0x8C010000 + i * 32, own[i]); for (int i = 0; i < 8192; i++) if (theirs[i] > 1) printf("PT %x %u\n", (unsigned)theirs_at[i], theirs[i]);
+	extern u32 jit_x87[1024]; for (int i = 0; i < 1024; i++) { if (jit_x87[i] > 300) printf("PX d%x %02x %u\n", 8 + (i >> 7), i & 64 ? 0xC0 | (i & 63) : i & 56, (unsigned)jit_x87[i]); jit_x87[i] = 0; }
 	static u32 was[512]; for (int i = 0; i < 512; i++) { if (jit_stats.by_op[i] - was[i] > 300) printf("PI %x %u\n", i, (unsigned)(jit_stats.by_op[i] - was[i])); was[i] = jit_stats.by_op[i]; }
 	printf("PROFILE end\n"); memset(own, 0, sizeof own); memset(theirs, 0, sizeof theirs); samples = 0;
 }
