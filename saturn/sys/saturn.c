@@ -161,6 +161,30 @@ void YabauseSpeedySetup(void)
    Vdp2Regs->COAB = 0x0200;
 }
 
+/* from a sector into work RAM, where the bytes of each word are the other way round */
+static void load(u32 to, const u8 *from, u32 n)
+{
+   u32 i = 0;
+   if ((to & 0xDE000001) == 0x06000000 && !((size_t)from & 1) && (to & 0xFFFFF) + n <= 0x100000)
+      for (u16 *t = (u16 *)(HighWram + (to & 0xFFFFF)); i + 1 < n; i += 2) *t++ = __builtin_bswap16(*(const u16 *)(from + i));
+   for (; i < n; i++) MappedMemoryWriteByteNocache(MSH2, to + i, from[i]);
+}
+/* Zeros, a line of the cache at a time: what was there is not read first */
+static void clear(u8 *p, u32 n)
+{
+#ifdef __sh__
+   if (!(((size_t)p | n) & 31)) {
+      for (; n; n -= 32, p += 32) {
+         u32 *w = (u32 *)p; register u32 zero __asm__("r0") = 0;
+         __asm__ volatile("movca.l %1,@%0" : : "r"(w), "z"(zero) : "memory");
+         w[1] = w[2] = w[3] = w[4] = w[5] = w[6] = w[7] = 0;
+      }
+      return;
+   }
+#endif
+   memset(p, 0, n);
+}
+
 int YabauseQuickLoadGame(void)
 {
    partition_struct * lgpartition;
@@ -168,7 +192,7 @@ int YabauseQuickLoadGame(void)
    u32 addr;
    u32 size;
    u32 blocks;
-   unsigned int i, i2;
+   unsigned int i;
    dirrec_struct dirrec;
 
    Cs2Area->outconcddev = Cs2Area->filter + 0;
@@ -215,16 +239,7 @@ int YabauseQuickLoadGame(void)
 
          buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
 
-         if (size >= 2048)
-         {
-            for (i2 = 0; i2 < 2048; i2++)
-               MappedMemoryWriteByteNocache(MSH2, 0x06002000 + (i * 0x800) + i2, buffer[i2]);
-         }
-         else
-         {
-            for (i2 = 0; i2 < size; i2++)
-               MappedMemoryWriteByteNocache(MSH2, 0x06002000 + (i * 0x800) + i2, buffer[i2]);
-         }
+         load(0x06002000 + (i * 0x800), buffer, size >= 2048 ? 2048 : size);
 
          size -= 2048;
 
@@ -287,16 +302,7 @@ int YabauseQuickLoadGame(void)
 
          buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
 
-         if (size >= 2048)
-         {
-            for (i2 = 0; i2 < 2048; i2++)
-               MappedMemoryWriteByteNocache(MSH2, addr + (i * 0x800) + i2, buffer[i2]);
-         }
-         else
-         {
-            for (i2 = 0; i2 < size; i2++)
-               MappedMemoryWriteByteNocache(MSH2, addr + (i * 0x800) + i2, buffer[i2]);
-         }
+         load(addr + (i * 0x800), buffer, size >= 2048 ? 2048 : size);
 
          size -= 2048;
 
@@ -379,8 +385,8 @@ int saturn_init(int region, int sh2core) {
 }
 /* from the beginning, with the disc that is in the drive now */
 int saturn_restart(void) {
-	memset(HighWram, 0, 0x100000); memset(LowWram, 0, 0x100000); SH2WriteNotify(0x06000000, 0x100000); SH2WriteNotify(0x00200000, 0x100000);
-	memset(Vdp1Ram, 0, 0x80000); memset(Vdp2Ram, 0, 0x80000); memset(Vdp2ColorRam, 0, 0x1000); memset(SoundRam, 0, 0x80000);
+	clear(HighWram, 0x100000); clear(LowWram, 0x100000); SH2WriteNotify(0x06000000, 0x100000); SH2WriteNotify(0x00200000, 0x100000);
+	clear(Vdp1Ram, 0x80000); clear(Vdp2Ram, 0x80000); memset(Vdp2ColorRam, 0, 0x1000); clear(SoundRam, 0x80000);
 	M68KStop(); saturn_error = NULL;
 	SmpcInternalVars->regionid = disc.region;
 	YabauseSetVideoFormat(disc.region == 10 || disc.region >= 12);

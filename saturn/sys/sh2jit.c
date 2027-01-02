@@ -68,7 +68,7 @@ static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes, free_node;
 /* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again.
  * What was translated from them is kept: these are void now but true again when the program is what it was */
-static u16 aside[64]; static int asides;
+static u16 aside[64]; static u32 aside_pc[64]; static int asides; static int changing;      /* changing: there are words that are written again and again */
 /* What is written again and again gets blocks that look themselves, when they are entered, whether these words are as they were when
  * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
  * place, and at the end of this chain the program here looks for one, or makes it */
@@ -238,7 +238,8 @@ static u8 *host_page(u32 a) {               /* of its megabyte, NULL: no RAM */
 	}
 	return NULL;
 }
-static u16 peek(u32 a) { u8 *p = host_page(a); return p ? *(u16 *)(p + (a & 0xFFFFE)) : 0xFFFF; }
+/* nearly all programs are in high work RAM */
+static inline u16 peek(u32 a) { if ((a & 0xDE000000) == 0x06000000) return *(u16 *)(HighWram + (a & 0xFFFFE)); u8 *p = host_page(a); return p ? *(u16 *)(p + (a & 0xFFFFE)) : 0xFFFF; }
 static u32 peek_long(u32 a) { return peek(a) << 16 | peek(a + 2); }
 static int granule_of(u32 a) { return (a & 0x07F00000) == 0x00200000 ? 4096 + (a >> 8 & 4095) : (int)(a >> 8 & 4095); }
 
@@ -284,14 +285,14 @@ typedef struct {
 	u8 pushed;                             /* a value that nobody will fetch is on the stack */
 	u16 *branch, *back, *direct;
 	u32 pc, value; int cycles;
-	s8 add[18];
+	s8 add[18] __attribute__((aligned(4)));
 } Stub;
 enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL, S_NOVIDEO };
 static Stub stubs[24]; static int nstubs, stub_bytes;
 
 /* the state while a block is made */
 static u32 op_pc;                          /* where to go on after leaving in the middle of an instruction */
-static s8 add[32], add0[32];               /* what still has to be added to a register; before this instruction */
+static s8 add[32] __attribute__((aligned(4))), add0[32] __attribute__((aligned(4)));               /* what still has to be added to a register; before this instruction */
 static int cyc, cyc0;
 static int ptr_reg, ptr_add, ptr_parity;   /* r9 = host address of ptr_reg's stored value + ptr_add.
                                               Parity of that value; 2: for writing, too; 4: parity unknown */
@@ -333,7 +334,7 @@ static void bra(u16 *to) { u16 *at = o; *o++ = (0xA000 | ((to - at - 2) & 0xFFF)
 static Stub *stub(int kind, int bytes) {
 	Stub *s = stubs + nstubs++;
 	stub_bytes += bytes;
-	memset(s, 0, sizeof *s);
+	memset(s, 0, offsetof(Stub, add));       /* who needs add[] copies it */
 	s->kind = kind; s->branch = o; s->pushed = on_stack;
 	return s;
 }
@@ -341,7 +342,7 @@ static void add_to(int reg, int v) {       /* reg: of the host */
 	while (v) { int p = v > 127 ? 127 : v < -128 ? -128 : v; ADDI(p, reg); v -= p; }
 }
 static void settle_from(const s8 *a) {     /* the waiting additions; leaves add[] alone */
-	for (int g = 0; g < 18; g++) if (a[g]) {
+	for (int g = 0; g < 18; g++) { if (!(g & 3)) while (g < 16 && !*(const u32 *)(a + g)) g += 4; if (!a[g]) continue;
 		if (host_of[g] >= 0) ADDI(a[g], host_of[g]);
 		else { LDS(SLOT(g), 0); ADDI(a[g], 0); STS(0, SLOT(g)); }
 	}
@@ -939,7 +940,7 @@ static void one(int i, u32 pc) {
 	case SETSR: {                             /* interrupts are waiting and may come now, or S changes: the interpreter */
 		settle_all(); a = src(n, 0); if (a) MOV(a, 0);
 		use_r0(); ptr_reg = -1; call(jit_ldc);
-		Stub *s = stub(S_INTERP, 20); s->pc = pc; s->cycles = cyc; E(BT);
+		Stub *s = stub(S_INTERP, 20); memset(s->add, 0, sizeof s->add); s->pc = pc; s->cycles = cyc; E(BT);
 		new_t(); s_known = 0;
 		return;
 	}
@@ -1239,9 +1240,9 @@ static void written(u32 a, u32 size) {
 			Block *k = blocks + nodes[*link].block;
 			if (!(k->flags & DEAD) && hits(k, a, b) && !guarded(k, a, b)) {
 				if (size <= 4 && REWRITTEN(a)->at != a >> 2) { REWRITTEN(a)->at = a >> 2; REWRITTEN(a)->n = 0; }
-				if (size <= 4) REWRITTEN(a)->n++;
+				if (size <= 4 && ++REWRITTEN(a)->n == 3) changing = 1;
 				kill_block(k);
-				if (!(k->flags & GUARDED)) { k->flags |= ASIDE; aside[asides++ & 63] = k - blocks; }
+				if (!(k->flags & GUARDED)) { k->flags |= ASIDE; aside_pc[asides & 63] = k->pc; aside[asides++ & 63] = k - blocks; }
 			}
 			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
@@ -1312,7 +1313,7 @@ static void enter(Block *k) {                 /* from now on it is found, and vo
 /* The words of the block that change all the time; 0: none, or too many. half: which halves of each it reads (1, 2) -
    the other one can be a variable next to it, and must not count. */
 static int words_of(const Block *k, u32 *at, u8 *half) {
-	int n = 0;
+	int n = 0; if (!changing) return 0;
 #define WORD(a, h) do { const u32 a_ = a, w_ = plain(a_); if (is_rewritten(w_) && !is_live(w_)) { int j_ = 0; while (j_ < n && at[j_] != w_) j_++; if (j_ == GUARDS) return 0; if (j_ == n) { half[n] = 0; at[n++] = w_; } half[j_] |= h; } } while (0)
 #define HALF(a) WORD(a, (a_ & 2 ? 2 : 1))
 	for (int i = 0; i < k->parts; i++) for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
@@ -1826,7 +1827,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 }
 
 static Block *translate(SH2_struct *sh, u32 pc) {
-	if (!flush_wanted && nnodes <= NODES - 100) for (int i = 0; i < 64; i++) if (aside[i]) {
+	if (!flush_wanted && nnodes <= NODES - 100) for (int i = 0, n = asides < 64 ? asides : 64; i < n; i++) if (aside_pc[i] == pc && aside[i]) {
 		Block *k = blocks + aside[i];
 		u32 at[GUARDS]; u8 half[GUARDS]; if (k->pc != pc || !(k->flags & ASIDE) || k->sum != sum_of(k) || words_of(k, at, half)) continue;
 		aside[i] = 0; k->flags = 0; enter(k); jit_stats.revived++;
