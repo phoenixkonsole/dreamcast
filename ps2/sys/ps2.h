@@ -112,6 +112,9 @@ extern u32 vsync_flag[2]; u64 kernel_alarm(void); void kernel_alarms(void);
 void kernel_after(u32 cycles, void (*f)(u32), u32 x);    /* later */
 int elf_load(const char *name, u32 *entry, u32 *gp); int elf_load_mem(const u8 *p, u32 n, u32 *entry, u32 *gp);
 
+/* ---- loops of well known libraries, as finished code: native.c */
+int native_loop(u32 pc); int native_length(int i); void native_run(u32 i);
+
 /* ---- the second processor: iop.c, sound.c (platform) */
 void iop_reset(void); u32 iop_dma(u32 list, int n); u32 iop_reg(int r); void iop_reg_set(int r, u32 v); void iop_frame(void);
 extern struct Pad { u16 buttons; u8 lx, ly, rx, ry, there; } pads[2];       /* buttons: 1 is pressed, in the order of the PS2 */

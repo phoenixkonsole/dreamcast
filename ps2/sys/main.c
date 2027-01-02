@@ -50,7 +50,7 @@ void tty(const char *s, int n) {                    /* what the program says; th
 static u32 none[256]; u32 *page_top[256];            /* by bits 24 to 31, then 16 to 23 */
 u32 mem_most;
 extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void); int vujit_start(void);
-extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats; static u32 zeros_skipped;
+extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again, native; } jit_stats; static u32 zeros_skipped;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
 void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return p; }
 static void __attribute__((noreturn)) out_of_memory(void) { pages_report(); fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
@@ -306,11 +306,15 @@ static void menu(void) {
 	if (change) set_save(); video_smooth = set.smooth; wait_release(); sound_pause(0);
 }
 #ifdef PROFILE
-/* PROFILE=n: where the SH-4 is, 2000 times a second, in the 300 pictures before n. tools: sh-elf-addr2line */
-static u16 *hits; static u32 in_jit, samples, in_other; static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_is_code(x->pc)) in_jit++; else if (p >= 0x0C010000 && p < 0x0C110000) hits[(p - 0x0C010000) >> 6]++; else in_other++; }
+/* PROFILE=n: where the SH-4 is, 2000 times a second, in the 300 pictures before n. PROFILE=-n: from second n on, for ten seconds. tests/profile.py reads it */
+static u16 hits[0x4000]; static int sampling; u32 jit_where(u32); static u32 in_jit, samples, in_other; static struct { u32 pc, n; } guest[2048];
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_is_code(x->pc)) { in_jit++; const u32 w = jit_where(x->pc); for (u32 h = w * 0x9E3779B1u >> 21, k = 0; k < 8; k++, h = (h + 1) & 2047) if (!guest[h].n || guest[h].pc == w) { guest[h].pc = w; guest[h].n++; break; } } else if (p >= 0x0C010000 && p < 0x0C110000) {
+		const u32 m = (u32)memcpy & 0x1FFFFFFF; if (p >= m && p < m + 0x300) { const u32 w = x->pr | 1u << 30; for (u32 h = w * 0x9E3779B1u >> 21, k = 0; k < 8; k++, h = (h + 1) & 2047) if (!guest[h].n || guest[h].pc == w) { guest[h].pc = w; guest[h].n++; break; } }      /* who copies so much */
+		hits[(p - 0x0C010000) >> 6]++; } else in_other++; }
 static void profile(void) {
-	if (frames >= PROFILE - 300 && !hits) { hits = calloc(0x4000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
-	if (frames >= PROFILE && hits && samples) { timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 500) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); samples = 0; }
+	static u64 born; const u64 t = timer_ms_gettime64(); if (!born) born = t; const int at = PROFILE < 0 ? (int)((t - born) / 1000) : (int)frames, to = PROFILE < 0 ? 10 - (PROFILE) : PROFILE, from = PROFILE < 0 ? -(PROFILE) : PROFILE - 300;
+	if (at >= from && !sampling) { sampling = 1; irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
+	if (at >= to && sampling == 1) { sampling = 2; timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 3000) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); for (int i = 0; i < 2048; i++) if (guest[i].n > samples / 400) printf("PROG %08lx %lu\n", (unsigned long)guest[i].pc, (unsigned long)guest[i].n); }
 }
 #endif
 #ifdef STATS

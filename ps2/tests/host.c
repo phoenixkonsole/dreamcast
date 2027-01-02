@@ -132,7 +132,7 @@ void draw_show(void) {
 static const struct { const char *n; u16 b; } keys[] = { { "select", P_SELECT }, { "l3", P_L3 }, { "r3", P_R3 }, { "start", P_START }, { "up", P_UP }, { "right", P_RIGHT }, { "down", P_DOWN }, { "left", P_LEFT }, { "l2", P_L2 }, { "r2", P_R2 }, { "l1", P_L1 }, { "r1", P_R1 }, { "tri", P_TRIANGLE }, { "o", P_CIRCLE }, { "x", P_CROSS }, { "sq", P_SQUARE } };
 static void press(const char *k) { int at_; char n[16]; pads[0].buttons = 0; while (k && sscanf(k, " %d:%15s", &at_, n) == 2) { if ((int)frames >= at_ && (int)frames < at_ + 8) for (int i = 0; i < 16; i++) if (!strcasecmp(n, keys[i].n)) pads[0].buttons |= keys[i].b; k = strchr(k + 1, ' '); } }
 #ifdef JIT
-int jit_start(void); int vujit_start(void); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
+int jit_start(void); int vujit_start(void); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again, native; } jit_stats;
 static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty, %u accesses without memory, %u times 64 bits, %u interpreted, %u too long", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes - 1, jit_stats.faults, jit_stats.wide, jit_stats.interp, jit_stats.again); }
 #endif
 #ifdef TRACE

@@ -7,7 +7,7 @@
 #include <math.h>
 #include <sys/mman.h>
 #include "../sys/ps2.h"
-int talk; struct Stats stats; void gif_kick(u32 at_) { (void)at_; } extern int jit_exact; int jit_start(void); u16 *jit_dump(int *n); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
+int talk; struct Stats stats; void gif_kick(u32 at_) { (void)at_; } extern int jit_exact; int jit_start(void); u16 *jit_dump(int *n); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again, native; } jit_stats;
 void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); va_end(a); } void fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); exit(2); }
 void kernel_syscall(void) { cpu.lo[2] = 7; cpu.hi[2] = 0; } u64 now(void) { return 5; }
 static u32 dev[4]; u32 io_read(u32 a) { return dev[a >> 2 & 3]; } void io_write(u32 a, u32 v) { dev[a >> 2 & 3] = v; } u64 io_read64(u32 a) { return io_read(a); } void io_write64(u32 a, u64 v) { io_write(a, v); io_write(a + 4, v >> 32); } void io_write128(u32 a, const u32 *v) { for (int i = 0; i < 4; i++) io_write(a + i * 4, v[i]); }

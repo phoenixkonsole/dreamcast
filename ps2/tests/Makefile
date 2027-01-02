@@ -1,7 +1,7 @@
 # The emulator on a PC, see host.c:                 make -C ps2/tests
 # The same with the recompiler, under qemu-sh4:     make -C ps2/tests sh4
 O := ../../build/ps2
-CORE := ee machine origin kernel iop iopk gs vif vu ipu
+CORE := ee native machine origin kernel iop iopk gs vif vu ipu
 F := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -MMD -MP $(EXTRA)
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))
@@ -18,13 +18,19 @@ ipu: $(O)/pc/ipu.o
 	for w in "-intra_vlc 1" "-intra_vlc 0" "-alternate_scan 1 -flags +ildct" "-non_linear_quant 1 -qmax 28 -dc 10" "-dc 9 -q:v 1"; do \
 		ffmpeg -v error -y -f lavfi -i testsrc2=size=320x240:duration=0.4 -pix_fmt yuv420p -c:v mpeg2video -g 1 -bf 0 -q:v 4 $$w -f mpeg2video $(O)/ipu.m2v && \
 		ffmpeg -v error -y -i $(O)/ipu.m2v -sws_flags neighbor+accurate_rnd -pix_fmt rgb24 -f rawvideo $(O)/ipu.rgb && echo "$$w" && $(O)/ipu $(O)/ipu.m2v $(O)/ipu.rgb 320 240 2.5 $(O)/ipu.ppm || exit 1; done
+# The loops of native.c against the interpreter, with the code of programs that have them: build/ps2/native PROGRAM...
+native: $(O)/native
+$(O)/native: $(addprefix $(O)/pc/,$(addsuffix .o,ee native vu native_test))
+	$(CC) -o $@ $^ -lm
 SH := sh4-linux-gnu-gcc
 SHO := $(O)/sh4
 SHF := $(F) -DJIT -ffp-contract=off -static -Wl,-Ttext-segment=0x60000000
-sh4: $(SHO)/host $(SHO)/jit $(SHO)/vu
+sh4: $(SHO)/host $(SHO)/jit $(SHO)/vu $(SHO)/native
+$(SHO)/native: $(addprefix $(SHO)/,$(addsuffix .o,ee native vu sh jit jit_asm native_test))
+	$(SH) $(SHF) -o $@ $^ -lm
 $(SHO)/host: $(addprefix $(SHO)/,$(addsuffix .o,$(CORE) jit jit_asm vujit sh host))
 	$(SH) $(SHF) -o $@ $^ -lm
-$(SHO)/jit: $(addprefix $(SHO)/,$(addsuffix .o,ee jit jit_asm vu sh test))
+$(SHO)/jit: $(addprefix $(SHO)/,$(addsuffix .o,ee native jit jit_asm vu sh test))
 	$(SH) $(SHF) -o $@ $^ -lm
 $(SHO)/vu: $(addprefix $(SHO)/,$(addsuffix .o,vu vujit jit_asm vutest))
 	$(SH) $(SHF) -o $@ $^ -lm
@@ -37,6 +43,6 @@ $(SHO)/%.o: ../sys/%.S ../sys/jit.h
 $(SHO)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(SH) $(SHF) -c $< -o $@
-.PHONY: all sh4
+.PHONY: all sh4 native
 -include $(wildcard $(SHO)/*.d)
 -include $(wildcard $(O)/pc/*.d)

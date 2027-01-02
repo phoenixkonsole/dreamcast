@@ -40,7 +40,7 @@ static Block *blocks; static int nblocks; static u16 heads[2048]; static u16 *co
 static u8 slow_at[65536];                           /* by address of the instruction: this access was none to memory */
 static u16 slow_count;                              /* a block that was born at another count may be older than what is known of its accesses */
 #define SLOW(pc) slow_at[(pc) >> 5 & 65535]
-struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
+struct { u32 blocks, bytes, flushes, faults, wide, interp, again, native; } jit_stats; int jit_plain;      /* jit_plain: without native.c */
 static jmp_buf too_long;
 
 /* ---- what is known while a block is translated */
@@ -604,9 +604,10 @@ static void loop_back(void) {                       /* from the end of a loop to
 }
 static void const_out(void) { EACH(r, q.konst & q.dirty & ~1u) if (host[r] < 0) { constant(q.val[r], 2); lo_store(2, r); q.dirty &= ~BIT(r); } }        /* what has no place must be in memory in a loop */
 static u16 *build(u32 pc, int most) {
-	scan(pc, most); allocate(); memset(&q, 0, sizeof q); nlit = nouts = 0; base_reg = -1; T_(); if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
+	scan(pc, most); allocate(); memset(&q, 0, sizeof q); nlit = nouts = 0; base_reg = -1; T_(); const int known = loop_pc && !jit_plain ? native_loop(pc) : 0; if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	while ((uintptr_t)o & 31) NOP();
 	u16 *begin = o; CMPPL(12); out(0, pc, X_ENTRY, -1);
+	if (known) { constant(known, 4); call_c(native_run); jit_stats.native++; }        /* everything is in memory here */
 	if (loop_pc) {
 		u32 w = 0, fw = 0; for (int i = 0; i < nins; i++) w |= ins[i].w, fw |= ins[i].fw;
 		for (int r = 1; r < 32; r++) if (host[r] >= 0) use(r, 0); for (int r = 0; r < 32; r++) if (fhost[r] >= 0) fuse(r, 0);
@@ -710,6 +711,8 @@ static void go(void) { while (cpu.left > 0) { const void *c = jit_find(); if (c)
 typedef struct { float fr[16]; u32 fpul, macl, mach, pr, t, r12, r11, r10, r9, r8, r7, r6, r5, r4, r3, r1, r0, target, r2; } Frame;
 u32 jit_fault_pc, jit_fault_t;                      /* set by the handler of the exception */
 int jit_is_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)code_end; }
+/* for the profile: the block that has this code, as the address in the program */
+u32 jit_where(u32 pc) { int lo = 1, hi = nblocks - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; if ((u32)(uintptr_t)blocks[m].code <= pc) lo = m; else hi = m - 1; } return blocks[lo].pc | (blocks[lo].mode != 0); }
 static void slow_from_now(u32 pc) {                 /* the block anew, with a call for this access */
 	int lo = 1, hi = nblocks - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; if ((u32)(uintptr_t)blocks[m].code <= pc) lo = m; else hi = m - 1; }
 	Block *b = &blocks[lo]; if (hi < 1 || full) return;

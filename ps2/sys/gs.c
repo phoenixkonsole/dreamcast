@@ -76,15 +76,23 @@ static void put_point(int psm, u32 bp, u32 bw, u32 x, u32 y, u32 v) {
 static struct { int on, psm; u32 bp, bw, x0, y0, w, h, x, y; u32 rest[2]; int nrest, bits; } tx;
 static int psm_bits(int psm) { switch (psm) { case CT24: case Z24: return 24; case CT16: case CT16S: case Z16: case Z16S: return 16; case T8: case T8H: return 8; case T4: case T4HL: case T4HH: return 4; } return 32; }
 static void sent(u32 y0, u32 y1);
+/* a piece of a line of a block. 1: it was something else before. Most of what comes is there already */
+static inline int piece(u8 *to, const u8 *from, u32 bytes) {
+	if (unlikely(((uintptr_t)to | (uintptr_t)from | bytes) & 3)) { if (!memcmp(to, from, bytes)) return 0; memcpy(to, from, bytes); return 1; }
+	u32 *p = (u32 *)to; const u32 *s = (const u32 *)from; int n = bytes >> 2;
+	while (*p == *s) { p++; s++; if (!--n) return 0; }
+	do *p++ = *s++; while (--n); return 1;
+}
 static void tx_points(const u8 *s, u32 n) {         /* n points that begin at a byte */
 	const Kind *k = kind_of(tx.psm);
 	while (n && tx.y < tx.h) {
 		u32 x = (tx.x0 + tx.x) & 2047, y = (tx.y0 + tx.y) & 2047, left = tx.w - tx.x; if (left > n) left = n;
 		if (k->bits == tx.bits && !(tx.bits == 4 && (x & 1 || tx.x & 1))) {     /* pieces of blocks */
-			u32 m = (1 << k->lx) - 1, line = (y & ((1 << k->ly) - 1)) << k->lx; n -= left; tx.x += left;
+			const u32 m = (1 << k->lx) - 1, line = (y & ((1 << k->ly) - 1)) << k->lx, nx = k->px - k->lx, mx = (1 << nx) - 1, first = tx.bp + (y >> k->py) * (k->px == 7 ? tx.bw >> 1 : tx.bw) * 32; n -= left; tx.x += left;
+			const u8 *row = k->table + (((y >> k->ly) & ((1 << (k->py - k->ly)) - 1)) << nx); const int lx = k->lx, px = k->px, bits = k->bits, f = k->f, flip = k->flip;      /* as in block_at() */
 			while (left) {
-				u32 c = m + 1 - (x & m), b = block_at(k, tx.bp, tx.bw, x, y); if (c > left) c = left; u32 bytes = (c * k->bits + 7) >> 3; u8 *p = block(b, k->f) + ((line | (x & m)) * k->bits >> 3);
-				page_cpu[b >> 5] = 1; if (memcmp(p, s, bytes)) { memcpy(p, s, bytes); changed(b); } s += bytes; x += c; left -= c;
+				u32 c = m + 1 - (x & m), b = (first + (x >> px) * 32 + (row[(x >> lx) & mx] ^ flip)) & 16383; if (c > left) c = left; u32 bytes = (c * bits + 7) >> 3;
+				page_cpu[b >> 5] = 1; if (piece(block(b, f) + ((line | (x & m)) * bits >> 3), s, bytes)) changed(b); s += bytes; x += c; left -= c;
 			}
 		} else {
 			n -= left;
@@ -112,8 +120,8 @@ static void tx_start(void) {
 			const u32 j = d & 1 ? h - 1 - i : i, m = (1 << ks->lx) - 1, n = (1 << ks->ly) - 1; u32 x = sx, X = dx, left = w, y = sy + j, Y = dy + j; const int b8 = ks->bits >> 3;
 			while (left) {
 				u32 c = m + 1 - (x & m), c2 = m + 1 - (X & m), to = block_at(kd, db, dw, X, Y); if (c > c2) c = c2; if (c > left) c = left;
-				u8 line[64]; memcpy(line, block(block_at(ks, sb, sw, x, y), ks->f) + ((y & n) << ks->lx | (x & m)) * b8, c * b8); u8 *q = block(to, kd->f) + ((Y & n) << kd->lx | (X & m)) * b8;
-				page_cpu[to >> 5] = 1; if (memcmp(q, line, c * b8)) { memcpy(q, line, c * b8); changed(to); } x += c; X += c; left -= c;
+				u8 line[64] __attribute__((aligned(4))); memcpy(line, block(block_at(ks, sb, sw, x, y), ks->f) + ((y & n) << ks->lx | (x & m)) * b8, c * b8); u8 *q = block(to, kd->f) + ((Y & n) << kd->lx | (X & m)) * b8;
+				page_cpu[to >> 5] = 1; if (piece(q, line, c * b8)) changed(to); x += c; X += c; left -= c;
 			}
 		}
 		else for (u32 i = 0; i < h; i++) for (u32 k = 0; k < w; k++) { u32 x = d & 2 ? w - 1 - k : k, y = d & 1 ? h - 1 - i : i; put_point(dp, db, dw, dx + x, dy + y, get_point(sp, sb, sw, sx + x, sy + y)); }

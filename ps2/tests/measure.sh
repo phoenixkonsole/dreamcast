@@ -22,6 +22,6 @@ n.build(os.path.dirname(sys.argv[1]), o, ("gdi",), line=lambda *a: None)
 P
 	)
 	FLYCAST=${FLYCAST:-$R/scripts/flycast-flatpak.sh} TAIL=1 timeout $((L+40)) "$R/cromag/tools/shots.sh" "$(ls "$O"/*_GDI/*.gdi | head -1)" "$O/shots" "$L" "${EVERY:-6}" >/dev/null 2>&1 || true
-	grep -a "PS2\|PROF\|xcept\|ssert\|^ r0" "$O/shots/log.txt" > "$W/$T.$N.log" || true; montage "$O"/shots/[0-9]*.png -tile 6x -geometry 240x180+2+2 "$W/$T.$N.png" 2>/dev/null || true
+	grep -a "PS2\|PROF\|PROG\|xcept\|ssert\|^ r0" "$O/shots/log.txt" > "$W/$T.$N.log" || true; montage "$O"/shots/[0-9]*.png -tile 6x -geometry 240x180+2+2 "$W/$T.$N.png" 2>/dev/null || true
 	echo "== $N: $(tail -1 "$W/$T.$N.log")"; rm -r "${O:?}"; }
 i=0; for g in "$@"; do one "$g" & i=$((i+1)); [ $((i%3)) = 0 ] && wait; done; wait
