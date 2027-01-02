@@ -97,7 +97,7 @@ static int is_live(u32 a) {
 static u16 look[LOOK], granule[8192];
 static u8 io_site[4096];            /* here a base register was no RAM once */
 static int s_known, s_on;           /* the block has made sure that S is what it was when it was translated, for mac */
-static int flush_wanted;
+static int flush_wanted, bury_wanted;
 
 #define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
 typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; u32 tell, told; s8 often, step; } Nap;
@@ -1176,19 +1176,15 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 static struct CopySite *copies_off[8]; static int ncopies_off;      /* see jit_c_copy() */
 static u32 looks[128][2], looks_dsp[16][2];   /* see only_picture() and waits_for_dsp() */
 void jit_flush(void) {
-	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
+	flush_wanted = bury_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = free_node = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(jit_near, 0, sizeof jit_near); memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
 	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp); ncopies_off = 0;
 }
-static void kill_block(Block *k) {
-	if (k->flags & DEAD) return;
-	k->flags |= DEAD;
-	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
-	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
-	for (Exit *e = k->in; e; e = e->next) {      /* jumps to it ask again */
+static void ask_again(Block *k) {             /* the jumps to it */
+	for (Exit *e = k->in; e; e = e->next) {
 		u16 *at = (u16 *)((u32)e - 6);
 		e->literal = jit_link;
 		if ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at--;      /* there was a nop before the record; what stands before the jump can be anything */
@@ -1196,6 +1192,14 @@ static void kill_block(Block *k) {
 		icache_sync_range((uintptr_t)at, 4);
 	}
 	k->in = NULL;
+}
+static void put_aside(Block *k) { u16 *top = &aside[k->pc >> 1 & 1023]; k->flags |= ASIDE; under[k - blocks] = *top; *top = k - blocks; }
+static void kill_block(Block *k) {
+	if (k->flags & DEAD) return;
+	k->flags |= DEAD;
+	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
+	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
+	ask_again(k);
 	jit_stats.killed++;
 	if (k->flags & GUARDED) for (int i = 1; i <= nblocks; i++) if (blocks[i].flags & GUARDED && *guards[blocks[i].flags >> 3].other == k->code) *guards[blocks[i].flags >> 3].other = *guards[k->flags >> 3].other;
 	if (k->flags & GUARDED) {
@@ -1203,6 +1207,17 @@ static void kill_block(Block *k) {
 		if (f->first == k->code) f->first = *guards[k->flags >> 3].other;
 		if (f->front == k->code) f->front = f->first;
 	}
+}
+/* A processor starts anew, mostly for another program. All is put aside, and nothing marks a place as one with a program any more:
+ * else what unpacks the next one over the last one would be told of it with each byte */
+static void copies_on(void);
+static void bury(void) {
+	bury_wanted = 0; nap[0].pc = nap[1].pc = 0; copies_on();
+	for (Block *k = blocks + 1; k <= blocks + nblocks; k++) if (!(k->flags & DEAD)) { ask_again(k); k->flags |= DEAD; if (!(k->flags & GUARDED)) put_aside(k); }
+	nnodes = free_node = nguards = nfronts = 0;
+	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
+	memset(jit_near, 0, sizeof jit_near); memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
+	memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp);
 }
 static int guarded(const Block *k, u32 a, u32 b) {     /* does it look at all of this itself? */
 	if (!(k->flags & GUARDED)) return 0;
@@ -1243,7 +1258,7 @@ static void written(u32 a, u32 size) {
 				if (size <= 4 && REWRITTEN(a)->at != a >> 2) { REWRITTEN(a)->at = a >> 2; REWRITTEN(a)->n = 0; }
 				if (size <= 4 && ++REWRITTEN(a)->n == 3) changing = 1;
 				kill_block(k);
-				if (!(k->flags & GUARDED)) { u16 *top = &aside[k->pc >> 1 & 1023]; k->flags |= ASIDE; under[k - blocks] = *top; *top = k - blocks; }
+				if (!(k->flags & GUARDED)) put_aside(k);
 			}
 			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
@@ -1471,7 +1486,7 @@ static void copy_site(CopySite was, int count, int fixed, int until) {
 	}
 	literal((u32)at, 0); const int told = npool - 1; call(jit_copy);
 	u16 *past = o; E(0xA000); E(NOP); if ((size_t)o & 2) E(NOP);      /* what it has to know stands in the program */
-	CopySite *s = (CopySite *)o; was.at = at; was.go = *at; *s = was; o += sizeof *s / 2; pool[told].val = (u32)s;
+	CopySite *s = (CopySite *)o; was.at = at; *s = was; o += sizeof *s / 2; pool[told].val = (u32)s;
 	*past |= o - past - 2; r0_is = -1; stored = NULL;
 	if (over) branch_to(over, o); s->skip = 0xA000 | ((o - at - 2) & 0xFFF);
 }
@@ -1620,7 +1635,7 @@ done:
 	s->fails = 0; jit_stats.copied += n; for (int i = 0; i < 8 && s->add[i]; i++) if (!port || s->reg[i] != s->from) REG(s->reg[i]) += n * s->add[i];
 	return n * s->cycles;
 no:	/* round by round, then; it is tried again after the next interrupt */
-	if (++s->fails > 3) { s->fails = 0; *s->at = s->skip; icache_sync_range((uintptr_t)s->at, 2); if (ncopies_off < 8) copies_off[ncopies_off++] = s; }
+	if (++s->fails > 3) { s->fails = 0; s->go = *s->at; *s->at = s->skip;      /* as it is now: when it was written the place of its constant was not known */ icache_sync_range((uintptr_t)s->at, 2); if (ncopies_off < 8) copies_off[ncopies_off++] = s; }
 	return 0;
 #undef REG
 }
@@ -1828,6 +1843,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 }
 
 static Block *translate(SH2_struct *sh, u32 pc) {
+	if (bury_wanted && !flush_wanted) bury();
 	int tries = 8;
 	if (!flush_wanted && nnodes <= NODES - 100) for (u16 *link = &aside[pc >> 1 & 1023]; *link && tries; link = &under[*link]) {
 		Block *k = blocks + *link; if (k->pc != pc) continue;
@@ -2344,7 +2360,7 @@ static void video_pages(void) {                /* writes to video memory stay in
 	video[1] = (__typeof__(*video)){ Vdp2Ram, &video_now, &vdp2_last, vdp2_time, -5, vdp2_page };
 	if (Vdp1Ram && Vdp2Ram) for (int k = 0; k < 0x400; k += 0x200) { jit_pages[k | 0x5C].marks = (u8 *)&video[0]; jit_pages[k | 0x5E].marks = (u8 *)&video[1]; }
 }
-static void reset(SH2_struct *c) { video_pages(); nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); if (!nblocks) flush_wanted = 1; } }
+static void reset(SH2_struct *c) { video_pages(); nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); if (nblocks) bury_wanted = 1; else flush_wanted = 1; } }
 
 SH2Interface_struct SH2Jit = {
 	2, "SH-4", init, SH2InterpreterDeInit, reset, jit_exec,

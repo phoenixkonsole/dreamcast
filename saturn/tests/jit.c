@@ -362,7 +362,8 @@ static int special(void) {
 		static const u16 forms[3][16] = { { 0xA006, 9, 0x53F2, 0x33EC, 0x52F1, 0x32EC, 0x6120, 0x2310, 0x7E01, 0x63F2, 0x3E32, 0x8BF5, 0xAFFE, 9 }, { 0x6174, 0x2610, 0x7601, 0x6133, 0x2118, 0x8FF9, 0x73FF, 0xAFFE, 9 }, { 0x6175, 0x2611, 0x7602, 0x6133, 0x2118, 0x8FF9, 0x73FF, 0xAFFE, 9 } };
 		static const u8 lens[] = { 14, 9, 9 }; static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25C00000, 0x05E00000, 0x25A00000 };
 		const int kind = i / 8 % 3, unit = kind == 2 ? 2 : 1, before_ = jit_stats.copied; if (!(i % 8)) { code(forms[kind], lens[kind]); jit_flush(); }
-		r = start(0); r.PC = CODE; const int near_ = in(3) == 0; u32 a = where[in(6)] + 0x400 + in(0x400) * unit, t = near_ ? a + (in(40) - (in(4) ? 0 : 20)) * unit : where[in(7)] + 0x400 + in(0x400) * unit; const u32 rounds = in(4) ? 1 + in(60) : 1 + in(1500 / unit);
+		else if (!in(3)) { SH2Jit.Reset(SSH2); code(forms[kind], lens[kind]); }      /* what was given up for a while is tried again */
+		r = start(0); r.PC = CODE; const int near_ = i / 24 & 1 ? in(6) > 0 : in(3) == 0; u32 a = where[in(6)] + 0x400 + in(0x400) * unit, t = near_ ? a + (in(40) - (in(4) ? 0 : 20)) * unit : where[in(7)] + 0x400 + in(0x400) * unit; const u32 rounds = in(4) ? 1 + in(60) : 1 + in(1500 / unit);
 		if (!kind) {
 			const u32 sp = (in(9) ? 0x06021C00 : (t & ~3) - 8) & 0x0FFFFFFF, e = in(20) ? rounds : 0; r.R[15] = sp; r.R[14] = in(3) ? 0 : in(rounds);
 			if (!in(9) || (sp >> 20) != 0x60) { r.R[15] = 0x06021C00; }
@@ -373,6 +374,20 @@ static int special(void) {
 		waited += jit_stats.copied - before_;
 	}
 	printf("loops of other forms: %d rounds at once\n", waited);
+	/* given up because it writes over the stack it goes by, and after a reset done at once again */
+	int anew = 0;
+	for (int i = 0; i < 40; i++) {
+		static const u16 c[] = { 0xA006, 9, 0x53F2, 0x33EC, 0x52F1, 0x32EC, 0x6120, 0x2310, 0x7E01, 0x63F2, 0x3E32, 0x8BF5, 0xAFFE, 9 };
+		code(c, 14); if (!(i & 7)) jit_flush();
+		for (int k = 0; k < 7; k++) {
+			if (k == 6) { SH2Jit.Reset(SSH2); code(c, 14); }
+			r = start(0); r.PC = CODE; r.R[15] = 0x06021C00; r.R[14] = 0;
+			MappedMemoryWriteLongNocache(MSH2, 0x06021C00, k < 6 ? 40 : 1000); MappedMemoryWriteLongNocache(MSH2, 0x06021C04, 0x06020400 + i * 4); MappedMemoryWriteLongNocache(MSH2, 0x06021C08, k < 6 ? 0x06021C10 : 0x06024400);
+			snapshot(before); const int before_ = jit_stats.copied; if (differs(r, 0)) { restore(); bad++; printf("given up and done again: wrong\n"); }
+			if (k == 6) anew += jit_stats.copied - before_;
+		}
+	}
+	printf("given up, done again after a reset: %d rounds at once\n", anew); if (anew < 30000) bad++;
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
 	for (int i = 0; i < 4000 && bad < 6; i++) {
@@ -467,6 +482,7 @@ static int again_test(void) {
 	for (int i = 0; i < 3000 && bad < 6; i++) {
 		const int k = in(7); const u16 c[] = { 0xE100 | (k & 3), 0x9302, 0x6213, 0xAFFE, 9, 0x1230 + k };
 		if (!in(20)) { static const u8 none[64]; memcpy(HighWram + (CODE & 0xFFFFF), none, 64); SH2WriteNotify(0x06000000, 0x100000); }
+		if (!in(10)) SH2Jit.Reset(SSH2);         /* then all is put aside */
 		code(c, 6); sh2regs_struct r = start(0); r.PC = CODE; SH2_struct *p = in(8) ? MSH2 : SSH2; p->regs = r; p->cycles = 0; SH2Jit.Exec(p, 200);
 		if (p->regs.R[2] != (k & 3) || p->regs.R[3] != 0x1230 + k) { bad++; printf("again %d, %d: %lx %lx\n", i, k, (long)p->regs.R[2], (long)p->regs.R[3]); }
 	}
