@@ -32,7 +32,6 @@ static struct {
 	int vblank, booted, cd; u32 now;             /* cycles of the SH-2 since the start (they start again from 0 every three minutes, only differences count), the time of the program of the 68000 */
 } m;
 __attribute__((aligned(4))) u16 mars_comm[8]; int mars_clock = 256;
-static int debt[2]; static u32 asked[2];         /* what each SH-2 has got less than its clock since it last had nothing to do; when the 68000 last had a command for it */
 static u32 in_irq;                               /* when the 68000 last waited for an SH-2 in the interrupt of the picture */
 static u32 frame_at;                             /* when this picture began */
 enum { W_PWM = 1, W_CMD = 2, W_H = 4, W_V = 8 };
@@ -261,7 +260,7 @@ static u32 main16(u32 a) {
 	if ((a & 0x30) == 0x20) { nearly(a); return polled(a); }
 	return 0;
 }
-static void listen(int r); static void repay(int i); static u8 fresh;        /* fresh: what the 68000 has written and no SH-2 had time to see yet */
+static void listen(int r); static u8 fresh;        /* fresh: what the 68000 has written and no SH-2 had time to see yet */
 static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not written */
 	settle();
 	if (a >= 0xA15200) { m.cram[a >> 1 & 255] = v; return; }
@@ -274,7 +273,7 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
-	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) repay(i); m.cmd = v & 3; irls(); break;
+	case 2: m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
 	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
@@ -352,12 +351,6 @@ static void listen(int r) {
 	int k = fresh >> r & 1; if (k) fresh = 0;
 	for (int i = 0; i < 2; i++) if (sh2[i].waits ? !still(&sh2[i]) : k && !sh2[i].asleep) sh2_run(&sh2[i], 200);
 }
-/* Some are sure that an SH-2 is ready with the last thing when they have a new one after a while (WWF Raw): with its whole clock it would be */
-static void repay(int i) {
-	Sh2 *s = &sh2[i]; u32 since = m.now - asked[i]; asked[i] = m.now;
-	if (mars_clock < 256 && m.booted && since > 4 * 262 * 1464) while (debt[i] > 0 && !still(s)) { sh2_run(s, 2000); debt[i] -= 2000; }
-	debt[i] = 0;
-}
 /* Who waits in the interrupt of the picture until the next one is there would never come back to the program (Chaotix) */
 int mars_late(void) { return mars_on && mars_clock < 256 && in_irq && (int)(main_time() - in_irq) < (cpu_main.flag_I >= 6 ? 262 * 1464 : 262 * 1464 / 4); }
 static void run_until(u32 t) {
@@ -380,7 +373,7 @@ static void run_until(u32 t) {
 				letter = 0; for (int q = 0; q < 16 && ((m.want[i] & m.mask[i] & W_PWM) || m.owed[i] > 0); q++) sh2_run(s, 200);
 				sh2_run(s, 600);
 			}
-			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; debt[i] = 0; } else { int c = k * clock >> 8, r = sh2_run(s, c); debt[i] += k - c; if (debt[i] > 4000000) debt[i] = 4000000; s->done = to + (r > c ? r - c : 0); } }
+			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
 		}
 		m.now = to; fresh = 0; pwm_until(to);
 	}
@@ -406,7 +399,7 @@ void mars_runs(int y, u8 *line) {
 void mars_reset(void) {
 	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
-	debt[0] = debt[1] = 0; in_irq = 0; swapped = m.now;
+	in_irq = 0; swapped = m.now;
 	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
@@ -450,6 +443,6 @@ void mars_state(State *s) {
 		if (load) { keep.hash = c->hash; keep.map = c->map; keep.cache = c->cache; keep.id = i; *c = keep; }
 	}
 	if (!load) return;
-	debt[0] = debt[1] = 0; in_irq = 0; swapped = m.now;
+	in_irq = 0; swapped = m.now;
 	mars_swaps++; memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
 }
