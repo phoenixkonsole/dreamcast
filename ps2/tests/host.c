@@ -14,6 +14,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
+#include "../sys/film.h"
 #include "../sys/draw.h"
 #ifndef JIT
 u8 *mem_base;
@@ -51,24 +52,40 @@ static void find(const char *name, char *o) {
 		if (d) { while ((e = readdir(d))) if (!strcasecmp(e->d_name, part)) strcpy(best, e->d_name); closedir(d); } strcat(o, "/"); strcat(o, *best ? best : part);
 	}
 }
-static FILE *files[64]; static FILE *image;
+static FILE *files[64]; static FILE *image; static u32 long_[64], went[64];      /* long_: a file that is only in the image, and its bytes; went: how far it was read */
+static int image_part(u32 sector, u32 byte, void *to, u32 n) {
+	u8 *o = to; u32 got = 0; static u8 s[2048];
+	while (n) { u32 one = 1, g = 2048 - byte; const u32 a = image_at(sector, &one); if (!one) break; if (g > n) g = n; if (a == ~0u) memset(s, 0, 2048); else { fseek(image, a * 2048L, SEEK_SET); if (fread(s, 1, 2048, image) != 2048) break; } memcpy(o, s + byte, g); o += g; got += g; n -= g; byte = 0; sector++; } return got;
+}
 static u32 lies[64];                                /* the sector of the file in the image */
 int find_on_disc(const char *name, u32 *o);
 int fs_open(const char *name, int flags) {
 	char p[1024]; if (name[0] == '@' && name[1] == 'n') return -1; if (flags & FS_WRITE && name[0] != '@') { if (!(flags & FS_READ)) return -1; flags = FS_READ; } find(name, p); int i = 1; while (i < 64 && files[i]) i++; if (i == 64) return -1;
 	size_t l = strlen(p); if (flags & FS_CREATE && p[l - 1] == '/') { mkdir(p, 0755); return -1; } struct stat st; if (!stat(p, &st) && S_ISDIR(st.st_mode)) return -1;
 	if (flags & FS_WRITE) { char q[1024]; strcpy(q, p); char *c = strrchr(q, '/'); if (c) { *c = 0; mkdir(q, 0755); } }
-	files[i] = fopen(p, flags & FS_TRUNC ? "w+b" : flags & FS_WRITE ? "r+b" : "rb"); if (!files[i] && flags & FS_CREATE) files[i] = fopen(p, "w+b"); if (!files[i]) return -1; { u32 o[9]; lies[i] = image && !(flags & FS_WRITE) && name[0] != '@' && find_on_disc(name, o) ? o[0] : 0; } if (flags & FS_APPEND) fseek(files[i], 0, SEEK_END); return i;
+	files[i] = fopen(p, flags & FS_TRUNC ? "w+b" : flags & FS_WRITE ? "r+b" : "rb"); if (!files[i] && flags & FS_CREATE) files[i] = fopen(p, "w+b"); long_[i] = 0; if (!files[i]) { u32 o[9]; if (!image || name[0] == '@' || !find_on_disc(name, o)) return -1; i = 1; while (i < 64 && files[i]) i++; if (i == 64) return -1; files[i] = image; lies[i] = o[0]; long_[i] = o[1]; went[i] = 0; if (!o[1]) { files[i] = NULL; return -1; } return i; } { u32 o[9]; lies[i] = image && !(flags & FS_WRITE) && name[0] != '@' && find_on_disc(name, o) ? o[0] : 0; } if (flags & FS_APPEND) fseek(files[i], 0, SEEK_END); return i;
 }
-int fs_read(int f, void *to, u32 n) { const u32 from = ftell(files[f]); origin_before(to, n); const int r = fread(to, 1, n, files[f]); if (lies[f] && r > 0) origin_read(to, r, lies[f] + from / 2048, from % 2048); return r; }
+int fs_read(int f, void *to, u32 n) {
+	if (long_[f]) { const u32 from = went[f]; if (from >= long_[f]) return 0; if (n > long_[f] - from) n = long_[f] - from; origin_before(to, n); const int r = image_part(lies[f] + from / 2048, from % 2048, to, n); if (r > 0) { origin_read(to, r, lies[f] + from / 2048, from % 2048); went[f] += r; if (!(from % 2048)) film_look(lies[f] + from / 2048, r); } return r; }
+	 const u32 from = ftell(files[f]); origin_before(to, n); const int r = fread(to, 1, n, files[f]); if (lies[f] && r > 0) { origin_read(to, r, lies[f] + from / 2048, from % 2048); if (!(from % 2048)) film_look(lies[f] + from / 2048, r); } return r; }
 int fs_write(int f, const void *s, u32 n) { return fwrite(s, 1, n, files[f]); }
-int fs_seek(int f, s32 to, int how) { fseek(files[f], to, how); return ftell(files[f]); }
-void fs_close(int f) { if (f > 0 && f < 64 && files[f]) { fclose(files[f]); files[f] = NULL; } }
+int fs_seek(int f, s32 to, int how) { if (long_[f]) { const s32 a = to + (how == 1 ? (s32)went[f] : how == 2 ? (s32)long_[f] : 0); return went[f] = a < 0 ? 0 : a; } fseek(files[f], to, how); return ftell(files[f]); }
+void fs_close(int f) { if (f > 0 && f < 64 && files[f]) { if (!long_[f]) fclose(files[f]); long_[f] = 0; files[f] = NULL; } }
 int fs_list(const char *name, int i, FsEntry *e) {
 	char p[1024]; if (name[0] == '@' && name[1] == 'n') return -1; find(name, p); DIR *d = opendir(p); struct dirent *x; if (!d) return -1; int r = 0;
 	while ((x = readdir(d))) { if (x->d_name[0] == '.' || strlen(x->d_name) > 63) continue; if (i--) continue; strcpy(e->name, x->d_name); strcat(p, "/"); strcat(p, x->d_name); struct stat s; stat(p, &s); e->size = s.st_size; e->folder = S_ISDIR(s.st_mode); r = 1; break; } closedir(d); return r;
 }
-int fs_sector(u32 sector, int n, void *to) { if (!image) return 0; fseek(image, sector * 2048L, SEEK_SET); origin_before(to, n * 2048); if (fread(to, 2048, n, image) != (size_t)n) return 0; origin_read(to, n * 2048, sector, 0); return 1; }
+/* ---- films: each picture that is shown goes into the folder, every FILM_EVERYth */
+static u32 film_at, film_n; static u8 film_mem[FILM_ROOM]; static u64 film_t; static Plane film_p; static int film_w, film_h, film_line, film_k, film_on;
+u8 *film_begin(u32 a, u32 n) { film_at = a * 2048; film_n = n; film_k = 0; film_on = 1; return film_mem; } void film_end(void) { film_on = 0; }
+int film_more(u8 *to, u32 n) { if (!film_n) return -1; if (n > film_n) n = film_n; fseek(image, film_at, SEEK_SET); n = fread(to, 1, n, image); film_at += n; film_n -= n; return n ? (int)n : -1; }
+void film_picture(const Plane *p, int w, int h, int line) { film_p = *p; film_w = w; film_h = h; film_line = line; }
+void film_show(void) {
+	if (film_k++ % 50) return; char p[600]; snprintf(p, sizeof p, "%s/film%04d.ppm", outdir, film_k - 1); FILE *f = fopen(p, "wb"); if (!f) return; fprintf(f, "P6\n%d %d\n255\n", film_w, film_h);
+	for (int y = 0; y < film_h; y++) for (int x = 0; x < film_w; x++) { const int l = 298 * (film_p.y[y * film_line + x] - 16), b = film_p.c[0][(y / 2) * (film_line / 2) + x / 2] - 128, r = film_p.c[1][(y / 2) * (film_line / 2) + x / 2] - 128, c[3] = { l + 409 * r, l - 100 * b - 208 * r, l + 516 * b }; for (int k = 0; k < 3; k++) fputc(c[k] < 0 ? 0 : c[k] >> 8 > 255 ? 255 : c[k] >> 8, f); } fclose(f);
+}
+u64 film_us(void) { return film_t; } int film_wait(void) { film_t += 2000; return 0; }
+int fs_sector(u32 sector, int n, void *to) { if (!image) return 0; origin_before(to, n * 2048); if (image_part(sector, 0, to, n * 2048) != n * 2048) return 0; origin_read(to, n * 2048, sector, 0); film_look(sector, n * 2048); return 1; }
 
 /* ---- sound goes into a file */
 static u8 *spu; static FILE *wav; static int s_hz, s_bits, s_ch, s_bytes; static u64 s_from; static s64 s_queued;
@@ -76,7 +93,7 @@ u8 *spu_mem(void) { if (!spu) spu = calloc(1, 0x200000); return spu; }
 void spu_written(u32 f, u32 n) { (void)f; (void)n; }
 static void s_play(void) { if (!s_hz) return; u64 n = (now() - s_from) * s_hz / EE_HZ; if (!n) return; s_from += n * EE_HZ / s_hz; s_queued -= n * s_bits / 8 * s_ch; if (s_queued < 0) s_queued = 0; }
 int snd_stream(int hz, int bits, int ch) { s_hz = hz; s_bits = bits; s_ch = ch; s_from = now(); s_queued = 0; say("sound: %d Hz, %d bits, %d channels", hz, bits, ch); return 0; }
-int snd_queued(void) { s_play(); return s_queued; } int snd_room(void) { s_play(); return s_hz ? 20480 - s_queued : 20480; }
+int snd_queued(void) { s_play(); return s_queued; } int snd_room(void) { if (film_on) return 20480; s_play(); return s_hz ? 20480 - s_queued : 20480; }
 int snd_write(const void *s, int n) { int r = snd_room(); if (n > r) n = r; if (!wav) { char p[600]; snprintf(p, sizeof p, "%s/sound.raw", outdir); wav = fopen(p, "wb"); } if (wav) fwrite(s, 1, n, wav); s_queued += n; s_bytes += n; return n; }
 void snd_stop(void) { s_hz = 0; } void snd_volume(int p) { (void)p; }
 static u64 v_end[48]; static int v_count;
@@ -136,13 +153,13 @@ int jit_start(void); int vujit_start(void); extern struct { u32 blocks, bytes, f
 static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty, %u accesses without memory, %u times 64 bits, %u interpreted, %u too long", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes - 1, jit_stats.faults, jit_stats.wide, jit_stats.interp, jit_stats.again); }
 #endif
 #ifdef TRACE
-static int read_again(u32 sector, u32 byte, u8 *to, u32 n) { fseek(image, sector * 2048L + byte, SEEK_SET); return fread(to, 1, n, image) == n; }
+static int read_again(u32 sector, u32 byte, u8 *to, u32 n) { return image_part(sector + byte / 2048, byte % 2048, to, n) == (int)n; }
 #endif
 int main(int c, char **v) {
 	const char *game = NULL, *k = NULL, *root = NULL;      /* root: the disc lies here, the program is named from there */
 	int n = 300, every = 0, interp = 0; u32 look = 0;
-	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 'r': root = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'g': paint = 0; break; case 'p': look = strtoul(v[++i], NULL, 16); break; } }
-	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q] [-r root of the disc] [-d image] [-p address of memory to print at the end]"); return 1; }
+	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 'r': root = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'm': { static u32 m[1 << 16]; FILE *f = fopen(v[++i], "rb"); if (f) { image_map(m, fread(m, 1, sizeof m, f)); fclose(f); } } break; case 'g': paint = 0; break; case 'p': look = strtoul(v[++i], NULL, 16); break; } }
+	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q] [-r root of the disc] [-d image] [-m its DISC.MAP] [-p address of memory to print at the end]"); return 1; }
 	char name[256]; strcpy(folder, game); char *s = strrchr(folder, '/'); if (s) { strcpy(name, s + 1); *s = 0; } else { strcpy(name, game); strcpy(folder, "."); } if (root) { strcpy(folder, root); strcpy(name, game); }
 	mkdir(outdir, 0755); if (mem_init()) return 1;
 #ifdef JIT

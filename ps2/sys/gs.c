@@ -144,7 +144,7 @@ u32 gs_read_back(u32 *to, u32 qwords) {
 /* ---- palettes */
 static u32 clut[512], clut_hash; static u16 clut16[256]; static int clut_kind;
 static void clut_load(u64 t) {
-	static u64 last; static u32 at_; u32 cbp = BITS(t, 37, 14), cpsm = BITS(t, 51, 4), csm = BITS(t, 55, 1), csa = BITS(t, 56, 5); int psm = BITS(t, 20, 6), n = psm == T8 || psm == T8H ? 256 : 16;
+	static u64 last; static u32 at_; u32 cbp = BITS(t, 37, 14), cpsm = BITS(t, 51, 4) == CT24 ? CT32 : BITS(t, 51, 4), csm = BITS(t, 55, 1), csa = BITS(t, 56, 5); int psm = BITS(t, 20, 6), n = psm == T8 || psm == T8H ? 256 : 16;
 	u64 key = (t & 0x1FFFFFE000000000ull) | n | (csm ? reg[TEXCLUT] << 10 : 0); if (key == last && at_ == stamp) return; last = key; at_ = stamp;
 	u32 to = (csa * 16) & (cpsm == CT32 ? 255 : 511), h = 2166136261u; clut_kind = cpsm;
 	if (!csm) {
@@ -291,6 +291,7 @@ static void tiles_ask(int fb, int y0, int y1, int x0, int x1) {       /* lines a
 }
 static void sent(u32 y0, u32 y1) {                  /* a transfer is complete: was it to a screen? */
 	if (tx.psm != CT32 && tx.psm != CT24 && tx.psm != CT16 && tx.psm != CT16S) return;
+	if (kind_of(tx.psm)->bits != kind_of(disp.psm)->bits) return;      /* points of another size are no picture: a texture, in a place where a screen could be */
 	u32 page = tx.bp >> 5; const Kind *k = kind_of(tx.psm); int bw = tx.bw ? tx.bw : 1;
 	for (int i = 0; i < 4; i++) { int f = screens[i]; if (f < 0 || (int)page < f || disp.bw != bw || !is_screen(f)) continue; u32 rows_ = (page - f) / bw, col = (page - f) % bw; if ((rows_ << k->py) >= (u32)disp.h) continue; tiles_ask(f, y0 + (rows_ << k->py), y1 + (rows_ << k->py), tx.x0 + col * 64, tx.x0 + col * 64 + tx.w); return; }
 }

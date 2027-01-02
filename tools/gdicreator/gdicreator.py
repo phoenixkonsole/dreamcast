@@ -47,8 +47,10 @@
                                                     or folder full of them; without CDS for the CD32's own CDs
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
-    gdicreator.py FILES --ps2 FOLDER [--maps TITLES] [--gdi] [--cdi]
-                                                    PS2 emulator with this program (.elf, .zip, .iso) or a folder full of them
+    gdicreator.py FILES --ps2 FOLDER [--maps TITLES] [--films WHICH] [--gdi] [--cdi]
+                                                    PS2 emulator with this program (.elf, .zip, .iso) or a folder full of them;
+                                                    --films: own (the emulator plays them itself, this is normal),
+                                                    short (cut out, for smaller images) or original (untouched image)
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
                                                     a day in a level of your own game with the Unreal Engine 4
     gdicreator.py [GAMES] --neogeo FOLDER [--maps TITLES] [--gdi] [--cdi]
@@ -134,6 +136,7 @@ def main():
                 "make a disc with the {} emulator in this folder; GAMEDATA is a CD image, an archive with an Amiga program or a folder with "
                 "several, without it the console asks for a CD", names[key]))
     p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
+    p.add_argument("--films", choices=["own", "short", "original"], default="own", help=tr("with {}: films of ISO images are played by the emulator itself (own), cut out (short) or left alone (original)", "--ps2"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
         p.add_argument("--" + system, action="append", default=[], metavar="PATH",
@@ -187,6 +190,8 @@ def main():
             more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
             if single in ROMS + IMAGES + CDS:
                 more["maps"] = a.maps
+            if "films" in inspect.signature(module.build).parameters:
+                more["films"] = a.films
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return

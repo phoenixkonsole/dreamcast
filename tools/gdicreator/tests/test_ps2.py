@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
-from creator import build, games, image, ps2  # noqa: E402
+from creator import build, games, image, ps2, ps2films  # noqa: E402
 
 
 def elf(n, flags=0x20924001, machine=8, size=5000):
@@ -123,3 +123,112 @@ def test_limits(tmp_path, monkeypatch):
     assert len(made) == 1 and any("room for 3" in s for s in said) and any("too large" in s for s in said)
     with pytest.raises(build.DataError, match="too large"):
         ps2.build(str(tmp_path), str(tmp_path / "out"), ["cdi"], line=said.append)
+
+
+def test_names_in_joliet(tmp_path):
+    """the first list of the disc has mangled names, the second the real ones"""
+    data = bytearray(iso({"SYSTEM.CNF;1": b"BOOT2 = cdrom0:\\SLES_000.01;1\r\n", "SLES_000.01;1": elf(5)}))
+    place = {n: struct.unpack_from("<I", data, data.index(n) - 31)[0] for n in (b"SYSTEM.CNF;1", b"SLES_000.01;1")}
+    data = data.replace(b"SLES_000.01;1", b"SLES_000_01;1", 1)
+    root, last = bytearray(), len(data) // 2048
+    for name, lba in place.items():
+        e = bytearray(33) + name.decode().encode("utf-16-be") + b"\0"
+        struct.pack_into("<I", e, 2, lba)
+        struct.pack_into("<I", e, 10, 2048)
+        e[0], e[32] = len(e), len(name) * 2
+        root += e
+    second = bytearray(2048)
+    second[:6] = b"\2CD001"
+    struct.pack_into("<I", second, 158, last)
+    struct.pack_into("<I", second, 166, 2048)
+    data[17 * 2048:18 * 2048] = second
+    (tmp_path / "x.iso").write_bytes(bytes(data) + bytes(root).ljust(2048, b"\0"))
+    assert ps2.boot_file(str(tmp_path / "x.iso")) == "SLES_000.01"
+
+
+def packet(kind, body):
+    return b"\0\0\1" + bytes([kind]) + struct.pack(">H", len(body)) + body
+
+
+def pss(pictures, sound=300):
+    """a film as Sony's tools make it, with nonsense for pictures"""
+    o = b"\0\0\1\xba\x44" + bytes(8) + b"\xf8" + packet(0xBB, bytes(9))
+    for g in range(pictures):
+        o += packet(0xE0, b"\x80\0\0" + (b"\0\0\1\xb3" + bytes([g & 127] * 8) + b"\0\0\1\xb8\0\0\1\0" + b"picture" * 500))
+        head = b"SShd" + struct.pack("<I", 24) + bytes(24) + b"SSbd" + struct.pack("<I", pictures * sound) if not g else b""
+        o += packet(0xBD, b"\x80\0\0" + b"\xff\xa0\0\0" + head + b"s" * sound)
+    return o + b"\0\0\1\xb9"
+
+
+def ea(pictures):
+    def piece(name, body):
+        body = body.ljust(-(-(len(body) + 8) // 128) * 128 - 8, b"\0")
+        return name + struct.pack("<I", len(body) + 8) + body
+    o = piece(b"SCHl", b"PT\0\0\x06\x01e\x85\x03" + (pictures * 1000).to_bytes(3, "big") + b"\xff") \
+        + piece(b"MPCh", b"\0\0\1\xb3\0\0\1\0" + b"p" * 3000) + piece(b"SCCl", struct.pack("<I", pictures))
+    for g in range(1, pictures):
+        o += piece(b"SCDl", struct.pack("<I", 1000)) + piece(b"MPCh", b"\0\0\1\0" + b"p" * 3000)
+    return o + piece(b"SCEl", b"")
+
+
+def unfold(short, table):
+    """the image as the emulator sees it, and the films behind it"""
+    n, total, films = struct.unpack_from("<III", table, 4)
+    assert table[:4] == b"P2M1" and len(table) == 16 + (n + films) * 12
+    o, end, rows = bytearray(total * 2048), 0, list(struct.iter_unpack("<III", table[16:]))
+    for first, count, at in rows[:n]:
+        assert first >= end and count
+        o[first * 2048:(first + count) * 2048] = short[at * 2048:(at + count) * 2048]
+        end = first + count
+    assert end <= total
+    return bytes(o), {first: short[at * 2048:at * 2048 + size] for first, size, at in rows[n:]}
+
+
+WHOLE = {"SYSTEM.CNF;1": b"BOOT2 = cdrom0:\\SLES_000.01;1\r\n", "A.PSS;1": pss(200), "SLES_000.01;1": elf(5), "B.MPC;1": ea(100), "EMPTY.DAT;1": bytes(99999),
+         "SHORT.PSS;1": pss(3), "OTHER.BIK;1": b"BIKi" + b"other" * 99999}
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_films(tmp_path, keep):
+    (tmp_path / "g.iso").write_bytes(iso(WHOLE))
+    films, before, after = ps2films.shrink(str(tmp_path / "g.iso"), str(tmp_path / "s"), str(tmp_path / "m"), keep=keep)
+    short = (tmp_path / "s").read_bytes()
+    lost = 50000 + (0 if keep else len(WHOLE["A.PSS;1"]) + len(WHOLE["B.MPC;1"]) - 150000)
+    assert films == 2 and before == len(iso(WHOLE)) and after == len(short) < before - lost + 150000 * keep
+    seen, behind = unfold(short, (tmp_path / "m").read_bytes())
+    old, new = ({n: struct.unpack_from("<I", d, d.index(n.encode()) - 31)[0] for n in WHOLE} for d in (iso(WHOLE), seen))
+    assert old == new                           # nothing has moved
+    assert behind == ({old[n]: WHOLE[n] for n in ("A.PSS;1", "B.MPC;1")} if keep else {})
+    sizes = {lba: size for _, lba, size in ps2films._files(seen)}
+    for name, data in WHOLE.items():
+        got = seen[old[name] * 2048:old[name] * 2048 + sizes[old[name]]]
+        if name == "A.PSS;1":
+            assert got.endswith(b"\0\0\1\xb9") and got.count(b"\0\0\1\0") == ps2films.STAY and got.count(b"\0\0\1\xb7") == 1
+            assert got[5000:20000] == data[5000:20000]
+        elif name == "B.MPC;1":
+            assert got[:8] == b"SCHl\x80\0\0\0" and got.count(b"\0\0\1\0") == ps2films.STAY and got[-128:-124] == b"SCEl"
+        else:
+            assert got == data
+    for bad in (b"", b"\0\0\1\xba\x44", pss(1), pss(99)[:3000], b"SCHl\0\0\0\0" + bytes(99), b"SCHl\xff\xff\xff\xff" + bytes(99)):
+        assert ps2films.cut_pss(bad) is None and ps2films.cut_ea(bad) is None
+
+
+def test_film_modes(tmp_path):
+    film, rest = pss(200), {"SYSTEM.CNF;1": WHOLE["SYSTEM.CNF;1"], "SLES_000.01;1": elf(5)}
+    (tmp_path / "Game.iso").write_bytes(iso({**rest, "A.PSS;1": film}))
+    (tmp_path / "Plain.iso").write_bytes(iso(rest))
+    tool = os.path.join(os.path.dirname(os.path.abspath(build.__file__)), "..", "gdicreator.py")
+
+    def made(name, *more):
+        r = subprocess.run([sys.executable, tool, str(tmp_path / name), "--ps2", str(tmp_path / "-".join(("out", name, *more))), *more, "--gdi", "--lang", "en"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        files = disc(r.stdout.strip().splitlines()[-1])
+        return files["P001/DISC.ISO"][1], files.get("P001/DISC.MAP", (0, b""))[1], r.stderr
+    image_, table, said = made("Game.iso")
+    assert "1 films for the player" in said and list(unfold(image_, table)[1].values()) == [film]
+    image_, table, said = made("Game.iso", "--films", "short")
+    assert "Game: 1 films cut, 1 MB instead of 1 MB" in said and not unfold(image_, table)[1] and len(image_) < len(film) // 4
+    image_, table, said = made("Game.iso", "--films", "original")
+    assert image_ == (tmp_path / "Game.iso").read_bytes() and not table
+    image_, table, said = made("Plain.iso")     # nothing for the player in it
+    assert image_ == (tmp_path / "Plain.iso").read_bytes() and not table

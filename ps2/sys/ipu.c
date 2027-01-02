@@ -162,7 +162,7 @@ static int piece(void) {
 	}
 	return 2;
 }
-static void go_on(void) { static int inside; if (inside) return; inside = 1; while (busy && !out_n) { int r = piece(); if (!r) break; if (r == 2) { busy = 0; intc_raise(INTC_IPU); } } inside = 0; }
+static void go_on(void) { static int inside; if (inside) return; inside = 1; while (busy && !out_n) { int r = piece(); if (!r) break; if (r == 2) { busy = 0; intc_raise(INTC_IPU); } } tidy(); while (held() < 8 && more()) ; inside = 0; }      /* it always reads ahead: the end of a picture must not stay in the DMA */
 
 /* ---- registers, and the way in and out */
 void ipu_reset(void) { ctrl = 0; result = top = cmd = 0; pos = have = out_n = 0; busy = 0; th0 = th1 = 0; }

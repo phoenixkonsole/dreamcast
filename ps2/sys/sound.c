@@ -107,4 +107,8 @@ int sound_init(void) {
 	for (int i = 0; i < 2; i++) { mem[i] = snd_mem_malloc(RING * 2); ch[i] = snd_sfx_chn_alloc(); if (!mem[i] || ch[i] < 0) return -1; spu_memset_sq(mem[i], 0, RING * 2); }
 	return 0;
 }
+void sound_pause(int p);
+void sound_film(int film) {
+	static u32 h, b, s; static int v; if (film) { sound_pause(1); paused = 0; h = hz; b = bits; s = sides; v = volume; volume = 100; hz = 0; } else { stop(); hz = h; bits = b; sides = s; volume = v; dry = 0; }
+}
 void sound_pause(int p) { paused = p; if (p) { stop(); for (int v = 0; v < VOICES; v++) if (voice_busy(v)) voice_off(v); } }

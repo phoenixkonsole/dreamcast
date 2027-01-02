@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 from typing import NamedTuple
 
-from . import image
+from . import image, ps2films
 from .build import FORMATS, RESOURCES, Cancelled, DataError
 from .lang import tr
 
@@ -59,7 +59,7 @@ def _title(name: str, above: str = "") -> str:
     return _clean(stem)
 
 
-def _directory(f, lba: int, size: int):
+def _directory(f, lba: int, size: int, joliet: bool = False):
     """entries of a folder of an ISO 9660 image: name, sector, size, is it a folder"""
     f.seek(lba * SECTOR)
     data = f.read(min(size, 1 << 20))
@@ -67,24 +67,28 @@ def _directory(f, lba: int, size: int):
         i = base
         while i + 33 < min(len(data), base + SECTOR) and data[i]:
             n = data[i + 32]
-            name = data[i + 33:i + 33 + n].decode("latin-1").split(";")[0]
+            raw = data[i + 33:i + 33 + n]
+            name = raw.decode("utf-16-be" if joliet and n > 1 else "latin-1", "replace").split(";")[0]
             if n and name not in ("\0", "\1"):
                 yield name, struct.unpack_from("<I", data, i + 2)[0], struct.unpack_from("<I", data, i + 10)[0], bool(data[i + 25] & 2)
             i += data[i]
 
 
 def _in_image(f, path: str) -> tuple[int, int] | None:
-    """where a file lies in an image: sector and size"""
-    f.seek(16 * SECTOR)
-    head = f.read(SECTOR)
-    if len(head) < SECTOR or head[1:6] != b"CD001":
-        return None
-    place = struct.unpack_from("<I", head, 158)[0], struct.unpack_from("<I", head, 166)[0]
-    for part in [p for p in re.split(r"[\\/]+", path) if p]:
-        place = next(((lba, size) for name, lba, size, _ in _directory(f, *place) if name.lower() == part.lower()), None)
-        if not place:
+    """where a file lies in an image: sector and size. Discs made on a PC have the real names in a second list, Joliet"""
+    for sector in range(16, 20):
+        f.seek(sector * SECTOR)
+        head = f.read(SECTOR)
+        if len(head) < SECTOR or head[1:6] != b"CD001" or head[0] not in (1, 2):
             return None
-    return place
+        place = struct.unpack_from("<I", head, 158)[0], struct.unpack_from("<I", head, 166)[0]
+        for part in [p for p in re.split(r"[\\/]+", path) if p]:
+            place = next(((lba, size) for name, lba, size, _ in _directory(f, *place, head[0] == 2) if name.lower() == part.lower()), None)
+            if not place:
+                break
+        else:
+            return place
+    return None
 
 
 def boot_file(path: str) -> str | None:
@@ -158,11 +162,21 @@ def _wanted(name: str) -> bool:
         and len(name.encode("latin-1", "replace")) < 200 and max(map(len, parts)) < 110
 
 
-def collect(program: Program, work: str, alone: bool = False) -> tuple[dict, str]:
+def collect(program: Program, work: str, alone: bool = False, films: str = "own", line=lambda text: None, step=lambda part: None) -> tuple[dict, str]:
     """What belongs to a program: path on the disc -> file, and the name of the program among them. Other programs and
     images beside it are left out. alone: the player gave only this file. What lies beside it may be private and has no
-    business on a disc, so nothing of that is taken"""
+    business on a disc, so nothing of that is taken. films: see build()"""
     if program.kind == "iso":
+        if films != "original":
+            short, table = os.path.join(work, "DISC.ISO"), os.path.join(work, "DISC.MAP")
+            n, before, after = ps2films.shrink(program.path, short, table, step, films == "own")
+            if films == "own":
+                if not n:
+                    return {"DISC.ISO": program.path}, program.member
+                line(tr("{}: {} films for the player of the emulator", program.title, n))
+            else:
+                line(tr("{}: {} films cut, {} MB instead of {} MB", program.title, n, -(-after >> 20), -(-before >> 20)))
+            return {"DISC.ISO": short, "DISC.MAP": table}, program.member
         return {"DISC.ISO": program.path}, program.member
     files: dict[str, str] = {}
     if program.kind == "zip":
@@ -208,8 +222,10 @@ def disc_name(chosen: list[Program]) -> str:
 
 
 def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
-          cancelled=lambda: False) -> list[str]:
-    """Makes the images and returns them. source: a program, a ZIP file, an image or a folder"""
+          cancelled=lambda: False, films: str = "own") -> list[str]:
+    """Makes the images and returns them. source: a program, a ZIP file, an image or a folder. films in ISO
+    images: "own": the emulator plays them itself, "short": they end at once, and empty space is left out, "original": the
+    image stays as it is, and the program of the PS2 plays them, slowly"""
     chosen = programs(source) if source else []
     if not chosen:
         raise DataError(tr("No program for the PS2 was found here. It can be a file ending in ELF, a ZIP file or an ISO image with one, or a folder with such files."))
@@ -233,7 +249,8 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
             step(.3 * i / len(chosen), tr("Reading {}", p.title))
             folder, own = "P%03d" % (i + 1), os.path.join(work, "%03d" % i)
             os.mkdir(own)
-            parts, start = collect(p, own, os.path.isfile(source))
+            parts, start = collect(p, own, os.path.isfile(source), films, line,
+                                   lambda part, i=i, p=p: step(.3 * (i + part) / len(chosen), tr("Reading {}", p.title)))
             files.update({folder + "/" + name: path for name, path in parts.items()})
             names.append("%s|%s|%s\n" % (folder, start, p.title))
             line(tr("PS2 program: {}, {} files", p.title, len(parts)))

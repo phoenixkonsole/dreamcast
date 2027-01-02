@@ -67,6 +67,16 @@ GERMAN = {
         "Hier wurde kein Programm für die PS2 gefunden. Möglich sind Dateien mit der Endung ELF, eine ZIP-Datei oder ein ISO-Image damit oder ein Ordner mit solchen Dateien.",
     "None of the chosen programs is in the folder.": "Keines der gewählten Programme liegt im Ordner.",
     "The menu has room for {} programs: the others are left out.": "Im Menü ist Platz für {} Programme: Die übrigen bleiben weg.",
+    "{}: {} films for the player of the emulator": "{}: {} Filme für den Spieler des Emulators",
+    "{}: {} films cut, {} MB instead of {} MB": "{}: {} Filme gekürzt, {} MB statt {} MB",
+    "with {}: films of ISO images are played by the emulator itself (own), cut out (short) or left alone (original)":
+        "mit {}: Filme aus ISO-Images spielt der Emulator selbst (own), sie fallen weg (short) oder bleiben, wie sie sind (original)",
+    "Films: own player": "Filme: eigener Spieler",
+    "The emulator plays the films of an ISO image itself, at full speed.": "Der Emulator spielt die Filme eines ISO-Images selbst ab, in voller Geschwindigkeit.",
+    "Leave everything as it is": "Alles lassen, wie es ist",
+    "The program decodes its films itself. That is slow.": "Das Programm entpackt seine Filme selbst. Das ist langsam.",
+    "Leave out films": "Filme weglassen",
+    "ISO images become smaller: each film ends after half a second.": "ISO-Images werden kleiner: Jeder Film endet nach einer halben Sekunde.",
     "PS2 program: {}, {} files": "PS2-Programm: {}, {} Dateien",
     "Only the program itself is taken. If it needs the files beside it, choose its folder.":
         "Nur das Programm selbst kommt auf die Disc. Braucht es die Dateien daneben, wähle seinen Ordner.",

@@ -137,6 +137,19 @@ int pages_less(void) {
 	}
 	irq_restore(irq); return best >= 0;
 }
+/* n places in a row for somebody else, until he gives them back. NULL: the program needs them too much */
+static u8 *all; static int lent;
+u8 *pages_lend(int n) {
+	if (lent || n > places - 40) return NULL;
+	for (int tries = 0; places_free < n; tries++) { if (tries > places * 4) return NULL; const int irq = irq_disable(); turn++; dirty = 1; page_goes(); irq_restore(irq); }
+	const int irq = irq_disable(); u8 *const end = all + n * PAGE; int k = 0;
+	for (int i = 0; i < PAGES; i++) {                /* who is in there moves out */
+		u32 *e = entry(i); if (!(*e & VALID) || (u32)FRAME(e) >= (u32)end) continue; while (frame[k] < end) k++;
+		u8 *const f = FRAME(e), *const to = frame[k]; memcpy(to, f, PAGE); *e = GIVEN((u32)to & 0x1FFFFFFF); frame[k] = f;
+	}
+	int m = 0; for (int i = 0; i < places_free; i++) if (frame[i] >= end) frame[m++] = frame[i]; places_free = m; lent = n; dirty = 1; tlb_off(); irq_restore(irq); return all;
+}
+void pages_returned(void) { const int irq = irq_disable(); while (lent) frame[places_free++] = all + --lent * PAGE; dirty = 1; irq_restore(irq); }
 void pages_back(void) {                             /* for the next program */
 	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e) *e = WAITING; slot_off(i); pg[i].disc = 0; pg[i].stuck = 0; } tlb_off(); dirty = 1;
 }
@@ -147,6 +160,6 @@ void pages_report(void) {                           /* when there was not enough
 u32 pages_taken(void) { return (places - places_free) * PAGE; }
 u32 pages_init(void) {                              /* how much there is. All but 768 KB: the lists of the kernel, files, threads */
 	irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL); for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { pg[i].slot = -1; *entry(i) = WAITING; }
-	for (places = 240; places > 32; places--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, places * PAGE) : NULL; free(spare); if (m) { memset(m, 0, places * PAGE); for (int i = 0; i < places; i++) frame[i] = m + (places - 1 - i) * PAGE; break; } }
+	for (places = 240; places > 32; places--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, places * PAGE) : NULL; free(spare); if (m) { memset(m, 0, places * PAGE); for (int i = 0; i < places; i++) frame[i] = m + (places - 1 - i) * PAGE; all = m; break; } }
 	places_free = places; return places > 32 ? places * PAGE : 0;
 }

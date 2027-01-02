@@ -69,3 +69,18 @@ int origin_whole(int p) { u32 n = 0; if (p < 0 || p >= PAGES || !ready) return 0
 int origin_same(int p, const u32 *m) { if (!origin_whole(p)) return 0; for (int k = head[p]; k >= 0; k = part[k].next) if (!same(sum_of(m + part[k].from, part[k].from, part[k].to), part[k].sum)) return 0; return 1; }
 /* reads it again. What is missing will be written in the next moment */
 int origin_again(int p, u8 *to, int (*read)(u32 sector, u32 byte, u8 *to, u32 n)) { for (int k = head[p]; k >= 0; k = part[k].next) if (!read(part[k].disc / 512, part[k].disc % 512 * 4, to + part[k].from * 4, (part[k].to - part[k].from) * 4)) return 0; return 1; }
+
+/* ---- an image of a disc without its films: DISC.MAP says which sectors are there, and where. See ps2films.py of the creator */
+static struct { u32 first, n, at; } *runs, *films; static u32 nruns, nfilms, whole;      /* films: n is in bytes */
+int image_map(const u32 *p, u32 n) {                /* the file, n bytes; stays in memory. 0: that is none */
+	nruns = nfilms = whole = 0; runs = films = NULL; if (n < 16 || p[0] != 0x314D3250 || p[1] > n / 12 || p[3] > n / 12 || (p[1] + p[3]) * 12 + 16 > n) return 0; nruns = p[1]; whole = p[2]; nfilms = p[3]; runs = (void *)(p + 4); films = runs + nruns; return 1;
+}
+int image_film(u32 sector, u32 *at_, u32 *n) { for (u32 i = 0; i < nfilms; i++) if (films[i].first == sector) { *at_ = films[i].at; *n = films[i].n; return 1; } return 0; }      /* does one begin here */
+u32 image_sectors(void) { return whole; }           /* 0: the image has all of them */
+/* where a sector is in the file (~0: nowhere, it is empty), and how many of the next *n go on like that; 0: the disc ends */
+u32 image_at(u32 sector, u32 *n) {
+	if (!whole) return sector; if (sector >= whole) { *n = 0; return ~0u; } if (*n > whole - sector) *n = whole - sector;
+	u32 lo = 0, hi = nruns; while (lo < hi) { const u32 m = (lo + hi) / 2; if (runs[m].first <= sector) lo = m + 1; else hi = m; }      /* the first one behind it */
+	if (lo && sector - runs[lo - 1].first < runs[lo - 1].n) { const u32 k = sector - runs[lo - 1].first; if (*n > runs[lo - 1].n - k) *n = runs[lo - 1].n - k; return runs[lo - 1].at + k; }
+	if (lo < nruns && *n > runs[lo].first - sector) *n = runs[lo].first - sector; return ~0u;
+}

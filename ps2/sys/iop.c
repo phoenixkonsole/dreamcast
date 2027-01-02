@@ -99,7 +99,7 @@ static void srv_files(u32 fn, u32 *d) {
 	kernel_after(cost, file_done, 0); d[0] = 1;
 }
 static void srv_fileio(u32 fn, u32 *d, u32 size) {
-	if (fn == 0xFF) { later.at = size == 4 && d[0] >= 0x100000 && (d[0] & 0x1FFFFFFF) < RAM_SIZE - 400 ? d[0] : 0; later.n = 0; d[0] = version(); return; }
+	if (fn == 0xFF) { later.at = (size == 4 || size == 8) && d[0] >= 0x100000 && (d[0] & 0x1FFFFFFF) < RAM_SIZE - 400 ? d[0] : 0; later.n = 0; d[0] = version(); return; }
 	if (later.at) { srv_files(fn, d); return; }
 	switch (fn) {
 	case 0: d[0] = f_open((char *)(d + 1), d[0]); break;
@@ -142,7 +142,7 @@ static int module(const char *p) {                  /* whatever it is: it is her
 	if (nmod < 64) strcpy(modname[nmod++], n); return nmod + 20;
 }
 static u32 alloc(u32 n) { u32 r = iop_alloc(0, n, 0); if (!r && !iopk_any()) { iopk_reset(); r = iop_alloc(0, n, 0); } return iopk_any() ? r : r & 0x1FFFFF; }       /* homebrew forgets to give it back */
-static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] = alloc(d[0]); else if (fn == 2) d[0] = iop_free(d[0]); else if (fn == 3) { char p[256]; path_of((char *)(d + 1), p); int f = fs_open(p, FS_READ); if (f < 0) d[0] = -1; else { fs_read(f, iop(d[0]), 0x100000); fs_close(f); d[0] = 0; } } else d[0] = 0; }
+static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] = alloc(d[0]); else if (fn == 2 || fn == 5) d[0] = iop_free(d[0]); else if (fn == 4) d[0] = iop_alloc(d[1] & 3, d[0], d[2]); else if (fn == 3) { char p[256]; path_of((char *)(d + 1), p); int f = fs_open(p, FS_READ); if (f < 0) d[0] = -1; else { fs_read(f, iop(d[0]), 0x100000); fs_close(f); d[0] = 0; } } else d[0] = 0; }
 static const u32 *called; static int deferred;      /* the packet of this call; it is answered later */
 static int emulate(const char *name, u32 from, const char *args, u32 nargs) {
 	module(name); char p[256], a[256]; int r = 0; memcpy(a, args, 252); a[252] = 0; if (from) r = iopk_load(name, (u8 *)iop(from), 0x200000 - (from & 0x1FFFFF), a, nargs, nmod + 19, called);
@@ -167,30 +167,32 @@ static void srv_load(u32 fn, u32 *d, u32 size) {
 }
 
 /* ---- pads */
-static struct { u32 area; u32 frame; u8 old, mode, lock; } pad[2]; static u32 pad_stat;
+static struct { u32 area; u32 frame; u8 old, mode, lock, press; } pad[2]; static u32 pad_stat;
 static void pad_write(int i) {
 	if (!pad[i].area) return;
 	const struct Pad *p = &pads[i]; u8 b[128]; memset(b, 0, sizeof b); u8 *d = pad[i].old ? b + 8 : b; u32 f = ++pad[i].frame; const int there = p->there, analog = pad[i].mode == 7;
 	memset(d, 0xFF, 32); int len = analog ? 8 : 4; if (there) { d[0] = 0; d[1] = analog ? 0x73 : 0x41; u16 k = ~p->buttons; d[2] = k; d[3] = k >> 8; d[4] = p->rx; d[5] = p->ry; d[6] = p->lx; d[7] = p->ly; if (!analog) memset(d + 4, 0xFF, 4); } else len = 0;
+	if (there && analog && pad[i].press) {          /* how hard: all or nothing */
+		static const u8 bit[12] = { 5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9 }; for (int j = 0; j < 12; j++) d[8 + j] = p->buttons >> bit[j] & 1 ? 255 : 0; d[1] = 0x79; len = 20; }
 	if (pad[i].old) { *(u32 *)b = f; b[4] = there ? 6 : 0; b[6] = 1; *(u32 *)(b + 40) = len; b[45] = 2; b[46] = 3; b[47] = 1; ee_copy(pad[i].area + (f & 1) * 64, b, 64); return; }
 	*(u32 *)(b + 32) = 0; memset(b + 42, 0xFF, 4); *(u16 *)(b + 80) = 4; *(u16 *)(b + 82) = 7; *(u32 *)(b + 88) = f; *(u32 *)(b + 96) = len; b[100] = there ? 2 : 0; b[101] = analog ? 7 : 4; b[102] = 3; b[103] = 1; b[104] = 2; b[105] = analog; b[106] = 2; b[107] = 1;
-	b[48] = 1; b[49] = 2; b[50] = 0; b[51] = 10; b[52] = 1; b[53] = 1; b[54] = 1; b[55] = 20; b[109] = analog ? 0x73 : 0x41; b[110] = pad[i].lock; b[112] = there ? 6 : 0; b[114] = there; b[116] = 1;
+	b[48] = 1; b[49] = 2; b[50] = 0; b[51] = 10; b[52] = 1; b[53] = 1; b[54] = 1; b[55] = 20; b[109] = d[1]; b[110] = pad[i].lock; b[112] = there ? 6 : 0; b[114] = there; b[116] = 1;
 	ee_copy(pad[i].area + (f & 1) * 128, b, 128);
 }
 static void srv_pad(u32 fn, u32 *d, u32 size) {
-	(void)fn; (void)size; u32 c = d[0], i = d[1]; static const u8 to_new[15] = { 1, 1, 0x80, 0x81, 0x82, 6, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF }; int old = c >= 0x80000100; if (old) c = c < 0x8000010F ? to_new[c - 0x80000100] : 0xFF; d[3] = 0; if (c == 0x10) i = 0;
+	(void)fn; (void)size; u32 c = d[0], i = d[1]; const u32 want = d[3]; static const u8 to_new[15] = { 1, 1, 0x80, 0x81, 0x82, 6, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF }; int old = c >= 0x80000100; if (old) c = c < 0x8000010F ? to_new[c - 0x80000100] : 0xFF; d[3] = 0; if (c == 0x10) i = 0;
 	if (i > 1 && c != 0xC) return;
 	switch (c) {
-	case 1: if (d[2]) { d[3] = 0; break; } pad[i].area = d[4]; pad[i].old = old; pad[i].mode = 4; pad[i].frame = 1; pad_write(i); pad_write(i); d[3] = 1; d[5] = DATA_BUF - 0x200; break;
-	case 6: if (!d[2]) { pad[i].mode = d[3] ? 7 : 4; pad[i].lock = d[4]; pad_write(i); } d[5] = 1; d[3] = 1; break;
+	case 1: if (d[2]) { d[3] = 0; break; } pad[i].area = d[4]; pad[i].old = old; pad[i].mode = 4; pad[i].press = 0; pad[i].frame = 1; pad_write(i); pad_write(i); d[3] = 1; d[5] = DATA_BUF - 0x200; break;
+	case 6: if (!d[2]) { pad[i].mode = want ? 7 : 4; pad[i].lock = d[4]; pad_write(i); } d[5] = 1; d[3] = 1; break;
 	case 7: case 8: d[3] = d[5] = 1; break;
-	case 9: d[3] = 0x3FFFF; break; case 0xA: d[3] = d[4] = 1; break; case 0xB: d[3] = 1; break;
+	case 9: d[3] = 0x3FFFF; break; case 0xA: pad[i].press = (want & 0xFFF) == 0xFFF; pad_write(i); d[3] = d[4] = 1; break; case 0xB: d[3] = 1; break;
 	case 0xC: d[3] = 2; break; case 0xD: d[3] = 1; break;
 	case 0xE: pad[i].area = 0; d[3] = 1; break; case 0xF: pad[0].area = pad[1].area = 0; d[3] = 1; break;
 	case 0x10: pad_stat = d[4]; { u32 o[32] = { 1, 1, 1 }; ee_copy(pad_stat, o, 128); ee_copy(pad_stat + 128, o, 128); } d[3] = 1; break;
 	case 0x12: d[3] = 0x400; break;
-	case 0x80: d[5] = 0; { u32 act = d[3]; (void)act; } break; case 0x81: d[5] = 0; break;
-	case 0x82: { static const u16 table[2] = { 4, 7 }; u32 what = d[3], k = d[4]; d[5] = !pads[i].there ? 0 : what == 1 ? pad[i].mode : what == 2 ? pad[i].mode : what == 3 ? (pad[i].mode == 7) : k == ~0u ? 2 : k < 2 ? table[k] : 0; } break;
+	case 0x80: case 0x81: d[5] = 0; break;
+	case 0x82: { static const u16 table[2] = { 4, 7 }; u32 what = want, k = d[4]; d[5] = !pads[i].there ? 0 : what == 1 ? pad[i].mode : what == 2 ? pad[i].mode : what == 3 ? (pad[i].mode == 7) : k == ~0u ? 2 : k < 2 ? table[k] : 0; } break;
 	}
 }
 
@@ -230,15 +232,29 @@ static void srv_mc(u32 fn, u32 *d, u32 size) {
 }
 
 /* ---- the drive: reads the sectors of an image, if the game has one */
-int find_on_disc(const char *name, u32 *o) {     /* o: sector, size, name[16] */
-	u8 s[2048]; char p[256], *q = p; path_of(name, p); if (!fs_sector(16, 1, s) || memcmp(s + 1, "CD001", 5)) return 0;
-	u32 lba = *(u32 *)(s + 158), len = *(u32 *)(s + 166);
+/* joliet: discs made on a PC keep the real names in a second list, in letters of 16 bits; those of the first are mangled */
+static int find_in(const char *name, u32 *o, u32 lba, u32 len, int joliet) {
+	u8 s[2048]; char p[256], *q = p; path_of(name, p);
 	for (;;) {
 		char part[64]; int n = 0; while (*q == '/') q++; while (*q && *q != '/' && n < 63) part[n++] = *q++; part[n] = 0; while (*q == '/') q++; int hit = 0;
-		for (u32 k = 0; k < len && !hit; k += 2048, lba++) { if (!fs_sector(lba, 1, s)) return 0; for (u32 i = 0; i < 2048 && s[i]; i += s[i]) { int l = s[i + 32]; if (l > 2 && s[i + 33 + l - 2] == ';') l -= 2; if (l == n && !strncasecmp((char *)s + i + 33, part, n)) { lba = *(u32 *)(s + i + 2); len = *(u32 *)(s + i + 10); hit = 1; break; } } if (hit) break; }
+		for (u32 k = 0; k < len && !hit; k += 2048, lba++) {
+			if (!fs_sector(lba, 1, s)) return 0;
+			for (u32 i = 0; i < 2048 && s[i]; i += s[i]) {
+				int l = s[i + 32]; char w[112]; const char *is = (char *)s + i + 33; if (joliet) { if (l > 220) continue; l /= 2; for (int j = 0; j < l; j++) w[j] = s[i + 34 + j * 2]; is = w; }
+				if (l > 2 && is[l - 2] == ';') l -= 2; if (l == n && !strncasecmp(is, part, n)) { lba = *(u32 *)(s + i + 2); len = *(u32 *)(s + i + 10); hit = 1; break; }
+			}
+			if (hit) break;
+		}
 		if (!hit) return 0;
 		if (!*q) { o[0] = lba; o[1] = len; memset(o + 2, 0, 24); snprintf((char *)(o + 2), 16, "%.12s;1", part); return 1; }
 	}
+}
+int find_on_disc(const char *name, u32 *o) {     /* o: sector, size, name[16] */
+	for (u32 k = 16; k < 20; k++) {
+		u8 s[2048]; if (!fs_sector(k, 1, s) || memcmp(s + 1, "CD001", 5) || (s[0] != 1 && s[0] != 2)) return 0;
+		if (find_in(name, o, *(u32 *)(s + 158), *(u32 *)(s + 166), s[0] == 2)) return 1;
+	}
+	return 0;
 }
 static void srv_cd(u32 sid, u32 fn, u32 *d, u32 size) {
 	switch (sid) {
@@ -399,6 +415,7 @@ static void call(u32 sid, u32 fn, u32 *d, u32 size) {
 	case 0x870884D: case 0x870884E: srv_audsrv(fn, d, size); return;
 	case 0x80000701: srv_sdr(fn, d, size); return; case 0x80068000: srv_ps2snd(fn, d, size); return;
 	case 0xB0110C5: srv_sjpcm(fn, d, size); return;
+	case 0x80000900: if (fn == 5) d[0] = d[1] = 0x310; else d[1] = fn != 3; return;      /* all of them in one; 5: the version */
 	case 0x80000901: case 0x80000902: d[1] = 1; return; case 0x80000903: d[1] = 0; return;
 	}
 	if (talk) say("call %d of server %08X: %08X %08X %08X", fn, sid, d[0], d[1], d[2]);
@@ -420,7 +437,7 @@ static void command(const u32 *w) {
 	case 0x80000001: iopk_command(w, 16); break;
 	case 0x80000002: if (!w[3]) ee_buf = w[4]; else { u32 *p = packet(0x80000001, 6); p[4] = 0; p[5] = 1; } break;
 	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; later.at = later.n = 0; ee_buf = 0; ready = 1; iopk_reset(); ring_start(2, 0, 0, 0); memset(&back, 0, sizeof back); pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
-	case 0x80000008: if (w[7] == BACK_BUF + 64) back_end(w); else if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
+	case 0x80000008: if (iopk_answered(w)) break; if (w[7] == BACK_BUF + 64) back_end(w); else if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
 	case 0x80000009: { u32 sid = w[8], sd, b1, b2; int k = 0; if (iopk_bind(sid, &sd, &b1, &b2)) { answer(w, 0x80000009, sd, b1, b2); break; } static u32 asked; static int often; if (sid != asked) { asked = sid; often = 0; } if (iopk_any() && !ours(sid) && ++often < 20) { answer(w, 0x80000009, 0, 0, 0); break; }      /* perhaps its module only starts */ while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
 	case 0x8000000A: {
 		if (iopk_call(w)) break; called = w; deferred = 0; /* only used in here */

@@ -15,6 +15,7 @@ static struct { int count, most, first; u32 attr, option; s16 q[2]; u8 used; u16
 static struct { u32 f, arg, gp; s16 next; u8 used, off; } hand[HANDLERS]; static s16 intc_list[16], dmac_list[16];
 static struct { u64 when; u32 f, arg, gp, time; } alarms[64];
 static struct { u64 when; void (*f)(u32); u32 x; } later[32]; static int nlater;
+#define TABLE_AT 0x80075000u                        /* the list of the system calls, as programs see it */
 static int in_handler, returned; u32 vsync_flag[2]; static u32 user_call[256], gs_imr = 0xFF00, heap_end;
 
 /* ---- queues of threads */
@@ -191,8 +192,11 @@ void kernel_syscall(void) {
 	case 0x47: case 0x48: if (a < SEMAS && sema[a].used) { u32 *q = &M32(b); q[0] = sema[a].count; q[1] = sema[a].most; q[2] = sema[a].first; q[3] = sema[a].waiting; q[4] = sema[a].attr; q[5] = sema[a].option; r = a; } else r = -1; break;
 	case 0x4B: M32(a) = 1 << 4 | 2 << 13 | 1 << 16; break;
 	case 0x6F: { u8 *p = at(a); for (u32 i = 0; i < b; i++) p[i] = 0; } break;
-	case 0x5A: if (a < 0x80000000) { u8 *p = at(a), *q = at(b); if (p && q) memmove(p, q, c); } break;           /* Copy: what is meant for the kernel has no use here */
-	case 0x5B: r = 0x80075000 + a * 4; break;
+	case 0x5A:                                      /* Copy. Libraries change the list of the system calls with it. What else is meant for the kernel has no use here */
+		if (b - TABLE_AT < 1024 && a < 0x80000000) { u32 *p = (u32 *)at(a); if (p && c == 4) *p = user_call[(b - TABLE_AT) / 4]; } else if (a - TABLE_AT < 1024) { const u32 *p = (const u32 *)at(b); if (p && b < 0x80000000 && c == 4) user_call[(a - TABLE_AT) / 4] = *p; }
+		else if (a < 0x80000000 && b < 0x80000000) { u8 *p = at(a), *q = at(b); if (p && q) memmove(p, q, c); } break;
+	case 0x83: r = 0; for (u32 i = 0; i < 256; i++) if (user_call[i] == c && c && TABLE_AT + i * 4 >= a && TABLE_AT + i * 4 < b) { r = TABLE_AT + i * 4; break; } break;      /* where is this in the kernel: they look for that list, with a function that they have put into it */
+	case 0x5B: r = TABLE_AT + a * 4; break;
 	case 0x5C: case 0x5D: case 0x5E: case 0x5F: { s16 *l = n < 0x5E ? intc_list : dmac_list; (void)l; if (b < HANDLERS) hand[b].off = n & 1; r = 1; } break;
 	case 0x63: case 0x67: r = a == C0_COUNT ? (s32)now() : (s32)cpu.cop0[a & 31]; break;
 	case 0x64: case 0x68: if (a == 2 || a == 1) cpu_forget(); break;

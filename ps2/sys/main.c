@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "dc.h"
+#include "film.h"
 #include "../../saturn/sys/pack.h"
 #ifndef KEYS
 #define KEYS ""
@@ -110,7 +111,8 @@ int mem_init(void) {
 void mem_clear(void) { pages_back(); }
 
 /* ---- time */
-u64 now(void) { const u64 ns = timer_ns_gettime64(); return (ns >> 16) * 19327 + ((ns & 65535) * 38654 >> 17); }      /* 294.912 MHz: 0.294912 x 65536 = 19327.35 */
+static u64 stood;                                   /* for so long the PS2 stood still: while a film was playing */
+u64 now(void) { const u64 ns = timer_ns_gettime64() - stood; return (ns >> 16) * 19327 + ((ns & 65535) * 38654 >> 17); }      /* 294.912 MHz: 0.294912 x 65536 = 19327.35 */
 void idle(u64 until) { for (;;) { const s64 t = (s64)(until - now()); if (t <= 0) return; if (t > EE_HZ / 400) thd_sleep(1); } }
 
 /* ---- programs on the disc: PS2.LST has FOLDER|PROGRAM|TITLE for each */
@@ -176,6 +178,20 @@ static struct { int fd, m; u32 at, size, have_at, have, base; u8 kind; } file[OP
 static u8 *have; static int have_of = -1;           /* 32 KB of the file that was read last: programs like to read in small pieces */
 #define HAVE 32768u
 static void path_to(const char *name, char *o) { snprintf(o, 300, "%s/%s", root, name); char *e = o + strlen(o); while (e > o && e[-1] == '/') *--e = 0; }
+/* Sectors of DISC.ISO, where they are in the file or not. What came, in bytes */
+static void map_load(void) {
+	static u32 *map; free(map); map = NULL; image_map(NULL, 0); char p[300]; path_to("DISC.MAP", p); const int fd = open(p, O_RDONLY); if (fd < 0) return;
+	const int n = lseek(fd, 0, SEEK_END); lseek(fd, 0, SEEK_SET); if (n > 0 && n < 128 << 10 && (map = memalign(32, n + 31)) && read(fd, map, n) == n) image_map(map, n); close(fd);
+}
+static int image_read(int fd, u32 sector, u8 *to, u32 n) {
+	u32 got = 0;
+	while (n) {
+		u32 k = (n + 2047) / 2048; const u32 at_ = image_at(sector, &k); if (!k) break; u32 b = k * 2048; if (b > n) b = n;
+		if (at_ == ~0u) memset(to, 0, b); else { if (lseek(fd, at_ * 2048, SEEK_SET) < 0) break; const int r = read(fd, to, b); if (r <= 0) break; if ((u32)r < b) { got += r; break; } }
+		got += b; to += b; n -= b; sector += k;
+	}
+	return got;
+}
 int ps2_open(const char *name, int flags) {
 	int i = 1; while (i < OPEN && file[i].kind) i++; if (i == OPEN || (name[0] == '@' && name[1] == 'n')) return -1;
 	if (name[0] == '@') {
@@ -186,34 +202,64 @@ int ps2_open(const char *name, int flags) {
 	if (fd < 0) {
 		if (image == -2 || !strcmp(name, "DISC.ISO") || !find_on_disc(name, on)) return -1; while (i < OPEN && file[i].kind) i++; if (i == OPEN) return -1; file[i].base = 0;      /* the image may have taken the place */
 		path_to("DISC.ISO", p); fd = open(p, O_RDONLY); if (fd < 0) return -1;
-		file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].base = on[0] * 2048; file[i].size = on[1]; file[i].have = 0; return i;
+		file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].base = on[0]; file[i].size = on[1]; file[i].have = 0; return i;
 	}
 	 struct stat st; if (!fstat(fd, &st) && S_ISDIR(st.st_mode)) { close(fd); return -1; }
-	file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].size = lseek(fd, 0, SEEK_END); file[i].have = 0; return i;
+	file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].size = lseek(fd, 0, SEEK_END); file[i].have = 0; if (!strcmp(name, "DISC.ISO")) { map_load(); if (image_sectors()) file[i].size = image_sectors() > 0x1FFFFF ? ~2047u : image_sectors() * 2048; } return i;
 }
 static int disc_get(int f, u8 *to, u32 n) {         /* through a place without the MMU: the drive sends to addresses of its own */
 	if (!have && !(have = memalign(32, HAVE))) return -1; u32 got = 0; if (file[f].at >= file[f].size) return 0; if (n > file[f].size - file[f].at) n = file[f].size - file[f].at;
 	while (n) {
 		if (have_of != f || file[f].at - file[f].have_at >= file[f].have) {
-			file[f].have_at = file[f].at & ~2047u; have_of = f; lseek(file[f].fd, file[f].base + file[f].have_at, SEEK_SET); int r = read(file[f].fd, have, HAVE); file[f].have = r < 0 ? 0 : r; if (file[f].at - file[f].have_at >= file[f].have) break;
+			file[f].have_at = file[f].at & ~2047u; have_of = f; int r; if (file[f].base || f == image) r = image_read(file[f].fd, file[f].base + file[f].have_at / 2048, have, HAVE); else { lseek(file[f].fd, file[f].have_at, SEEK_SET); r = read(file[f].fd, have, HAVE); } file[f].have = r < 0 ? 0 : r; if (file[f].at - file[f].have_at >= file[f].have) break;
 		}
 		u32 o = file[f].at - file[f].have_at, k = file[f].have - o; if (k > n) k = n; memcpy(to, have + o, k); to += k; n -= k; got += k; file[f].at += k;
 	}
 	return got;
 }
 static int disc_read(int f, u8 *to, u32 n) {        /* of an image it is known where it comes from */
-	const u32 from = file[f].base + file[f].at; origin_before(to, n); const int r = disc_get(f, to, n); if (r > 0 && (file[f].base || f == image)) origin_read(to, r, from / 2048, from % 2048); return r;
+	const u32 from = file[f].at; origin_before(to, n); const int r = disc_get(f, to, n); if (r > 0 && (file[f].base || f == image)) { origin_read(to, r, file[f].base + from / 2048, from % 2048); if (!(from % 2048)) film_look(file[f].base + from / 2048, r); } return r;
 }
 /* Called when a program is in the middle of anything, also of the functions above: has its own file and its own place for what does not begin with a sector */
 int disc_part(u32 sector, u32 byte, u8 *to, u32 n) {
 	static int fd = -1; static u8 part[8192] __attribute__((aligned(32))); if (fd < 0) { char p[300]; path_to("DISC.ISO", p); fd = open(p, O_RDONLY); if (fd < 0) return 0; }
 	for (int k = 0; n; ) {
-		const int whole = !byte && !((u32)to & 31) && n >= 2048; const u32 most = whole ? n & ~2047u : sizeof part; if (lseek(fd, sector * 2048, SEEK_SET) < 0) return 0;
-		const int r = read(fd, whole ? to : part, most); if (r < 2048) { if (++k == 4) return 0; continue; }
+		const int whole = !byte && !((u32)to & 31) && n >= 2048; const u32 most = whole ? n & ~2047u : sizeof part; const int r = image_read(fd, sector, whole ? to : part, most); if (r < 2048) { if (++k == 4) return 0; continue; }
 		u32 g = whole ? (u32)r & ~2047u : ((u32)r & ~2047u) - byte; if (g > n) g = n; if (!whole) memcpy(to, part + byte, g); to += g; n -= g; byte += g; sector += byte / 2048; byte %= 2048;
 	}
 	return 1;
 }
+u32 held(void);
+/* ---- what film.c needs: a thread reads in advance */
+#define AHEAD 4                                     /* pieces of 32 KB */
+static struct { int fd; volatile int stop; u8 *ring; u32 n, want; volatile u32 in, out; kthread_t *t; u64 since; } film_ = { .fd = -1 };
+static void *film_reads(void *a) {
+	for (u32 left = film_.want; left && !film_.stop;) {
+		if (film_.in - film_.out > (AHEAD - 1) * HAVE) { thd_sleep(5); continue; } const u32 n = left < HAVE ? left : HAVE; int r = 0;
+		for (int k = 0; k < 4 && r <= 0; k++) r = read(film_.fd, film_.ring + film_.in % (AHEAD * HAVE), (n + 2047) & ~2047); if (r <= 0) break; if ((u32)r > n) r = n; if ((u32)r < n && r % 2048) break; film_.in += r; left -= r;
+		if (r % HAVE && left) { lseek(film_.fd, 0, SEEK_CUR); break; }
+	}
+	film_.n = film_.in; film_.stop = 2; (void)a; return NULL;
+}
+u8 *film_begin(u32 at_, u32 n) {
+	char p[300]; path_to("DISC.ISO", p); film_.fd = open(p, O_RDONLY); if (film_.fd < 0) return NULL; film_.since = timer_ns_gettime64(); sound_film(1); video_film(1); const int pages = (FILM_ROOM + AHEAD * HAVE) >> 16; u8 *room = pages_lend(pages);
+	if (!room || lseek(film_.fd, at_ * 2048, SEEK_SET) < 0) { if (room) pages_returned(); close(film_.fd); sound_film(0); video_film(0); return NULL; }
+	film_.ring = room + FILM_ROOM; film_.in = film_.out = film_.n = 0; film_.stop = 0; film_.want = n; film_.t = thd_create(0, film_reads, NULL); return room;
+}
+void film_end(void) {
+	film_.stop |= 1; thd_join(film_.t, NULL); close(film_.fd); sound_film(0); video_film(0); pages_returned(); while (held() & (CONT_START | CONT_A)) thd_sleep(10); sound_pause(0); stood += timer_ns_gettime64() - film_.since;
+}
+int film_more(u8 *to, u32 n) {
+	const u32 is = film_.in - film_.out; if (!is) return film_.stop && film_.in == film_.out ? -1 : 0; const u32 at_ = film_.out % (AHEAD * HAVE); if (n > is) n = is; if (n > AHEAD * HAVE - at_) n = AHEAD * HAVE - at_; memcpy(to, film_.ring + at_, n); film_.out += n; return n;
+}
+u64 film_us(void) { return timer_us_gettime64(); }
+#ifdef PROFILE
+static void profile(void);
+#else
+#define profile() ((void)0)
+#endif
+int film_wait(void) { profile(); static u32 was; const u32 h = held() & (CONT_START | CONT_A), now_ = h & ~was; was = h; thd_sleep(2); return now_ != 0; }
+
 int ps2_read(int f, void *to, u32 n) {
 	if (file[f].kind == 1) return disc_read(f, to, n);
 	struct MFile *m = &mfile[file[f].m]; if (file[f].at >= m->n) return 0; if (n > m->n - file[f].at) n = m->n - file[f].at; memcpy(to, m->p + file[f].at, n); file[f].at += n; return n;
@@ -238,7 +284,7 @@ int fs_list(const char *name, int i, FsEntry *e) {
 	path_to(name, p); if (!d || strcmp(p, last) || i != next) { if (d) closedir(d); d = opendir(p); if (!d) return -1; strcpy(last, p); next = 0; for (int k = 0; k < i;) { struct dirent *x = readdir(d); if (!x) return 0; if (x->d_name[0] != '.') k++; } next = i; }
 	struct dirent *x; do x = readdir(d); while (x && x->d_name[0] == '.'); if (!x) { closedir(d); d = NULL; return 0; } next++; snprintf(e->name, 64, "%s", x->d_name); strncat(p, "/", 299 - strlen(p)); strncat(p, x->d_name, 299 - strlen(p)); struct stat t; memset(&t, 0, sizeof t); stat(p, &t); e->folder = x->d_type == DT_DIR || S_ISDIR(t.st_mode); e->size = e->folder ? 0 : t.st_size; return 1;
 }
-int fs_sector(u32 sector, int n, void *to) { if (image == -1 && (image = ps2_open("DISC.ISO", FS_READ)) < 0) image = -2; if (image < 0) return 0; ps2_seek(image, sector * 2048, 0); return disc_read(image, to, n * 2048) == n * 2048; }
+int fs_sector(u32 sector, int n, void *to) { if (image == -1 && (image = ps2_open("DISC.ISO", FS_READ)) < 0) image = -2; if (image < 0) return 0; file[image].at = sector * 2048; return disc_read(image, to, n * 2048) == n * 2048; }
 
 /* ---- settings */
 static struct { char id[4]; u8 smooth, shoulders; } set = { "P2A1", 1, 0 };
@@ -247,7 +293,7 @@ static void set_save(void) { card_save("PS2SET", T("Settings", "Einstellungen"),
 
 /* ---- controllers: A cross, B circle, X square, Y triangle; the left shoulder with Start: Select; both with Start: the menu */
 static cont_state_t *state_of(int player) { int k = 0; for (int p = 0; p < 4; p++) { maple_device_t *d = maple_enum_dev(p, 0); if (d && d->info.functions & MAPLE_FUNC_CONTROLLER && k++ == player) return maple_dev_status(d); } return NULL; }
-static u32 held(void) {
+u32 held(void) {
 	cont_state_t *c = state_of(0); if (!c) return 0; u32 b = c->buttons; if (c->ltrig > 90) b |= 1 << 16; if (c->rtrig > 90) b |= 1 << 17;
 	if (c->joyx < -64) b |= CONT_DPAD_LEFT; if (c->joyx > 64) b |= CONT_DPAD_RIGHT; if (c->joyy < -64) b |= CONT_DPAD_UP; if (c->joyy > 64) b |= CONT_DPAD_DOWN; return b;
 }

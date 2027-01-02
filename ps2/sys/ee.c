@@ -401,7 +401,7 @@ void ee_run(void) {
 		else if (c == 17 && RS == 8) { take = cpu.cc == (RT & 1); likely_ = RT & 2; }
 		else if (c == 18 && RS == 8) { take = (vu[1].running != 0) == (RT & 1); likely_ = RT & 2; }
 		else if (c == 16 && RS == 8) { take = 1 == (RT & 1); likely_ = RT & 2; }                  /* BC0T: a DMA is complete */
-		else if (c == 16 && RS == 16 && (op & 63) == 24) { cpu.cop0[C0_STATUS] &= ~2u; cpu.pc = cpu.cop0[C0_EPC]; continue; }
+		else if (c == 16 && RS == 16 && (op & 63) == 24) { if (cpu.cop0[C0_STATUS] & 4) { cpu.cop0[C0_STATUS] &= ~4u; cpu.pc = cpu.cop0[30]; } else { cpu.cop0[C0_STATUS] &= ~2u; cpu.pc = cpu.cop0[C0_EPC]; } continue; }      /* 4: libraries come to the kernel's rights for a moment that way */
 		if (take < 0) { ee_op(op); cpu.pc = pc + 4; continue; }
 		if (take || !likely_) { cpu.left--; ee_op(code[1]); }
 		cpu.pc = take ? to : pc + 8;

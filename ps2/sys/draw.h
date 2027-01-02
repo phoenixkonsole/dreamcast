@@ -8,7 +8,7 @@ typedef struct { u32 flags; float x, y, z, u, v; u32 argb, oargb; } Corner;
 enum { L_OPAQUE, L_CUT, L_BLEND, LISTS };           /* drawn one after the other; L_CUT leaves out what has little alpha */
 enum { F_ALWAYS, F_NEARER, F_NEAR_OR_SAME, F_NEVER };   /* depth: when a point is drawn */
 enum { B_ZERO, B_ONE, B_ALPHA, B_REST, B_DARK, B_COLOUR };  /* factors of the new point and the one that is there; B_REST: 1 - alpha */
-enum { T_NONE, T_1555, T_4444, T_565 };
+enum { T_NONE, T_1555, T_4444, T_565, T_YUV };     /* T_YUV: two points share their colour; only for films */
 typedef struct {
 	s16 tex;                            /* -1: none */
 	u8 list, depth, write;

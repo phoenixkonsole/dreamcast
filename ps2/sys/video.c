@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "draw.h"
+#include "film.h"
 #include "dc.h"
 
 int video_smooth = 1; struct Video video_stats;
@@ -90,7 +91,7 @@ static void head(u32 *h, const Look *l) {
 	h[2] = (u32)factor[0][l->src] << 29 | (u32)factor[1][l->dst] << 26 | 2 << 22 | (l->list != L_OPAQUE) << 20 | (!l->texalpha) << 19  | l->clamp_u << 16 | l->clamp_v << 15 | smooth << 13
 	     | 1 << 8 | (l->plain ? 0 : 3) << 6 | (t ? (tex[l->tex].lw - 3) << 3 | (tex[l->tex].lh - 3) : 0);
 	if (l->list == L_OPAQUE || l->list == L_CUT) h[2] = (h[2] & 0x03FFFFFF) | 1u << 29;
-	static const u8 form[4] = { 0, 0, 2, 1 };
+	static const u8 form[5] = { 0, 0, 2, 1, 3 };
 	h[3] = t ? (u32)form[tex[l->tex].format] << 27 | (u32)tex[l->tex].flat << 26 | ((u32)tex[l->tex].p & 0x7FFFFF) >> 3 : 0;
 	h[4] = h[5] = h[6] = h[7] = 0;
 }
@@ -185,6 +186,31 @@ void draw_clear(void) { clear(); }
 void draw_show(void) { picture(); }
 void video_again(void) {                            /* the menu, before a plain ground */
 	clear(); Look l = { .tex = -1, .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE }; draw_look(&l); rect(0, 0, 640, 480, 0, 0, 0, 0, 0xFF101830); picture(); clear();
+}
+/* films: two pictures, one is made while the other is seen. The PowerVR takes brightness and colour as they are, but all of it from 0 to 255 */
+static int film[2] = { -1, -1 }, film_now, film_w, film_h; static u32 bright[2][256], tint[2][256];      /* at their places: blue and first point, red and second */
+int video_film(int on) {
+	for (int i = 0; i < 2; i++) { draw_free(film[i]); film[i] = -1; } clear(); film_w = 0; if (!on) return 1;
+	for (int i = 0; i < 256; i++) { int v = ((i - 16) * 298 + 128) >> 8; v = v < 0 ? 0 : v > 255 ? 255 : v; bright[0][i] = v << 8; bright[1][i] = (u32)v << 24; v = 128 + ((i - 128) * 291 >> 8); v = v < 0 ? 0 : v > 255 ? 255 : v; tint[0][i] = v; tint[1][i] = v << 16; } return 1;
+}
+void film_picture(const Plane *p, int w, int h, int line) {
+	if (w != film_w || h != film_h) {
+		video_film(1); film_w = w; film_h = h;
+		for (int i = 0; i < 2; i++) { const int tall = h > 256 ? 512 : 256; film[i] = draw_texture(-1, 512, tall == 512 ? 256 : tall, T_YUV); if (tall == 512 && film[i] >= 0) { draw_free(film[i]); film[i] = -1; pvr_ptr_t q = spares ? place(18) : NULL; if (q) { film[i] = spare[--spares]; tex[film[i]].p = q; tex[film[i]].lw = tex[film[i]].lh = 9; tex[film[i]].used = 1; tex[film[i]].format = T_YUV; } } if (film[i] >= 0) tex[film[i]].flat = 1; }
+	}
+	const int i = film[film_now]; if (i < 0 || w > 512) return; 
+	for (int y = 0; y < h; y++) {
+		u32 *q = sq_open((u32)tex[i].p + y * 1024); const u32 *s = (const u32 *)(p->y + y * line); const u8 *u = p->c[0] + (y >> 1) * (line >> 1), *v = p->c[1] + (y >> 1) * (line >> 1);
+		for (int x = 0; x < w; x += 16, q += 8) {
+			if (!(x & 16)) { __builtin_prefetch(s + 8); if (!(x & 32)) { __builtin_prefetch(u + 32); __builtin_prefetch(v + 32); } }
+			for (int k = 0; k < 8; k += 2) { const u32 w = *s++; q[k] = tint[0][u[0]] | bright[0][w & 255] | tint[1][v[0]] | bright[1][w >> 8 & 255]; q[k + 1] = tint[0][u[1]] | bright[0][w >> 16 & 255] | tint[1][v[1]] | bright[1][w >> 24]; u += 2; v += 2; } __asm__("pref @%0" : : "r"(q) : "memory");
+		}
+		sq_close();
+	}
+}
+void film_show(void) {
+	clear(); Look l = { .tex = film[film_now], .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE, .smooth = 1, .clamp_u = 1, .clamp_v = 1, .plain = 1 }; if (l.tex < 0) return; const int smooth = video_smooth; video_smooth = 1;
+	draw_look(&l); rect(0, 0, 640, 480, .5f / 512, .5f / (1 << tex[l.tex].lh), (film_w - 1) / 512.f, (film_h - 1) / (float)(1 << tex[l.tex].lh), ~0u); picture(); clear(); video_smooth = smooth; film_now ^= 1;
 }
 void video_reset(void) { clear(); }
 int video_init(void) {

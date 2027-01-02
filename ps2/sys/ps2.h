@@ -124,6 +124,8 @@ extern int iop_mode; void iop_syscall(void); void iop_run(void); u64 iop_due(voi
 int find_on_disc(const char *name, u32 *o);  /* iop.c, in an image of a disc: sector, size, name[16] */
 int fs_open(const char *name, int flags); int fs_read(int f, void *to, u32 n); int fs_write(int f, const void *s, u32 n); int fs_seek(int f, s32 to, int how); void fs_close(int f);
 typedef struct { char name[64]; u32 size; u8 folder; } FsEntry; int fs_list(const char *name, int i, FsEntry *e);   /* 1: there is an entry i */
+int image_map(const u32 *p, u32 n); u32 image_sectors(void), image_at(u32 sector, u32 *n);      /* origin.c: images without films */
+int image_film(u32 sector, u32 *at, u32 *bytes);
 int fs_sector(u32 sector, int n, void *to);                     /* of the image of a CD; 0: there is none */
 enum { FS_READ = 1, FS_WRITE = 2, FS_CREATE = 4, FS_TRUNC = 8, FS_APPEND = 16 };
 

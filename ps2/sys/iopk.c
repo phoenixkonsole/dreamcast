@@ -19,7 +19,7 @@
 #define IRQ_STACK (IOP_AT + 0x1F7FF0)
 enum { X_RET = 0xFFFF, X_EXIT = 0xFFFE, X_STARTED = 0xFFFD, X_RPC = 0xFFFC, X_RPC_DONE = 0xFFFB };
 enum { FREE_, DORMANT, READY, WAIT };
-enum { W_NONE, W_SLEEP, W_DELAY, W_SEMA, W_EVENT, W_VBLANK, W_CD, W_TRANS, W_RPC };
+enum { W_NONE, W_SLEEP, W_DELAY, W_SEMA, W_EVENT, W_VBLANK, W_CD, W_TRANS, W_RPC, W_ASK };
 typedef struct { u8 state, prio, first, wait, off, gone, suspended; u16 id; u32 seq, wakeups, func, stack, size, attr, option, gp, bits, mode, res; u64 when; u32 r[32], lo, hi, pc; } Thread;
 static Thread th[THREADS]; static int me, in_irq, off, returned; static u32 seq;                /* me: the thread in the registers; off: interrupts are */
 int iop_mode;
@@ -156,7 +156,7 @@ static const struct { const char *name; u64 has; } libs[] = {
 #define F(n) (1ull << (n))
 #define TO(a, b) ((~0ull >> (63 - (b))) & (~0ull << (a)))
 	{ "thbase", TO(4, 47) }, { "thsemap", TO(4, 12) }, { "thevent", TO(4, 14) }, { "intrman", TO(4, 9) | F(17) | F(18) | F(23) }, { "sysmem", TO(4, 10) | F(14) }, { "loadcore", TO(4, 12) }, { "stdio", F(4) | F(5) | F(6) | F(7) },
-	{ "sysclib", TO(6, 14) | TO(16, 17) | TO(19, 23) | TO(25, 30) | F(32) | F(34) | F(36) | F(38) }, { "sifman", TO(4, 8) | F(29) | F(32) }, { "sifcmd", TO(4, 14) | F(17) | TO(19, 25) | F(32) }, { "ioman", TO(4, 8) | TO(20, 21) }, { "cdvdman", ~0ull }, { "libsd", TO(4, 27) },
+	{ "sysclib", TO(6, 14) | TO(16, 17) | TO(19, 23) | TO(25, 30) | F(32) | F(34) | F(36) | F(38) }, { "sifman", TO(4, 8) | F(29) | F(32) }, { "sifcmd", TO(4, 18) | TO(19, 25) | F(32) }, { "ioman", TO(4, 8) | TO(20, 21) }, { "cdvdman", ~0ull }, { "libsd", TO(4, 33) },
 	{ "vblank", TO(4, 9) }, { "timrman", F(4) | F(6) | TO(20, 24) }, { "modload", 0 }, { "heaplib", 0 } };
 #define LIBS (int)(sizeof libs / sizeof *libs)
 enum { L_THREAD, L_SEMA, L_EVENT, L_INTR, L_MEM, L_CORE, L_STDIO, L_C, L_SIF, L_CMD, L_IO, L_CD, L_SD, L_VBLANK, L_TIMER };
@@ -179,7 +179,7 @@ static u32 threads_call(int f) {
 	case 25: case 26: if (!good(a)) return -407; if (th[a].state == DORMANT) return -413; if (th[a].state == WAIT && (th[a].wait == W_SLEEP || th[a].wait == W_RPC)) wake(a, 0); else th[a].wakeups++; return 0;
 	case 27: case 28: { const int t = a ? (int)a : me; if (!good(t)) return -407; u32 n = th[t].wakeups; th[t].wakeups = 0; return n; }
 	case 29: case 30: if (!good(a)) return -407; th[a].suspended = 1; return 0; case 31: case 32: if (!good(a)) return -407; th[a].suspended = 0; return 0;
-	case 33: if (block(W_DELAY, 0)) th[me].when = now() + cycles_of(a); return 0;
+	case 33: if (block(W_DELAY, 0)) th[me].when = now() + cycles_of(a < 200 ? 200 : a);       /* threads that wait for 0 would keep everything for themselves */ return 0;
 	case 34: { const u64 t = now() / 8; (&IW(a))[0] = (u32)t; (&IW(a))[1] = (u32)(t >> 32); return 0; }
 	case 35: case 36: { int i = 0; while (i < 32 && alarm_[i].f) i++; if (i == 32) return -400; alarm_[i].f = b; alarm_[i].arg = A(2); alarm_[i].g = cpu.lo[gp]; alarm_[i].when = now() + ((u64)(&IW(a))[1] << 32 | (&IW(a))[0]) * 8; return 0; }
 	case 37: case 38: for (int i = 0; i < 32; i++) if (alarm_[i].f == a && alarm_[i].arg == b) { alarm_[i].f = 0; return 0; } return -105;
@@ -228,6 +228,7 @@ static u32 sif_call(int f) {
 	return f == 8 ? (u32)-1 : f == 29 ? 1 : 0;
 }
 static int server_of(u32 sid) { for (int i = 0; i < nservers; i++) if (IW(servers[i]) == sid) return i; return -1; }
+static struct { u32 cd, g; } asks[8];
 static u32 cmd_call(int f) {
 	const u32 a = A(0), b = A(1);
 	switch (f) {
@@ -238,6 +239,11 @@ static u32 cmd_call(int f) {
 		const u32 n = A(2) < MAIL * 4 ? A(2) : MAIL * 4, size = stacked(5); if (size) iop_to_ee(stacked(4), IM(A(3)), size);
 		u32 *w = iop_packet(a, (n + 3) / 4); memcpy(w + 3, &IW(b) + 3, n > 12 ? n - 12 : 0); w[0] = n | size << 8; w[1] = size ? stacked(4) : 0; w[2] = a; iop_soon(600); return 1; }
 	case 17: { u32 *s = &IW(a); memset(s, 0, 68); s[0] = b; s[1] = A(2); s[2] = A(3); s[4] = stacked(4); s[5] = stacked(5); s[16] = stacked(6); if (server_of(b) >= 0) servers[server_of(b)] = a; else if (nservers < 64) servers[nservers++] = a; if (talk) say("iop: server %08X", b); return 0; }
+	case 15: case 16: {                             /* modules ask servers of the main processor. 0 packet  12 mode  20 buffers  28 what runs then  36 server */
+		u32 *c = &IW(a); int k = 0; while (k < 8 && asks[k].cd) k++; if (k == 8) return -1; const u32 mode = A(2); u32 *w = iop_packet(0x80000000 | (f == 15 ? 9 : 10), 16); w[4] = 1; w[5] = a; w[6] = 1; w[7] = a;
+		if (f == 15) { memset(c, 0, 40); w[8] = b; } else { const u32 n = stacked(4); if (n) iop_to_ee(c[5], IM(A(3)), n); c[7] = stacked(7); c[8] = stacked(8); w[8] = b; w[9] = n; w[10] = stacked(5); w[11] = stacked(6); w[12] = 1; w[13] = c[9]; }
+		asks[k].cd = a; asks[k].g = cpu.lo[gp]; iop_soon(600); if (!(mode & 1)) block(W_ASK, k); return 0; }
+	case 18: for (int k = 0; k < 8; k++) if (asks[k].cd == a) return 1; return 0;
 	case 19: { u32 *q = &IW(a); memset(q, 0, 24); q[0] = b; return 0; }
 	case 20: for (int i = 0; i < npending; i++) if (IW(pending[i].w[13] + 64) == a) return pending[i].w[13]; return 0;
 	case 22: cpu.lo[s0] = cpu.hi[s0] = 0; set32(s0, a); set32(sp, cpu.lo[sp] - 32); cpu.pc = STUBS + 24; return 0;
@@ -260,6 +266,13 @@ static void rpc_next(void) {                        /* in the loop of a server, 
 	if (th[me].wakeups) { th[me].wakeups = 0; } block(W_RPC, 0);
 }
 static void rpc_done(void) { const u32 *w = run[me].w, r = cpu.lo[v0]; if (r) words_of("answer", r, w[11]); if (r && w[10] && w[11]) iop_to_ee(w[10], IM(r), w[11]); run[me].used = 0; iop_answer(w, 0x8000000A, 0, 0, 0); iop_when_idle(); cpu.pc = STUBS + 24; }
+int iopk_answered(const u32 *w) {
+	for (int k = 0; k < 8; k++) if (asks[k].cd && asks[k].cd == w[7]) {
+		u32 *c = &IW(w[7]); asks[k].cd = 0; if (w[8] == 0x80000009) { c[9] = w[9]; c[5] = w[10]; c[6] = w[11]; } else raise_(c[7], c[8], 0, asks[k].g);
+		int t; while ((t = waiting(W_ASK, k))) wake(t, 0); cpu.left = 0; return 1;
+	}
+	return 0;
+}
 int iopk_any(void) { return modules; }
 int iopk_bind(u32 sid, u32 *sd, u32 *buf, u32 *cbuf) { const int i = server_of(sid); if (i < 0) return 0; const u32 *s = &IW(servers[i]); *sd = servers[i]; *buf = s[2]; *cbuf = s[5]; return 1; }
 int iopk_call(const u32 *w) { int i = 0; while (i < nservers && servers[i] != w[13]) i++; if (i == nservers || npending == 32) return 0; memcpy(pending[npending++].w, w, 64); rpc_wake(IW(w[13] + 64)); cpu.left = 0; return 1; }
@@ -291,6 +304,7 @@ static u32 sd_call(int f) {
 	case 4: return 0; case 5: case 7: case 9: iop_sd(f, a & 0xFFFF, b); return 0; case 6: case 8: case 10: return iop_sd(f, a & 0xFFFF, 0);
 	case 11: case 12: case 23: case 24: case 25: return 0;
 	case 13: { static const u16 half[12] = { 4096, 4340, 4598, 4871, 5161, 5468, 5793, 6137, 6502, 6889, 7298, 7732 }; const int n = (int)A(2) - (int)a; int o = n >= 0 ? n / 12 : -((11 - n) / 12), k = n - o * 12; u32 p = half[k]; return o >= 0 ? (p << o) & 0xFFFF : p >> -o; }
+	case 30: tr[a & 1].busy = blk[a & 1].on = 0; return 0; case 28: case 29: case 31: case 32: case 33: return 0;
 	case 14: return 60 << 8;
 	case 15: case 16: { const u16 *p = IM(a); u32 *r = b ? &IW(b) : NULL; for (u32 i = 0; i < A(2); i++, p += 4) { u32 v = 0; const u32 e = p[1], x = *(const u32 *)(p + 2); switch (p[0]) { case 1: iop_sd(5, e, x & 0xFFFF); break; case 2: v = iop_sd(6, e, 0); break; case 3: iop_sd(7, e, x); break; case 4: v = iop_sd(8, e, 0); break; case 5: iop_sd(9, e, x); break; case 6: v = iop_sd(10, e, 0); break; } if (r) r[i] = v; } return A(2); }
 	case 17: { const u32 n = stacked(4); if (talk) say("iop: to the sound memory: %05X, %u bytes%s", A(3), n, b & 1 ? ", back" : ""); if (b & 1) memcpy(IM(A(2)), spu_mem() + (A(3) & 0x1FFFF0), n); else iop_spu_send(A(2) & 0x1FFFFF, A(3), n); tr[c].busy = 1; tr[c].until = now() + (u64)n * 30 + 2000; return n; }
@@ -399,7 +413,7 @@ int iopk_load(const char *name, const u8 *d, u32 n, const char *args, u32 nargs,
 }
 void iopk_vblank(void) { if (!modules) return; vb_due = 1; int t; while ((t = waiting(W_VBLANK, 0))) wake(t, 0); while ((t = waiting(W_VBLANK, 1))) { th[t].wait = W_DELAY; th[t].when = now() + FRAME_CYCLES * 22 / 262; } }
 void iopk_reset(void) {
-	memset(th, 0, sizeof th); memset(ob, 0, sizeof ob); memset(alarm_, 0, sizeof alarm_); memset(timer, 0, sizeof timer); memset(vb, 0, sizeof vb); memset(cmds, 0, sizeof cmds); memset(syscmds, 0, sizeof syscmds); memset(sreg, 0, sizeof sreg); memset(starts, 0, sizeof starts); memset(&cd, 0, sizeof cd); memset(tr, 0, sizeof tr); memset(blk, 0, sizeof blk); memset(run, 0, sizeof run);
+	memset(asks, 0, sizeof asks); memset(th, 0, sizeof th); memset(ob, 0, sizeof ob); memset(alarm_, 0, sizeof alarm_); memset(timer, 0, sizeof timer); memset(vb, 0, sizeof vb); memset(cmds, 0, sizeof cmds); memset(syscmds, 0, sizeof syscmds); memset(sreg, 0, sizeof sreg); memset(starts, 0, sizeof starts); memset(&cd, 0, sizeof cd); memset(tr, 0, sizeof tr); memset(blk, 0, sizeof blk); memset(run, 0, sizeof run);
 	me = in_irq = off = returned = nirq = vb_due = nmem = nexports = modules = npending = nservers = mail = 0; seq = 0; iop_mode = 0;
 }
 #ifdef TRACE

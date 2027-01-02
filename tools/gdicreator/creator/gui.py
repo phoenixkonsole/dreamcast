@@ -76,7 +76,7 @@ class App(tk.Tk):
         self.state_text, self.done = ("Ready", ()), 0.0
         self.target = tk.StringVar(value=os.path.join(os.path.expanduser("~"), "DreamcastDiscs"))
         self.formats = {"gdi": tk.BooleanVar(value=True), "cdi": tk.BooleanVar(value=True), "tracks": tk.BooleanVar(value=False)}
-        self.keep = tk.BooleanVar(value=False)
+        self.keep, self.films = tk.BooleanVar(value=False), tk.StringVar(value="own")
         self.frame = self.log = None
         self.lines: list[str] = []
         self.details = False
@@ -411,6 +411,11 @@ class App(tk.Tk):
             Choice(row, look, self.formats[key], text, note).grid(row=0, column=i, sticky="nw", padx=(0, look.px(12)))
         if entry.keep:
             Choice(box, look, self.keep, tr("Keep intermediate files (makes the next run faster)")).pack(fill="x", pady=(look.px(12), 0))
+        if "films" in inspect.signature(getattr(entry.module, "build", lambda: None)).parameters:
+            for i, (which, text, note) in enumerate((("own", "Films: own player", "The emulator plays the films of an ISO image itself, at full speed."),
+                                                     ("short", "Leave out films", "ISO images become smaller: each film ends after half a second."),
+                                                     ("original", "Leave everything as it is", "The program decodes its films itself. That is slow."))):
+                Choice(box, look, self.films, tr(text), tr(note), which).pack(fill="x", pady=(look.px(0 if i else 12), 0))
 
     # ---------------------------------------------------------------- choices of the player
     def pick_any(self):
@@ -542,9 +547,9 @@ class App(tk.Tk):
         self.log["state"] = "disabled"
         self.state_text, self.done = ("Starting …", ()), 0.0
         self.show_state()
-        threading.Thread(target=self.guarded, args=(entry, replace(plan), self.target.get(), formats, self.keep.get()), daemon=True).start()
+        threading.Thread(target=self.guarded, args=(entry, replace(plan), self.target.get(), formats, self.keep.get(), self.films.get()), daemon=True).start()
 
-    def work(self, entry, plan, target, formats, keep):
+    def work(self, entry, plan, target, formats, keep, films="own"):
         """in a thread of its own; talks to the window through self.messages only"""
         put, first, warnings = self.messages.put, 0.0, []
 
@@ -578,6 +583,8 @@ class App(tk.Tk):
             else:
                 if not plan.bare and "accept" in inspect.signature(module.build).parameters:
                     more["accept"] = lambda text: self.accept(text, tr("Licence of the demo"))
+                if "films" in inspect.signature(module.build).parameters:
+                    more["films"] = films
                 made = module.build(source, target, formats, plan.chosen or None, line=line, **more)
         put(("done", made, warnings))
 

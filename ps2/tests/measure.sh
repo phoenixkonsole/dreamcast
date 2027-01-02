@@ -2,7 +2,7 @@
 # measure.sh WORK TAG SECONDS PROGRAM...: builds with STATS, then runs the programs in Flycast, three at a time.
 # WORK is a folder outside of the repository. Leaves WORK/TAG.PROGRAM.log and .png and prints the last line of the statistics.
 # PROGRAM can be DISC.iso:PATH for another program of a disc than the one it starts.
-# FLYCAST, KEYS ("60:start"), WITH ("PROFILE=900"), EVERY (seconds between the pictures).
+# FLYCAST, KEYS ("60:start"), WITH ("PROFILE=900"), EVERY (seconds between the pictures), FILMS (own, short, original: see creator/ps2films.py).
 R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
 set -e; rm -f "$R/build/ps2/dc-measure/main.o"; make -s -j8 -C "$R/ps2" NAME=-measure STATS=1 KEYS="$KEYS" $WITH >/dev/null
@@ -18,7 +18,7 @@ n.FOLDER = f; shutil.copy(sys.argv[3], f + "/1ST_READ.BIN")
 it = n._look(sys.argv[1])
 if sys.argv[4]: it = [it[0]._replace(member=sys.argv[4])]
 n.programs = lambda _: it      # this one, with the files of its folder
-n.build(os.path.dirname(sys.argv[1]), o, ("gdi",), line=lambda *a: None)
+n.build(os.path.dirname(sys.argv[1]), o, ("gdi",), line=lambda *a: None, films=os.environ.get("FILMS", "own"))
 P
 	)
 	FLYCAST=${FLYCAST:-$R/scripts/flycast-flatpak.sh} TAIL=1 timeout $((L+40)) "$R/cromag/tools/shots.sh" "$(ls "$O"/*_GDI/*.gdi | head -1)" "$O/shots" "$L" "${EVERY:-6}" >/dev/null 2>&1 || true
