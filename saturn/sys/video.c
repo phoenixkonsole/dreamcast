@@ -1008,7 +1008,8 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	int plain = incx == 1 && incy == 1 && !i->islinescroll && !i->isverticalscroll;
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
-	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
+	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = lh = 6;       /* it repeats, and so does the texture */
+	if (i->isbitmap && i->cellh == 256) lh = 5;       /* twice the same below each other (Solo Crisis: films whose lines are moved) */
 	/* A camera that goes near and far changes the size again and again, and each time all of it would be made anew: it stays big for a while */
 	const int numbers = numbers_for(l, g), fits = g->size && g->time && g->numbers == numbers && g->lw >= lw && g->lh >= lh;
 	if (fits && (g->lw > lw || g->lh > lh) && !i->isbitmap && frame_no - g->filled < 600) lw = g->lw, lh = g->lh;
