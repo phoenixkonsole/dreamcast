@@ -814,6 +814,13 @@ _new_pool(jit_state_t *_jit)
 		    length * sizeof(jit_node_t *));
 	_jitc->pool.length = length;
     }
+#if __sh__
+    /* Dreamcast: new_node() clears them one by one, as they are needed */
+    _jitc->fresh = malloc(sizeof(jit_node_t) * POOL_NODES);
+    _jitc->fresh_end = _jitc->fresh + POOL_NODES;
+    _jitc->pool.ptr[_jitc->pool.offset++] = _jitc->fresh;
+    return;
+#endif
     jit_alloc((jit_pointer_t *)(_jitc->pool.ptr + _jitc->pool.offset),
 	      sizeof(jit_node_t) * POOL_NODES);
     list = _jitc->pool.ptr[_jitc->pool.offset];
@@ -829,10 +836,21 @@ _new_node(jit_state_t *_jit, jit_code_t code)
 {
     jit_node_t		*node;
 
+#if __sh__
+    if ((node = _jitc->list))
+	_jitc->list = node->next;
+    else {
+	if (_jitc->fresh == _jitc->fresh_end)
+	    new_pool();
+	node = _jitc->fresh++;
+	*node = (jit_node_t){ 0 };
+    }
+#else
     if (_jitc->list == NULL)
 	new_pool();
     node = _jitc->list;
     _jitc->list = node->next;
+#endif
     if (_jitc->synth)
 	node->flag |= jit_flag_synth;
     node->next = NULL;
@@ -899,7 +917,14 @@ jit_new_state(void)
     jit_state_t		*_jit;
 
     jit_alloc((jit_pointer_t *)&_jit, sizeof(jit_state_t));
+#if __sh__
+    /* Dreamcast: the constants are written before they are read, and clearing
+     * their 12 KiB for every block took longer than most other steps */
+    _jitc = malloc(sizeof(jit_compiler_t));
+    memset(_jitc, 0, offsetof(jit_compiler_t, consts.values));
+#else
     jit_alloc((jit_pointer_t *)&_jitc, sizeof(jit_compiler_t));
+#endif
     jit_regset_new(&_jitc->regarg);
     jit_regset_new(&_jitc->regsav);
     jit_regset_new(&_jitc->reglive);
@@ -910,10 +935,12 @@ jit_new_state(void)
 
     jit_alloc((jit_pointer_t *)&_jitc->spill,
 	      _jitc->reglen * sizeof(jit_node_t*));
+#if !__sh__	/* Dreamcast: only for simplify(), which is left out */
     jit_alloc((jit_pointer_t *)&_jitc->gen,
 	      _jitc->reglen * sizeof(jit_int32_t));
     jit_alloc((jit_pointer_t *)&_jitc->values,
 	      _jitc->reglen * sizeof(jit_value_t));
+#endif
 
     jit_alloc((jit_pointer_t *)&_jitc->patches.ptr,
 	      (_jitc->patches.length = 64) * sizeof(jit_patch_t));
@@ -1398,6 +1425,10 @@ _jit_patch(jit_state_t* _jit, jit_node_t *instr)
     jit_patch_at(instr, label);
 }
 
+#if __sh__
+jit_uint32_t		 jit_classified[jit_code_last_code];
+#endif
+
 jit_int32_t
 _jit_classify(jit_state_t *_jit, jit_code_t code)
 {
@@ -1788,6 +1819,10 @@ _jit_classify(jit_state_t *_jit, jit_code_t code)
 	    abort();
     }
 
+#if __sh__
+    /* the highest bit says that it is known; nobody asks for it */
+    jit_classified[code] = mask | 0x80000000;
+#endif
     return (mask);
 }
 

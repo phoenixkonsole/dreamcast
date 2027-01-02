@@ -428,9 +428,15 @@ jit_regset_tstbit(jit_regset_t*, jit_int32_t);
 #  define jit_regset_cmp_ui(u, v)	(*(u) != (v))
 #  define jit_regset_set_ui(u, v)	(*(u) = (v))
 #  define jit_regset_set_p(set)		(*set)
-#  define jit_regset_clrbit(set, bit)	(*(set) &= ~(1LL << (bit)))
-#  define jit_regset_setbit(set, bit)	(*(set) |= 1LL << (bit))
-#  define jit_regset_tstbit(set, bit)	(*(set) & (1LL << (bit)))
+/* Dreamcast: the sets have 32 bits there, and no 64-bit value is needed */
+#  if __sh__
+#    define jit_regset_bit(bit)		(1U << (bit))
+#  else
+#    define jit_regset_bit(bit)		(1LL << (bit))
+#  endif
+#  define jit_regset_clrbit(set, bit)	(*(set) &= ~jit_regset_bit(bit))
+#  define jit_regset_setbit(set, bit)	(*(set) |= jit_regset_bit(bit))
+#  define jit_regset_tstbit(set, bit)	(*(set) & jit_regset_bit(bit))
 #  define jit_regset_new(set)		(*(set) = 0)
 #  define jit_regset_del(set)		(*(set) = 0)
 #endif
@@ -624,7 +630,7 @@ struct jit_compiler {
         jit_uint32_t      read, write;	/* registers, see RWMASK_* */
         jit_uint16_t      op;
         jit_uint16_t      coef;	/* scheduling priority, see _flush() */
-        jit_uint8_t       group, stop, ldpl;
+        jit_uint8_t       group, stop, ldpl, nop;
     }                     ibuf[32];
     jit_uint16_t          ioff;
     jit_uint16_t          idirect;
@@ -706,6 +712,9 @@ struct jit_compiler {
 	jit_word_t	  length;
     } pool;
     jit_node_t		 *list;
+#if __sh__
+    jit_node_t		 *fresh, *fresh_end;	/* never used yet, and not cleared */
+#endif
     struct {
 	jit_node_t	 *head;		/* first note node */
 	jit_node_t	 *tail;		/* linked list insertion */
@@ -897,7 +906,15 @@ extern void _jit_trampoline(jit_state_t*, jit_int32_t, jit_bool_t);
 extern void
 _jit_optimize(jit_state_t*);
 
-#define jit_classify(code)	_jit_classify(_jit, code)
+#if __sh__
+/* Dreamcast: always the same for a code, and asked for a dozen times per node */
+extern jit_uint32_t		 jit_classified[jit_code_last_code];
+#  define jit_classify(code)						\
+    (jit_classified[code] ? (jit_int32_t)jit_classified[code] :		\
+     _jit_classify(_jit, code))
+#else
+#  define jit_classify(code)	_jit_classify(_jit, code)
+#endif
 extern jit_int32_t
 _jit_classify(jit_state_t*, jit_code_t);
 

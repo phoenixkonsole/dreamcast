@@ -1322,7 +1322,7 @@ static inline __attribute__((always_inline)) int find_instr(uint32_t write_mask,
 
     /* TODO: Allow to move delay slots */
     for (c = code, end = code + nb_ops; c < end && !c->stop; c++) {
-        if (c == skip || c->op == OP_NOP)
+        if (c->nop || c == skip)
             continue;
 
         op_read_mask = c->read;
@@ -1486,10 +1486,22 @@ static int sh4_combine(jit_state_t *_jit, sh4_code_t *code,
         _jitc->reg_mask[1] = _jitc->reg_mask[2];
         _jitc->reg_mask[2] = future_mask;
         future_mask = 0;
-    /* Dreamcast: half of the buffer at once, as everything in it is looked at anew for every call */
-    } while (nb_ops > (all ? 0 : ARRAY_SIZE(_jitc->ibuf) / 2) || !nb_written);
+    /* Dreamcast: most of the buffer at once, as everything in it is looked at
+     * anew for every call. Eight are left for find_instr() to choose from. */
+    } while (nb_ops > (all ? 0 : ARRAY_SIZE(_jitc->ibuf) / 4) || !nb_written);
 
     return nb_written;
+}
+
+/* Dreamcast: the number of the lowest set bit. There is no instruction for it. */
+static inline unsigned int lowest_bit(uint32_t mask)
+{
+    static const jit_uint8_t bits[32] = {
+        0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+        31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9
+    };
+
+    return bits[((mask & -mask) * 0x077cb531u) >> 27];
 }
 
 static const sh4_instr_t *find_sh4_instr(jit_uint16_t op)
@@ -1567,7 +1579,7 @@ _flush(jit_state_t *_jit, jit_bool_t all)
 {
     unsigned int i, nb, coef;
     sh4_code_t *code = _jitc->ibuf;
-    jit_uint16_t reg_coefs[32], *reg;
+    jit_uint16_t reg_coefs[32];
     uint32_t mask;
 
     if (_jitc->ioff == 0)
@@ -1615,26 +1627,14 @@ _flush(jit_state_t *_jit, jit_bool_t all)
     for (i = _jitc->ioff; i > 0; i--) {
         coef = code[i - 1].group;
 
-        /* Dreamcast: few bits are set, so go over the empty bytes at once */
-        for (mask = code[i - 1].read, reg = reg_coefs; mask; mask >>= 1, reg++) {
-            while (!(mask & 0xff)) {
-                mask >>= 8;
-                reg += 8;
-            }
-            if (mask & 1)
-                coef += (*reg)++;
-        }
+        /* Dreamcast: only one to three bits are set */
+        for (mask = code[i - 1].read; mask; mask &= mask - 1)
+            coef += reg_coefs[lowest_bit(mask)]++;
 
         code[i - 1].coef = coef;
 
-        for (mask = code[i - 1].write, reg = reg_coefs; mask; mask >>= 1, reg++) {
-            while (!(mask & 0xff)) {
-                mask >>= 8;
-                reg += 8;
-            }
-            if (mask & 1)
-                *reg += coef;
-        }
+        for (mask = code[i - 1].write; mask; mask &= mask - 1)
+            reg_coefs[lowest_bit(mask)] += coef;
     }
 
     nb = sh4_combine(_jit, code, _jitc->ioff, all);
@@ -1668,6 +1668,7 @@ _ii(jit_state_t *_jit, jit_uint16_t c)
         code->instr = instr = find_sh4_instr(c);
         code->group = instr->group;
         code->ldpl = instr->op == 0xd000;
+        code->nop = c == OP_NOP;
         code->stop = instr->group == SH4_GROUP_BR ||
             (instr->group == SH4_GROUP_CO && (instr->op & 0x000f) == 0x000b);
         code->read = sh4_read_mask(code);

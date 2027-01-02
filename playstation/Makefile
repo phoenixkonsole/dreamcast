@@ -12,6 +12,8 @@ CODE_MB := 3
 DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE) $(if $(PROFILE_LAST),-DPROFILE_LAST=$(PROFILE_LAST))) $(if $(DEBUG),-DDEBUG=1) $(if $(TRACE),-DTRACE=$(TRACE))
 
 BASE := $(KOS_CFLAGS) -O2 -fno-strict-aliasing -MMD -MP -w
+# the compiler for the PlayStation's code is what takes the time when a program loads something
+JITOPT := -O3 -DNDEBUG
 LIGHTNING := lightning jit_disasm jit_fallback jit_memory jit_names jit_note jit_print jit_rewind jit_size
 LIGHTREC := blockcache constprop emitter interpreter lightrec memmanager optimizer regcache recompiler reaper tlsf
 CORE := cdrom cheat database decode_xa gpu gte gte_nf gte_divider mdec misc pad plugins ppf psxbios psxcommon \
@@ -39,13 +41,13 @@ $(OBJ)/lightning/lightning.h: $(E)/lightning/include/lightning.h.in
 	@mkdir -p $(dir $@)
 	sed 's/@MAYBE_INCLUDE_STDINT_H@/#include <stdint.h>/' $< > $@
 $(OBJ)/lightning/%.o: $(E)/lightning/lib/%.c $(OBJ)/lightning/lightning.h Makefile
-	$(KOS_CC) $(BASE) -DHAVE_MMAP=0 -DSH_HAS_FPU=0 $(CINC) -c $< -o $@
+	$(KOS_CC) $(BASE) $(JITOPT) -DHAVE_MMAP=0 -DSH_HAS_FPU=0 $(CINC) -c $< -o $@
 $(OBJ)/lightrec/tlsf.o: $(E)/lightrec/tlsf/tlsf.c Makefile
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(BASE) $(CINC) -c $< -o $@
 $(OBJ)/lightrec/%.o: $(E)/lightrec/%.c $(OBJ)/lightning/lightning.h Makefile sys/lightrec-config.h
 	@mkdir -p $(dir $@)
-	$(KOS_CC) $(BASE) -std=gnu11 -DLIGHTREC_STATIC -DLOG_LEVEL=WARNING_L -I$(E)/lightrec/tlsf $(CINC) -c $< -o $@
+	$(KOS_CC) $(BASE) $(JITOPT) -std=gnu11 -DLIGHTREC_STATIC -DLOG_LEVEL=WARNING_L -I$(E)/lightrec/tlsf $(CINC) -c $< -o $@
 $(OBJ)/z/%.o: $(E)/zlib/%.c
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(BASE) -c $< -o $@
