@@ -40,7 +40,8 @@ static u32 nap_touch;
 u32 m68k_writes; struct M68kChange m68k_change[8];
 /* Where the loop looks that was the last one to wait, 16 bytes a bit: what is written elsewhere ends nothing. Games stream their
  * music through the sound RAM, word for word (Burning Rangers) */
-static struct { u8 looks[4096]; u32 regs[16]; pointer pc; s32 length; int known, tried; } rest;
+struct { int known; u8 looks[4096]; u32 regs[16]; pointer pc; s32 length; int tried; } scsp_rest;   /* known, looks: sh2jit_asm.S, too */
+#define rest scsp_rest
 u8 *m68k_looks;
 #define HEARD(a) (!rest.known || rest.looks[(a) >> 7] >> ((a) >> 4 & 7) & 1)
 

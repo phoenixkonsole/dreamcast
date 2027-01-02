@@ -18,6 +18,7 @@
 #include "cs2.h"
 #include "scu.h"
 #include "stub.h"
+#include "m68kjit.h"
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
 int m68k_test(int first, int tests);              /* jit68.c */
@@ -457,6 +458,29 @@ static int special(void) {
 	if (jit_stats.pointers == bases) { printf("films: no group of words\n"); bad++; }
 	return bad;
 }
+/* Single values from the memories of VDP1, VDP2 and sound, and into that of the sound, which must be told about: mov @r1,r2; mov r3,@r4; bra */
+extern u32 scsp_touch; extern int m68k_flush_wanted; extern u8 scsp_dirty[512], m68k_code[0x8000]; extern struct { int known; u8 looks[4096]; } scsp_rest;
+static int memories_test(void) {
+	static const u32 from[] = { 0x05A00000, 0x25A00000, 0x05C00000, 0x25C00000, 0x05E00000, 0x25E00000, 0x06020000, 0x00228000 }; int bad = 0;
+	for (int i = 0; i < 6000 && bad < 6; i++) {
+		const int size = i / 500 % 3; if (i % 500 == 0) { const u16 c[] = { 0x6210 | size, 0x2430 | size, 0xAFFE, 9 }; code(c, 4); }
+		const u32 mask = ~((1u << size) - 1), n = in(4) ? 0x8000 : 0x80000, a = from[in(8)] + (in(n == 0x8000 ? n : 0x7000) & mask), to = (in(3) ? 0x05A00000 : 0x25A00000) + ((in(2) ? 0x78000 : 0) + in(0x8000) & mask), at = to & 0x7FFFF;
+		for (int k = 0; k < 4; k++) ((u8 *)(a >> 20 == 0x05A || a >> 20 == 0x25A ? SoundRam : a >> 20 == 0x05C || a >> 20 == 0x25C ? Vdp1Ram : a >> 20 == 0x05E || a >> 20 == 0x25E ? Vdp2Ram : HighWram))[(a & 0x7FFFC) + k] = rnd();
+		const u32 reads = size == 2 ? MappedMemoryReadLongNocache(MSH2, a) : size ? (u32)(s16)MappedMemoryReadWordNocache(MSH2, a) : (u32)(s8)MappedMemoryReadByteNocache(MSH2, a);
+		const int heard = in(2), known = in(4) > 0, is_code = !in(8);
+		memset(scsp_dirty, 0, sizeof scsp_dirty); scsp_rest.known = known; memset(scsp_rest.looks, 0, sizeof scsp_rest.looks); if (heard) scsp_rest.looks[at >> 7] = 1 << (at >> 4 & 7);
+		m68k_flush(); if (is_code) m68k_code[at >> 4] = 0xFF;
+		const u32 touched = scsp_touch, v = rnd(), beside = SoundRam[(at ^ 1) + (at & 4 ? -4 : 4)];
+		sh2regs_struct r = start(0); r.PC = CODE; r.R[1] = a; r.R[3] = v; r.R[4] = to;
+		SH2_struct *c = in(8) ? MSH2 : SSH2; c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 200);
+		const u32 is = size == 2 ? MappedMemoryReadLongNocache(MSH2, to) : size ? MappedMemoryReadWordNocache(MSH2, to) : MappedMemoryReadByteNocache(MSH2, to), want = size == 2 ? v : size ? v & 0xFFFF : v & 255;
+		int dirty = 0; for (int k = 0; k < 512; k++) dirty += scsp_dirty[k] != (k == at >> 10 ? 3 : 0);
+		const int overlaps = (a & 0x7FFFC) == (at & ~3u) && a >> 20 == (to >> 20 | 0) ;
+		if ((!overlaps && !(((a ^ to) & 0x1FFFFFFF) < 4) && c->regs.R[2] != reads) || is != want || dirty || ((heard || !known) && scsp_touch == touched) || SoundRam[(at ^ 1) + (at & 4 ? -4 : 4)] != beside || (is_code && !m68k_flush_wanted)) {
+			bad++; printf("memories %d: size %d from %08lx: %08lx for %08lx, to %08lx: %lx for %lx, dirty %d, touched %ld of %d %d, code %d %d\n", i, size, (long)a, (long)c->regs.R[2], (long)reads, (long)to, (long)is, (long)want, dirty, (long)(scsp_touch - touched), heard, known, is_code, m68k_flush_wanted); }
+	}
+	scsp_rest.known = 0; memset(scsp_dirty, 3, sizeof scsp_dirty); m68k_flush(); printf("single values: %d wrong\n", bad); return bad;
+}
 /* The SH-4 stops at odd addresses and Flycast does not, so the replacement is compared with what the processor does at right ones */
 extern int odd_step(irq_context_t *c, int always);
 void odd_real(u32 *r, u32 f);                 /* r0, r3 and r4 from there, the instruction, and back */
@@ -527,7 +551,7 @@ int main(void) {
 	for (int i = 0; i < 4; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
-	bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
+	bad += memories_test(); bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

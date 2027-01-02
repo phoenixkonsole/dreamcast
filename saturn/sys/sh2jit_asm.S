@@ -447,7 +447,14 @@ name##_on: ;\
 	add	#4,r15 ;\
 6:	VIDEO(order, move) ;\
 3:	mov.l	@r15+,r0 ;\
-	mov	#-64,r1 ;\
+	mov.w	15f,r2 ;\
+	mov	r0,r1 ;\
+	shlr16	r1 ;\
+	and	r2,r1 ;\
+	mov.w	16f,r2 ;\
+	cmp/eq	r1,r2 ;\
+	bt	17f ;\
+13:	mov	#-64,r1 ;\
 	mov	#-32,r2 ;\
 	shll16	r1 ;\
 	shll16	r2 ;\
@@ -471,7 +478,60 @@ name##_on: ;\
 	RESTORE ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\
+17:	mov.l	r3,@-r15             /* sound RAM: as SoundRamWrite...(), where no code of the 68000 is near */ ;\
+	mov	r0,r3 ;\
+	mov.l	20f,r1 ;\
+	and	r1,r0 ;\
+	mov	r0,r1 ;\
+	shlr2	r1 ;\
+	mov.l	21f,r2 ;\
+	shlr2	r1 ;\
+	add	r1,r2 ;\
+	mov.b	@r2,r2 ;\
+	tst	r2,r2 ;\
+	bf	19f ;\
+	mov	r1,r3 ;\
+	mov.l	22f,r2 ;\
+	mov.l	@(8,r15),r1 ;\
+	mov.l	@r2,r2 ;\
+	access ;\
+	mov	#-6,r1 ;\
+	mov	r3,r2 ;\
+	shld	r1,r2 ;\
+	mov.l	23f,r1 ;\
+	add	r1,r2 ;\
+	mov	#3,r1 ;\
+	mov.b	r1,@r2 ;\
+	mov.l	24f,r1               /* does the 68000 look there while it waits? */ ;\
+	shlr2	r3 ;\
+	mov.l	@r1+,r2 ;\
+	shlr	r3 ;\
+	tst	r2,r2 ;\
+	bt/s	18f ;\
+	add	r3,r1 ;\
+	mov.b	@r1,r1 ;\
+	tst	r1,r1 ;\
+	bt	25f ;\
+18:	mov.l	26f,r2 ;\
+	mov.l	@r2,r1 ;\
+	add	#1,r1 ;\
+	mov.l	r1,@r2 ;\
+25:	mov.l	@r15+,r3 ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#4,r15 ;\
+19:	mov	r3,r0 ;\
+	bra	13b ;\
+	mov.l	@r15+,r3 ;\
+15:	.word	0xDFF8 ;\
+16:	.word	0x05A0 ;\
 	.align 2 ;\
+20:	.long	0x7FFFF ;\
+21:	.long	_m68k_code ;\
+22:	.long	_SoundRam ;\
+23:	.long	_scsp_dirty ;\
+24:	.long	_scsp_rest ;\
+26:	.long	_scsp_touch ;\
 2:	.long	_jit_pages ;\
 92:	.long	0x1FFC ;\
 93:	.long	0x07FFFFFF ;\
@@ -492,7 +552,8 @@ name##_on: ;\
 	swap.b	r3,r3
 	.endm
 #define CD_R bra cd_read ; mov r0,r2
-#define VDP1_R bra vdp1_read ; mov r0,r2
+#define READ_B bra read_b ; mov r0,r2
+#define READ_L bra read_l ; mov r0,r2
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -506,31 +567,59 @@ name##_on: ;\
 #define AS_B exts.b r1,r1
 #define AS_W exts.w r1,r1
 #define AS_L swap.w r1,r1
-	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, VDP1_R)
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, READ_B)
 
-! Bytes from the memory of the VDP1: some programs keep the data of a film there. They lie in the order of the Saturn
-	.align 5
-vdp1_read:
-	mov.w	c_vdp1mask,r1
-	shlr16	r2
-	and	r1,r2
-	mov.w	c_vdp1page,r1
-	cmp/eq	r1,r2
-	bf	9f
-	mov.l	c_vdp1low,r1
-	mov.l	c_vdp1,r2
-	and	r1,r0
-	mov.l	@r2,r2
-	mov.b	@(r0,r2),r0
-	rts
-	mov.l	@r15+,r2
-9:	bra	_jit_rb_slow
-	nop
-c_vdp1mask:	.word	0x1FF8       /* 05C0..05C7 and 25C0..25C7 */
-c_vdp1page:	.word	0x05C0
-	.align 2
-c_vdp1low:	.long	0x7FFFF
-c_vdp1:	.long	_Vdp1Ram
+! The memories of sound, VDP1 and VDP2: some programs keep the data of a film there, or unpack within it. Those of the VDP lie in
+! the order of the Saturn. What comes from the sound takes its time, see scsp.c. r0, r2: the address; r2 is on the stack
+#define READ(name, slow, sound, video, time) \
+	.align 5 ;\
+name: ;\
+	mov.w	5f,r1 ;\
+	shlr16	r2 ;\
+	and	r1,r2 ;\
+	mov.w	6f,r1 ;\
+	cmp/eq	r1,r2 ;\
+	bt/s	1f ;\
+	add	#0x20,r1 ;\
+	cmp/eq	r1,r2 ;\
+	bt/s	2f ;\
+	add	#0x20,r1 ;\
+	cmp/eq	r1,r2 ;\
+	bt	3f ;\
+	bra	slow ;\
+	nop ;\
+1:	mov.l	7f,r1 ;\
+	mov.l	14f,r2 ;\
+	and	r1,r0 ;\
+	mov.l	@r2,r1 ;\
+	sound ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#-time,r13 ;\
+2:	mov.l	8f,r2 ;\
+	bra	4f ;\
+	mov.l	7f,r1 ;\
+3:	mov.l	9f,r2 ;\
+	mov.l	7f,r1 ;\
+4:	and	r1,r0 ;\
+	mov.l	@r2,r1 ;\
+	video ;\
+	rts ;\
+	mov.l	@r15+,r2 ;\
+5:	.word	0x1FF8       /* 05A0..05A7, 05C0..05C7, 05E0..05E7 and the same from 25A0 on */ ;\
+6:	.word	0x05A0 ;\
+	.align 2 ;\
+7:	.long	0x7FFFF ;\
+14:	.long	_SoundRam ;\
+8:	.long	_Vdp1Ram ;\
+9:	.long	_Vdp2Ram
+#define VDP_B mov.b @(r0,r1),r0
+#define VDP_W mov.w @(r0,r1),r0 ; swap.b r0,r0 ; exts.w r0,r0
+#define VDP_L mov.l @(r0,r1),r0 ; swap.b r0,r0 ; swap.w r0,r0 ; swap.b r0,r0
+#define SOUND_L LONG_R ; SWAP_R
+	READ(read_b, _jit_rb_slow, BYTE_R, VDP_B, 20)
+	READ(read_w, _jit_rw_slow, WORD_R, VDP_W, 20)
+	READ(read_l, _jit_rl_slow, SOUND_L, VDP_L, 40)
 	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop, CD_R)
 
 ! The state of the CD block, as Cs2ReadWord: films ask for it some 100000 times a second. Such a read crosses the A-bus, which takes
@@ -564,8 +653,8 @@ cd_read:
 	mov.l	@r15+,r2
 	rts
 	add	#-8,r13
-9:	bra	_jit_rw_slow
-	nop
+9:	bra	read_w
+	mov	r0,r2
 3:	mov.l	c_cd,r1              ! HIRQ, with three bits as they are now
 	mov.l	@r1,r1
 	mov.l	c_cdflags,r2
@@ -623,7 +712,7 @@ c_asked:	.long	asked
 asked:	.long	0, 0             ! the time left at the last look, and how many came close together
 	.text
 
-	LOAD(_jit_rl, _jit_l_rl, LONG_R, SWAP_R, )
+	LOAD(_jit_rl, _jit_l_rl, LONG_R, SWAP_R, READ_L)
 	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b, AS_B, BYTE_G, 1)
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w, AS_W, WORD_G, 2)
 	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l, AS_L, LONG_G, 4)

@@ -222,7 +222,8 @@ typedef struct { u32 pc; u16 *code; u16 next; } Block;
 static Block *blocks; static int nblocks;
 static u16 look[1 << H68];
 static u16 *base, *limit, *o;
-static int flush_wanted, inside, biased, bad;
+static int inside, biased, bad; int m68k_flush_wanted;
+#define flush_wanted m68k_flush_wanted
 
 /* ---- writing code */
 #define E(x) (*o++ = (u16)(x))
