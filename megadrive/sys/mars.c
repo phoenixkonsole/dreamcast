@@ -32,7 +32,7 @@ static struct {
 	int vblank, booted, cd; u32 now;             /* cycles of the SH-2 since the start (they start again from 0 every three minutes, only differences count), the time of the program of the 68000 */
 } m;
 __attribute__((aligned(4))) u16 mars_comm[8]; int mars_clock = 256;
-static u32 asked[2], rush[2];                   /* when the 68000 last had a command for each SH-2, and last had one after a long time without */
+static u8 again[2]; static u32 asked[2], rush[2];                   /* when the 68000 last had a command for each SH-2, and last had one after a long time without */
 static u32 in_irq;                               /* when the 68000 last waited for an SH-2 in the interrupt of the picture */
 static u32 frame_at;                             /* when this picture began */
 enum { W_PWM = 1, W_CMD = 2, W_H = 4, W_V = 8 };
@@ -261,6 +261,15 @@ static u32 main16(u32 a) {
 	if ((a & 0x30) == 0x20) { nearly(a); return polled(a); }
 	return 0;
 }
+
+/* a command for SH-2 i after a while without one: loading, which wants the whole clock. But who has just shown a picture and does so again and again is
+ * playing (Metal Head, every 20 to 60 pictures; WWF Raw does it once) */
+static void rare(int i)
+{
+	enum { PICTURE = 262 * 1464 }; u32 rest = m.now - asked[i];
+	if (rest > 60 * PICTURE || rest > 20 * PICTURE && m.now - swapped > 4 * PICTURE) { again[i] = 0; rush[i] = m.now; }
+	else if (rest > 30 * PICTURE && again[i] < 3) { again[i]++; rush[i] = m.now; }
+}
 static void listen(int r); static u8 fresh;        /* fresh: what the 68000 has written and no SH-2 had time to see yet */
 static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not written */
 	settle();
@@ -274,7 +283,7 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
-	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { u32 rest = m.now - asked[i]; if (rest > 30 * 262 * 1464 || rest > 20 * 262 * 1464 && m.now - swapped > 4 * 262 * 1464) rush[i] = m.now;      /* who has just shown a picture is not loading but playing (Metal Head) */ asked[i] = m.now; } m.cmd = v & 3; irls(); break;
+	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { rare(i); asked[i] = m.now; } m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
 	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
@@ -402,7 +411,7 @@ void mars_runs(int y, u8 *line) {
 void mars_reset(void) {
 	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
-	in_irq = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
+	in_irq = 0; again[0] = again[1] = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
 	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
@@ -446,6 +455,6 @@ void mars_state(State *s) {
 		if (load) { keep.hash = c->hash; keep.map = c->map; keep.cache = c->cache; keep.id = i; *c = keep; }
 	}
 	if (!load) return;
-	in_irq = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
+	in_irq = 0; again[0] = again[1] = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
 	mars_swaps++; memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
 }
