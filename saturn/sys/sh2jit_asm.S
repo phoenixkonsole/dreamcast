@@ -754,7 +754,7 @@ name: ;\
 	.align 2
 c_fine:	.long	J_FLAGS + J_FINE
 
-! Films write their dots to the memory of the VDP2 one after the other. When a value is there already nothing is to do, and when these
+! Films write their dots to the memory of the VDP2, or of the VDP1, one after the other. When a value is there already nothing is to do, and when these
 ! 32 bytes are known to have changed in this picture nothing but to write. The 32 bytes of the last one are remembered: the next one is
 ! mostly there, too. jit_line: their address as it comes in r0 (0x7FFFFFE0: none), where they are, and if they have changed in this picture
 	.align 5
@@ -802,65 +802,85 @@ v_new:	.long	0
 	and	r1,r0
 	mov.w	c_vdp2,r1
 	cmp/eq	r1,r0
-	bf/s	8f
+	bt/s	2f
+	add	#-0x20,r1
+	cmp/eq	r1,r0
+	bt/s	3f
 	mov.l	@r15+,r0
-	mov.l	r3,@-r15
-	mov	#-32,r3
-	and	r3,r2
-	mov.l	c_line,r1
-	mov.l	r2,@r1
-	not	r11,r2
-	shlr	r2
-	and	r2,r0
-	and	r0,r3
-	mov.l	c_vram,r2
-	mov.l	@r2,r2
-	add	r2,r3
-	mov.l	r3,@(4,r1)
-	mov	#0,r3
-	mov.l	r3,@(8,r1)
-	mov	r0,r3
-	add	r0,r2                ! where it is
-	shlr2	r3
-	mov.l	c_vtime,r1
-	shlr2	r3
-	shlr	r3
-	add	r3,r3
-	add	r1,r3
-	mov.l	c_vnow,r1
-	mov.w	@r3,r3
-	mov.w	@r1,r1
-	cmp/eq	r1,r3
-	mov.l	@(8,r15),r1
-	swap.b	r1,r1
-	mov.l	@r2,r3
-	swap.w	r1,r1
-	bf/s	3f
-	swap.b	r1,r1
-	mov.l	r1,@r2
-	mov.l	c_line,r1
-	mov	#1,r3
-	bra	7f
-	mov.l	r3,@(8,r1)
-3:	cmp/eq	r1,r3
-	bf	9f
+	bra	_jit_wl_any_on
+	nop
+/* shift: what r3 becomes an offset in `time` with. The same in the memory of the VDP1, where it is 128 bytes that have changed or not */
+#define LINE(time, ram, shift) \
+	mov.l	r3,@-r15 ;\
+	mov	#-32,r3 ;\
+	and	r3,r2 ;\
+	mov.l	c_line,r1 ;\
+	mov.l	r2,@r1 ;\
+	not	r11,r2 ;\
+	shlr	r2 ;\
+	and	r2,r0 ;\
+	and	r0,r3 ;\
+	mov.l	ram,r2 ;\
+	mov.l	@r2,r2 ;\
+	add	r2,r3 ;\
+	mov.l	r3,@(4,r1) ;\
+	mov	#0,r3 ;\
+	mov.l	r3,@(8,r1) ;\
+	mov	r0,r3 ;\
+	add	r0,r2                /* where it is */ ;\
+	shift ;\
+	mov.l	time,r1 ;\
+	add	r3,r3 ;\
+	add	r1,r3 ;\
+	mov.l	c_vnow,r1 ;\
+	mov.w	@r3,r3 ;\
+	mov.w	@r1,r1 ;\
+	cmp/eq	r1,r3 ;\
+	mov.l	@(8,r15),r1 ;\
+	swap.b	r1,r1 ;\
+	mov.l	@r2,r3 ;\
+	swap.w	r1,r1 ;\
+	bf/s	5f ;\
+	swap.b	r1,r1 ;\
+	mov.l	r1,@r2 ;\
+	mov.l	c_line,r1 ;\
+	mov	#1,r3 ;\
+	bra	7f ;\
+	mov.l	r3,@(8,r1) ;\
+5:	cmp/eq	r1,r3
+2:	mov.l	@r15+,r0
+	LINE(c_vtime, c_vram, shlr2 r3 ; shlr2 r3 ; shlr r3)
+	bt	7f
+	mov.l	c_vbase,r1
+9:	mov.l	@r15+,r3
+	add	r1,r0
+	bra	_jit_wl_any_on
+	nop
 7:	mov.l	@r15+,r3
 	mov.l	@r15+,r2
 	rts
 	add	#4,r15
-9:	mov.l	c_vbase,r1
-	mov.l	@r15+,r3
-	add	r1,r0
-8:	bra	_jit_wl_any_on
+3:	LINE(c_vtime1, c_vram1, shlr2 r3 ; shlr2 r3 ; shlr2 r3 ; shlr r3)
+	bt	6f
+	mov.l	c_vbase1,r1
+	bra	9b
 	nop
+7:
+6:	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	rts
+	add	#4,r15
 c_vmask:	.word	0xDFF8       /* 05E0..05E7 and 25E0..25E7 */
 c_vdp2:	.word	0x05E0
 	.align 2
 c_line:	.long	_jit_line
 c_vtime:	.long	_vdp2_time
+c_vtime1:	.long	_vdp1_time
 c_vnow:	.long	_video_now
 c_vram:	.long	_Vdp2Ram
+c_vram1:	.long	_Vdp1Ram
 c_vbase:	.long	0x05E00000
+c_vbase1:	.long	0x05C00000
 
 ! A group of long words for the memory of the VDP2 comes, at most 32 bytes from r0 on. r9: where that is in our memory, T = 1. T = 0: it is
 ! somewhere else. What the group before has changed (its r9 is on the stack then) is told to video.c. r0, r1 change
