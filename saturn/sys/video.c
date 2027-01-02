@@ -720,18 +720,27 @@ static int build(const Layer *of, Ring *g, const int x0, const int y0, const int
 	}
 	return 1;
 }
+static u32 map_as[4][5];                      /* of the screen whose squares are in a texture */
+static void map_of(const Layer *l, u32 *m) { m[0] = l->i.mapwh | l->i.planew << 4 | l->i.planeh << 8 | l->mapx << 12 | (l->i.cellh >> 3) << 24; m[1] = l->mapy; u32 *p = m + 2; p[0] = l->plane[0]; p[1] = l->plane[1]; p[2] = l->i.mapwh > 1 ? l->plane[2] * 31 + l->plane[3] : 0; }
+/* all that says what a square looks like, except for its name */
+static void squares_as(const Layer *l, int numbers, u32 *f) {
+	const vdp2draw_struct *i = &l->i;
+	f[0] = i->colornumber | i->transparencyenable << 4 | (numbers ? 3 : l->colors) << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28 | l->split << 30;
+	f[1] = i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20;
+	f[2] = i->charaddr | (i->specialcolormode == 3 && l->cc) << 24 | i->cellw << 12; f[3] = l->sfcode;
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
 	const u16 *stamps = colors_time[l->colors], *big = big_time[l->colors];
 	const int numbers = g->numbers;
 	const u16 newest_color = numbers ? 0 : colors_of(i->colornumber, l->colors);
-	u32 f[4] = { i->colornumber | i->transparencyenable << 4 | (numbers ? 3 : l->colors) << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28 | l->split << 30,
-	             i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20, i->charaddr | (i->specialcolormode == 3 && l->cc) << 24 | i->cellw << 12, l->sfcode };
+	u32 f[4]; squares_as(l, numbers, f);
 	if (x1 - x0 > mx) x1 = x0 + mx; 
 	if (y1 - y0 > my) y1 = y0 + my;
 	if (memcmp(f, g->format, sizeof f)) { memcpy(g->format, f, sizeof f); forget(g); g->group = -1; }
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
+	if (g < ring + 4) map_of(l, map_as[g - ring]);
 	static u32 planes_of[5];
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
 	int old = !g->time;
@@ -907,6 +916,18 @@ static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	g->plain = 1; g->plain_for = is; g->plain_at = frame_no;
 	return ring_shape(g, g->lw, g->lh, 0) && update(l, g, x0, y0, x1, y1);
 }
+/* A screen whose squares are all in the texture of one before it in this picture. While a program sets up a scene its registers are 0 for a moment,
+ * and all four show the same: each was made for itself, and as they had no room, twice (Hansha de Spark: one picture took 120 ms) */
+static Ring *same_as(Layer *l, int x0, int y0, int x1, int y1) {
+	for (Ring *g = ring; g < ring + 4; g++) {
+		if (g == ring + l->n || !g->size || g->used != (u16)frame_no || g->picture != frame_no || g->time != video_now + 1 || x0 < g->x0 || y0 < g->y0 || x1 > g->x1 || y1 > g->y1) continue;
+		u32 f[5]; squares_as(l, g->numbers, f); if (memcmp(f, g->format, 16)) continue;
+		map_of(l, f); if (memcmp(f, map_as[g - ring], sizeof f)) continue;
+		if (g->numbers && g->group >= 0 && (l->bank = bank_for(l, g->group)) < 0) continue;
+		return g;
+	}
+	return NULL;
+}
 static inline Head head_of(const Layer *l, const Ring *g, int where, int blend) {
 	Head h = head(where, blend, g->mem, g->lw + 3, g->lh + 3, 0);
 	if (g->numbers) h.w[3] |= 6 << 27 | l->bank << 25;
@@ -1025,6 +1046,10 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	const int hires = width > 512;
 	float incx = i->coordincx, incy = i->coordincy, x = i->x, y = i->y;
 	int plain = incx == 1 && incy == 1 && !i->islinescroll && !i->isverticalscroll;
+	if (plain) {
+		Ring *o = same_as(l, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3);
+		if (o) { if (o->numbers && o->group < 0) return; g = o; goto made; }
+	}
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = lh = 6;       /* it repeats, and so does the texture */
@@ -1036,6 +1061,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	if (!ring_shape(g, lw, lh, numbers)) return;
 	if (plain) {
 		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
+	made:
 		for (int k = 0; k < see.n; k++) {
 			Rect a = see.r[k];
 			if (!(ccw & 10)) { squares(l, g, 1, a, (int)x + a.x0, (int)y + a.y0); continue; }
