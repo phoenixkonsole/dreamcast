@@ -131,6 +131,6 @@ u32 pages_init(void) {                              /* how much there is. All bu
 	#ifndef PLACES
 #define PLACES 240
 #endif
-	for (places = PLACES; places > 32; places--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, places * PAGE) : NULL; free(spare); if (m) { memset(m, 0, places * PAGE); for (int i = 0; i < places; i++) frame[i] = m + (places - 1 - i) * PAGE; break; } }
+	for (places = PLACES; places > 32; places--) { void *volatile spare = malloc(688 << 10); u8 *m = spare ? memalign(PAGE, places * PAGE) : NULL; free(spare); if (m) { memset(m, 0, places * PAGE); for (int i = 0; i < places; i++) frame[i] = m + (places - 1 - i) * PAGE; break; } }
 	places_free = places; return places > 32 ? places * PAGE : 0;
 }

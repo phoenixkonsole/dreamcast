@@ -28,6 +28,12 @@ _tlb_code:
 	or r1,r3                /* it is in use: see pages.c */
 	mov.l r3,@r2
 	nop
+#ifdef STATS
+	mov.l 6f,r0
+	mov.l @r0,r1
+	add #1,r1
+	mov.l r1,@r0
+#endif
 	rte
 	nop
 4:	.word 0xFDFF
@@ -39,4 +45,13 @@ _tlb_code:
 1:	.long 0xFF000000
 2:	.long _page_top
 _tlb_other: .long 0
+#ifdef STATS
+6:	.long _tlb_count
+#endif
 _tlb_end:
+#ifdef STATS
+	.data
+	.align 2
+	.globl _tlb_count
+_tlb_count: .long 0
+#endif

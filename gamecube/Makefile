@@ -23,7 +23,7 @@ $(OBJ)/%.o: %.c Makefile
 	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
 $(OBJ)/%.o: sys/%.S Makefile sys/jit.h
 	@mkdir -p $(dir $@)
-	$(KOS_CC) $(FLAGS) -c $< -o $@
+	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
 creator: all
 	mkdir -p ../tools/gdicreator/resources/gamecube
 	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/gamecube/1ST_READ.BIN

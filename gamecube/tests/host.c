@@ -38,6 +38,7 @@ void draw_threshold(int a) { threshold = a; }
 static int stale; void draw_drop(void);
 static void renew(void) { if (stale) { stale = 0; draw_drop(); } }        /* the last picture stays until something new is drawn */
 Corner *draw_room(int n) { renew(); if (corners + n > 1999000) corners = 0, parts = 0; return pool + corners; }
+int draw_full(void) { return 0; }
 void draw_done(int n) { if (parts < 199999) part[parts++] = (Part){ current.list, current, corners, n }; counts[current.list] += n; corners += n; }
 static int newtex(int i, int w, int h) { if (i < 0) { for (i = 0; i < 2048 && tex[i].used; i++) {} if (i == 2048) return -1; } else free(tex[i].c); tex[i].used = 1; tex[i].w = w; tex[i].h = h; tex[i].c = malloc(w * h * 4); return i; }
 int draw_texture(int o, int w, int h, int f) { int i = newtex(o, w, h); if (i >= 0) tex[i].f = f; return i; }

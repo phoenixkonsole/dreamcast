@@ -96,6 +96,7 @@ static int stale; void draw_drop(void) { stale = 0; clear(); }
 static void renew(void) { if (stale) draw_drop(); }        /* the last picture stays until something new is drawn */
 void draw_look(const Look *l) { current = *l; now_list = l->list; if (list[now_list].look_ok && memcmp(l, &list[now_list].look, sizeof *l)) list[now_list].look_ok = 0; }
 static Corner *draw_room_plain(int n) { Corner *c = space(L_OPAQUE, n); fill[list[L_OPAQUE].last] += 5; return c; }        /* header and four corners */
+int draw_full(void) { return lost && !stale; }
 int draw_count(int l) { return stale ? 0 : list[l].n; }
 static int threshold = 96; void draw_threshold(int a) { threshold = a; }
 Corner *draw_room(int n) {

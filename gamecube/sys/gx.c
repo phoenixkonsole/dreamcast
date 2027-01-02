@@ -20,9 +20,10 @@ static float show_sx = 1, show_sy = 1, show_x, show_y; static u32 clear_argb = 0
 
 /* ---- bytes of a stream in memory */
 typedef struct { const u8 *m; u32 a; } At;
-static inline u32 g8(const u8 *m, u32 a) { return m[a ^ 3]; }
-static inline u32 g16(const u8 *m, u32 a) { return a & 1 ? g8(m, a) << 8 | g8(m, a + 1) : *(const u16 *)(m + (a ^ 2)); }
-static inline u32 g32(const u8 *m, u32 a) { if (!(a & 3)) return *(const u32 *)(m + a); int s = (a & 3) * 8; const u32 *w = (const u32 *)(m + (a & ~3u)); return w[0] << s | w[1] >> (32 - s); }
+#define ALWAYS inline __attribute__((always_inline))          /* the compiler finds them too large, but each of them runs for each corner */
+static ALWAYS u32 g8(const u8 *m, u32 a) { return m[a ^ 3]; }
+static ALWAYS u32 g16(const u8 *m, u32 a) { return a & 1 ? g8(m, a) << 8 | g8(m, a + 1) : *(const u16 *)(m + (a ^ 2)); }
+static ALWAYS u32 g32(const u8 *m, u32 a) { if (!(a & 3)) return *(const u32 *)(m + a); int s = (a & 3) * 8; const u32 *w = (const u32 *)(m + (a & ~3u)); return w[0] << s | w[1] >> (32 - s); }
 
 /* ---- the layout of a corner */
 enum { A_PM, A_TM0, A_POS = 9, A_NRM, A_C0, A_C1, A_T0, ATTRS = A_T0 + 8 };
@@ -49,7 +50,7 @@ static void layout(int v) {
 static float pos[MOST + 4][4], nrm[MOST + 4][4], tc[2][MOST + 4][2], eye[MOST + 4][4]; static u32 col[2][MOST + 4]; static u8 pmi[MOST + 4];
 typedef struct { float x, y, z, w; } Clip; static Clip clip[MOST + 4];
 static u32 src[MOST + 4];                           /* where each corner is in the commands */
-static inline const u8 *where(const Attr *t, const u8 *m, u32 a, u32 base, u32 stride, u32 *at) {
+static ALWAYS const u8 *where(const Attr *t, const u8 *m, u32 a, u32 base, u32 stride, u32 *at) {
 	if (t->how == 1) { *at = a; return m; }
 	u32 i = t->how == 2 ? g8(m, a) : g16(m, a); *at = PHYS(base + i * stride); if (*at >= RAM_SIZE - 64) *at = 0; return ram;
 }
@@ -105,16 +106,16 @@ static void colours(const Attr *t, int k, const u8 *m, int n, u32 *to) {      /*
 
 /* ---- matrices: m is four columns, so that result = x * m[0] + y * m[1] + z * m[2] + m[3] */
 typedef struct { float c[4][4]; } Mat __attribute__((aligned(8)));
-#if defined __SH4__ && !defined __linux__
-static inline void mat_use(const Mat *m) {
+#if defined __sh__ && !defined __linux__         /* KallistiOS has __SH4_SINGLE_ONLY__, not __SH4__ */
+static ALWAYS void mat_use(const Mat *m) {
 	const Mat *p = m; __asm__ volatile("fschg\n\tfmov @%0+,xd0\n\tfmov @%0+,xd2\n\tfmov @%0+,xd4\n\tfmov @%0+,xd6\n\tfmov @%0+,xd8\n\tfmov @%0+,xd10\n\tfmov @%0+,xd12\n\tfmov @%0+,xd14\n\tfschg" : "+r"(p) : : "memory");
 }
-static inline void mat_do(float x, float y, float z, float w, float *to) {
+static ALWAYS void mat_do(float x, float y, float z, float w, float *to) {
 	register float a __asm__("fr0") = x, b __asm__("fr1") = y, c __asm__("fr2") = z, d __asm__("fr3") = w;
 	__asm__("ftrv xmtrx,fv0" : "+f"(a), "+f"(b), "+f"(c), "+f"(d)); to[0] = a; to[1] = b; to[2] = c; to[3] = d;
 }
-static inline float over(float v) { return 1 / v; }
-static inline float root(float v) { __asm__("fsrra %0" : "+f"(v)); return v; }         /* 1 / sqrt */
+static ALWAYS float over(float v) { return 1 / v; }
+static ALWAYS float root(float v) { __asm__("fsrra %0" : "+f"(v)); return v; }         /* 1 / sqrt */
 #else
 static Mat used; static void mat_use(const Mat *m) { used = *m; }
 static void mat_do(float x, float y, float z, float w, float *to) { for (int i = 0; i < 4; i++) to[i] = x * used.c[0][i] + y * used.c[1][i] + z * used.c[2][i] + w * used.c[3][i]; }
@@ -191,7 +192,7 @@ static void light_sum(int n, u32 ctl, float (*sum)[4], int alpha) {       /* add
 		}
 	}
 }
-static inline u32 byte(float v) { int i = (int)v; return i < 0 ? 0 : i > 255 ? 255 : i; }
+static ALWAYS u32 byte(float v) { int i = (int)v; return i < 0 ? 0 : i > 255 ? 255 : i; }
 static float sums[MOST + 4][4];
 static void channel(int c, int n, u32 *v) {         /* v: the colours of the corners; comes back with what the channel makes of them */
 	u32 cc = xr[0x0E + c], ca = xr[0x10 + c], mat = rgba_argb(xr[0x0C + c]), amb = rgba_argb(xr[0x0A + c]);
@@ -436,7 +437,7 @@ static void settings(u32 first) {
 /* ---- strips */
 static u32 c_argb[MOST + 4], c_off[MOST + 4], c2[MOST + 4];
 typedef struct { Corner c; float w, near; } Full; static Corner ready[MOST + 4] __attribute__((aligned(32))); static u8 code[MOST + 4];       /* code: on which sides it is out of the picture */
-static inline void screen(Corner *c, int i) {
+static ALWAYS void screen(Corner *c, int i) {
 	const Clip *p = &clip[i]; float z;
 	if (ortho) { c->x = p->x; c->y = p->y; z = p->z; z = (1 - z) ; /* depth 0 near .. 1 far is turned into what 1/w would be there */
 		float d = near_b != 0 && near_a != -1 ? (-(1 - z) + 1 + near_a) / -near_b : 0; (void)d; c->z = .00001f + (z > 0 ? z : 0) * .999f; }
@@ -457,7 +458,7 @@ static void clipped(const int v[3], int k, const float *s) {        /* a triangl
 	}
 	if (n < 3) return; static const u8 order[2][4] = { { 0, 1, 2 }, { 0, 1, 3, 2 } }; Corner *c = draw_room(n); for (int i = 0; i < n; i++) { c[i] = out[order[n == 4][i]].c; c[i].flags = i == n - 1 ? END : VERTEX; } draw_done(n);
 }
-static inline int outside(int i) { return clip[i].z < 0; }
+static ALWAYS int outside(int i) { return clip[i].z < 0; }
 static void line(int a, int b, float w) {
 	if (outside(a) || outside(b)) return; Corner x = ready[a], y = ready[b]; float dx = y.x - x.x, dy = y.y - x.y, l = dx * dx + dy * dy; if (l < 1e-6f) return; l = root(l) * w * .5f;
 	float nx = -dy * l, ny = dx * l; Corner *p = draw_room(4); p[0] = p[1] = x; p[2] = p[3] = y; p[0].x += nx; p[0].y += ny; p[1].x -= nx; p[1].y -= ny; p[2].x += nx; p[2].y += ny; p[3].x -= nx; p[3].y -= ny;
@@ -466,13 +467,13 @@ static void line(int a, int b, float w) {
 /* The triangles of a piece, as numbers of corners: those that are seen, in strips as long as they happen to be one after the other. So
  * there is much less to light, to store and to send than what the program gives */
 static u8 three_[MOST * 3 + 8], near_[MOST * 3 + 8], seq[MOST * 3 + 8], last_[MOST * 3 + 8]; static int threes, nears, seqs;        /* last_: a strip ends here */
-static inline void add(int a, int b, int c) {
+static ALWAYS void add(int a, int b, int c) {
 	int x = code[a], y = code[b], z = code[c]; if (x & y & z) return; if (a == b || b == c || a == c) return;
 	if ((x | y | z) & 16) { u8 *q = near_ + nears; nears += 3; q[0] = a; q[1] = b; q[2] = c; return; }
 	const int cull = look.cull; if (cull) { const Corner *p = &ready[a], *q = &ready[b], *r = &ready[c]; float s = (q->x - p->x) * (r->y - p->y) - (q->y - p->y) * (r->x - p->x); if (cull == 2 ? s <= 0 : s >= 0) return; }
 	u8 *q = three_ + threes; threes += 3; q[0] = a; q[1] = b; q[2] = c;
 }
-static inline int third(const u8 *t, int a, int b) { return t[0] == a && t[1] == b ? t[2] : t[1] == a && t[2] == b ? t[0] : t[2] == a && t[0] == b ? t[1] : -1; }        /* of a triangle with this edge in this direction */
+static ALWAYS int third(const u8 *t, int a, int b) { return t[0] == a && t[1] == b ? t[2] : t[1] == a && t[2] == b ? t[0] : t[2] == a && t[0] == b ? t[1] : -1; }        /* of a triangle with this edge in this direction */
 static void strips(void) {
 	const u8 *t = three_, *const e = three_ + threes; int n = 0;
 	while (t < e) {
@@ -499,7 +500,7 @@ static void triangles(int kind, int n, const u8 *v, int odd, int near) {        
 	}
 	strips();
 }
-static inline void put_corner(Corner *to, const Corner *from) { u32 *d = (u32 *)to; const u32 *s = (const u32 *)from; u32 a = s[0], b = s[1], c = s[2], e = s[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = e; a = s[4]; b = s[5]; c = s[6]; e = s[7]; d[4] = a; d[5] = b; d[6] = c; d[7] = e; }
+static ALWAYS void put_corner(Corner *to, const Corner *from) { u32 *d = (u32 *)to; const u32 *s = (const u32 *)from; u32 a = s[0], b = s[1], c = s[2], e = s[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = e; a = s[4]; b = s[5]; c = s[6]; e = s[7]; d[4] = a; d[5] = b; d[6] = c; d[7] = e; }
 static int direct;                                  /* each corner is sent once: no need to put it together before */
 static void send(int k, const float *s) {
 	for (int i = 0; i < nears; i += 3) { const int v[3] = { near_[i], near_[i + 1], near_[i + 2] }; clipped(v, k, s); }
@@ -525,7 +526,7 @@ static void clear_ground(void) {
 	Look l = { .tex = -1, .list = L_OPAQUE, .depth = 7, .write = 1, .src = 1, .shade = S_MODULATE }; draw_look(&l); Corner *p = draw_room(4);
 	for (int i = 0; i < 4; i++) p[i] = (Corner){ i == 3 ? END : VERTEX, i & 1 ? 640 : 0, i & 2 ? 480 : 0, 1e-7f, 0, 0, clear_argb | 0xFF000000, 0 }; draw_done(4);
 }
-static inline u32 b255(float v) { int i = (int)(v * 255.f + .5f); return i < 0 ? 0 : i > 255 ? 255 : i; }
+static ALWAYS u32 b255(float v) { int i = (int)(v * 255.f + .5f); return i < 0 ? 0 : i > 255 ? 255 : i; }
 static int flat(const Line *l) { return l->r == 0 && l->a == 0 && l->ra == 0; }
 static int only(const Line *l, int alpha) { return fabsf(l->one) < .01f && fabsf(l->ra) < .01f && fabsf((alpha ? l->a : l->r) - 1) < .01f && fabsf(alpha ? l->r : l->a) < .01f; }
 static void tint(const Line *l, int ch, const u32 *in, u32 *out, int n) {
@@ -542,22 +543,31 @@ static void tint(const Line *l, int ch, const u32 *in, u32 *out, int n) {
 }
 /* Corners that are the same are worked out once. Gives how many are left; which[] says which one it is now */
 static u8 which[MOST + 4];
-static int unique(const u8 *m, int size, int n) {
-	static struct { u32 h; u16 when; u8 i; } seen[256]; static u16 when; if (!++when) { memset(seen, 0, sizeof seen); when = 1; } int u = 0;
+static int unique(const u8 *m, int size, int n) {     /* the first twelve bytes are the place, or the numbers of all that there is: they find it, the rest is compared */
+	static struct { u32 a, b, c; u16 when; u8 i; } seen[256]; static u16 when; if (!++when) { memset(seen, 0, sizeof seen); when = 1; } int u = 0;
+	const u32 ma = size < 4 ? ~0u << (32 - size * 8) : ~0u, mb = size < 5 ? 0 : size < 8 ? ~0u << (64 - size * 8) : ~0u, mc = size < 9 ? 0 : size < 12 ? ~0u << (96 - size * 8) : ~0u;
 	for (int i = 0; i < n; i++) {
-		const u32 a = src[i]; u32 h = 0, g = 0; int k = 0; for (; k + 4 <= size; k += 4) { u32 w = g32(m, a + k); h = (h << 5 | h >> 27) + w; g += h; } if (k < size) { u32 w = g32(m, a + k) >> (32 - (size - k) * 8); h = (h << 5 | h >> 27) + w; g += h; }
-		g ^= g >> 16; g ^= g >> 8; typeof(&seen[0]) s = &seen[g & 255];
-		if (s->when == when && s->h == h) { u32 b = src[s->i]; int j = 0; while (j + 4 <= size && g32(m, a + j) == g32(m, b + j)) j += 4; if (j + 4 > size) { while (j < size && g8(m, a + j) == g8(m, b + j)) j++; if (j == size) { which[i] = s->i; continue; } } }
-		s->when = when; s->h = h; s->i = u; src[u] = a; which[i] = u++;
+		const u32 at = src[i], *p = (const u32 *)(m + (at & ~3u)); const int l = (at & 3) * 8; u32 a = p[0], b = p[1], c = mc || l ? p[2] : 0;
+		if (l) { const int h = 32 - l; a = a << l | b >> h; b = b << l | c >> h; c = mc ? c << l | p[3] >> h : 0; } a &= ma; b &= mb; c &= mc;
+		u32 g = a + (b << 3) + c; g ^= g >> 16; g ^= g >> 7; typeof(&seen[0]) s = &seen[g & 255];
+		if (s->a == a && s->b == b && s->when == when && s->c == c) {
+			if (size > 12) {
+				u32 x = at + 12, y = src[s->i] + 12; const u32 e = at + size - 4;
+				for (; x < e; x += 4, y += 4) if (g32(m, x) != g32(m, y)) goto new; y += e - x; x = e; if (g32(m, x) != g32(m, y)) goto new;        /* the last ones overlap */
+			}
+			which[i] = s->i; continue;
+		}
+new:		s->a = a; s->b = b; s->c = c; s->when = when; s->i = u; src[u] = at; which[i] = u++;
 	}
 	return u;
 }
 static void piece(int kind, const Attr *t, int size, const u8 *m, int n, int odd) {        /* src[] says where they are */
+	if (draw_full()) return;
 	stats.tris += kind < 2 ? n / 2 : kind == 2 ? n / 3 : kind < 5 ? n - 2 : 0; stats.batches++;
 	int nc = xr[9] & 3, many = t[A_PM].how != 0, lit = nc && ((xr[0x0E] | xr[0x10]) & 2 || (nc > 1 && (xr[0x0F] | xr[0x11]) & 2)), all = n; const u8 *v = NULL;
-	if (kind < 3 && n > 5 && (lit ? size <= 48 : kind == 2 && size <= 16)) {
-		static u8 rest;                             /* where they are all different it is not tried again for a while */
-		if (rest) rest--; else { n = unique(m, size, n); v = which; if (n * 4 > all * 3) rest = 31; }
+	if (kind < 3 && n > 5 && (lit || kind == 2) && size <= 48) {
+		static u8 rest;                             /* squares of which none has a corner in common: it is not tried again for a while. Triangles need it for the strips */
+		if (kind < 2 && rest) rest--; else { n = unique(m, size, n); v = which; if (kind < 2 && n * 4 > all * 3) rest = 31; }
 	}
 	if (many) for (int i = 0; i < n; i++) pmi[i] = g8(m, src[i]) & 63;
 	numbers(&t[A_POS], 0, m, n, &pos[0][0], 4, 3); transform(n, many);
@@ -702,7 +712,7 @@ void gx_run(void) {
 	static int inside; if (inside || !fifo_n) return; inside = 1; stats.fifo += fifo_n;
 	u32 n = fifo_n, a = work((const u8 *)fifo, 0, n, 1);
 	if (a >= n) fifo_n = 0;
-	else if (a) {                                   /* the rest goes to the front; words stay words */
+	else if (a > 3) {                               /* the rest goes to the front; words stay words */
 		u32 k = a & 3, w = (n - (a & ~3u) + 3) >> 2; memmove(fifo, (u8 *)fifo + (a & ~3u), w * 4); for (u32 i = 0; i < k; i++) ((u8 *)fifo)[i ^ 3] = 0; fifo_n = n - (a & ~3u);      /* zeros are commands that do nothing */
 	}
 	if (fifo_n >= FIFO_SIZE - 64) fifo_n = 0;       /* never understood */

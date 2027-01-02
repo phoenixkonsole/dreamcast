@@ -20,6 +20,7 @@ typedef struct {
 void draw_look(const Look *l);
 Corner *draw_room(int n);                   /* space for n corners; the last one of each strip gets flags END */
 void draw_done(int n);
+int draw_full(void);                        /* there is no space for more in this scene */
 int draw_count(int list);
 void draw_threshold(int alpha);             /* L_CUT leaves out what has less */
 int draw_texture(int old, int w, int h, int format);     /* a power of two each; -1: no space */

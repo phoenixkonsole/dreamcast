@@ -90,7 +90,7 @@ u32 *sq_open(u32 to) {
 	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
 }
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
-extern u8 tlb_code[], tlb_end[], tlb_other[]; extern u8 irq_vma_table[];
+extern u32 tlb_count; extern u8 tlb_code[], tlb_end[], tlb_other[]; extern u8 irq_vma_table[];
 int mem_init(void) {
 	for (int i = 0; i < 256; i++) page_top[i] = none;
 	for (int k = 0; k < 2; k++) page_top[0x10 + k] = page_top[0x50 + k] = page_table + k * 256; page_top[ARAM_AT >> 24] = page_table + 512; ram = (u8 *)0x10000000;      /* once more without cache: see J_SHIFT in jit.h */
@@ -313,10 +313,10 @@ int main(int argc, char **argv) {
 		if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
 #define D(x, w) (unsigned long)(x - w)
-			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu full %lu free %lu K, tris %lu batches %lu textures %lu plans %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
+			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu full %lu free %lu K, tris %lu batches %lu textures %lu plans %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, misses %lu, pc %08lx\n",
 			       (unsigned long)fields, (unsigned long)ms, D(fields, of), cpu_cost, D(video_stats.shown, vwas.shown), (unsigned long)shown_memory, D(video_stats.shots, vwas.shots), D(video_stats.us_send, vwas.us_send) / 1000, D(video_stats.us_wait, vwas.us_wait) / 1000, D(video_stats.corners, vwas.corners), D(video_stats.texels, vwas.texels) >> 10, (unsigned long)video_stats.lost, D(video_stats.full, vwas.full), (unsigned long)pvr_mem_available() >> 10,
 			       D(stats.tris, was.tris), D(stats.batches, was.batches), D(stats.textures, was.textures), D(stats.plans, was.plans), D(stats.fifo, was.fifo) >> 10, D(jit_stats.blocks, jwas.blocks), (unsigned long)jit_stats.blocks, (unsigned long)jit_stats.flushes, D(jit_stats.faults, jwas.faults), D(jit_stats.variants, jwas.variants), D(jit_stats.steps, jwas.steps),
-			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
+			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)tlb_count, (unsigned long)cpu.pc); tlb_count = 0;
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = fields; shown_memory = 0;
 		}
 #endif

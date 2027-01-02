@@ -12,7 +12,7 @@
 int voice_start(u32 a, u32 n, int k, int l, u32 h, int x, int y) { (void)a; (void)n; (void)k; (void)l; (void)h; (void)x; (void)y; return -1; } void voice_change(int v, u32 h, int l, int r) { (void)v; (void)h; (void)l; (void)r; } void voice_stop(int v) { (void)v; } void voice_on(int v) { (void)v; }
 const u8 *font_glyph(int c) { (void)c; return 0; }
 void gc_text(const char *t, int n) { fwrite(t, 1, n, stderr); } int ram_there(u32 a) { (void)a; return 1; } void audio_out(u32 m, u32 b, u32 r) { (void)m; (void)b; (void)r; }
-void draw_look(const Look *l) { (void)l; } int draw_count(int l) { (void)l; return 0; } void draw_threshold(int a) { (void)a; } Corner *draw_room(int n) { static Corner c[1000]; (void)n; return c; } void draw_done(int n) { (void)n; }
+void draw_look(const Look *l) { (void)l; } int draw_full(void) { return 0; } int draw_count(int l) { (void)l; return 0; } void draw_threshold(int a) { (void)a; } Corner *draw_room(int n) { static Corner c[1000]; (void)n; return c; } void draw_done(int n) { (void)n; }
 void draw_rows(int t, int y, int n, const u16 *s) { (void)t; (void)y; (void)n; (void)s; } int draw_texture(int o, int w, int h, int f) { (void)o; (void)w; (void)h; (void)f; return 0; } void draw_free(int i) { (void)i; } void draw_drop(void) {} void draw_show(int s) { (void)s; }
 int draw_shot(int o, int w, int h, float x, float y) { (void)o; (void)w; (void)h; (void)x; (void)y; return 0; } void draw_shot_size(int t, int *w, int *h) { (void)t; *w = *h = 8; } void draw_memory(const u32 *m, int w, int h, int s) { (void)m; (void)w; (void)h; (void)s; }
 static u32 seed = 1; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
