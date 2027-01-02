@@ -1380,7 +1380,7 @@ static int units_one(int loads, int stores, int size) { return loads == 1 && sto
 static void copy_loop(u32 pc) {
 	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0; int by_from = -1, by_to = -1, still = 0;
 	while (end < nops && end < 8 && ops[end].kind != COND) end++;
-	if (end < 3 || end == nops || end == 8) return;
+	if (end < 2 || end == nops || end == 8) return;
 	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400, met = !(jump & 0x0200);      /* met: it goes on with T set */
 	if ((jump & 0xF900) != 0x8900 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
 	for (int i = 0; i <= end + !!slotted; i++) {
@@ -1413,12 +1413,18 @@ static void copy_loop(u32 pc) {
 	}
 	if (from >= 0 && !more[from] && units_one(loads, stores, size) && to >= 0 && more[to] == 4) { still = 1; more[from] = 4; }      /* from a port */
 	if (by_from >= 0 || by_to >= 0) for (int k = 0; k < 2; k++) { const int g = k ? by_to : by_from; if (g >= 0 && (loads != 1 || more[g] || other >> g & 1 || g == val || g == to || g == from || g == count)) return; }
+	/* nothing is written: a program that lets time go by and reads the same place for it (the library of SEGA for the sound: 32 times address 0, and that
+	 * until the 68000 has answered) */
+	if (!stores && loads == 1 && count >= 0 && !more[from] && from != val && count != val && count != from && !more[val] && !(other >> val & 1) && !(other >> from & 1) && !(other >> count & 1)
+	    && by_from < 0 && by_to < 0 && until != UP_TO && more[count] < 0) goto wait;
+	if (end < 3) return;
 	const int units = stores, way = units && more[to] < 0 ? -size : size;
 	if (!units || count < 0 || (loads && loads != stores) || more[to] != way * units || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
 	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;
 	if (other & (1 << to | 1 << count | 1 << val | (from < 0 ? 0 : 1 << from) | (fixed < 0 ? 0 : 1 << fixed))) return;
 	for (int i = 1; i < units; i++) if (tos[i] != tos[0] + i * way || (loads && froms[i] != froms[0] + i * way)) return;
-	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, more[to] < 0, by_from, by_to, still, until, sign, units, whole, fixed, late, off, loads ? froms[0] : 0, tos[0], more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
+	if (0) { wait: if (until == DOWN_TO_0 && more[count] != -1) return; }
+	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, to >= 0 && more[to] < 0, by_from, by_to, still, until, sign, stores, whole, fixed, late, off, loads ? froms[0] : 0, to < 0 ? 0 : tos[0], more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
 	for (int g = 0; g < 16; g++) if (more[g]) { if (other >> g & 1 || nadds == 8) return; was.reg[nadds] = g; was.add[nadds++] = more[g]; }
 	u16 *const at = o; int h;
 	if (until == UP_TO) { h = src(fixed, 1); if (h != 1) MOV(h, 1); h = src(count, 0); E(0x3108 | h << 4); h = 1; } else h = src(count, 1);
@@ -1464,6 +1470,12 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 	const u32 count = rounds_left(s, REG(s->count), s->fixed < 0 ? 0 : REG(s->fixed)); const int size = s->size;
 	u32 n = left > 0 ? left / s->cycles : 0; if (n > count) n = count;
 	if (n < 4) return 0;
+	if (s->to < 0) {                          /* the last round reads it */
+		const u32 a = REG(s->from) + s->from_off;
+		if (a >= 0x40000000 || (a & (size - 1)) || ((a & 0x1FFFFFFF) >= 0x80000 && !host_page(a))) goto no;
+		s->fails = 0; for (int i = 0; i < 8 && s->add[i]; i++) REG(s->reg[i]) += n * s->add[i];
+		jit_stats.copied += n; return n * s->cycles;
+	}
 	u32 d = REG(s->to) + s->to_off, a = s->from < 0 ? 0 : REG(s->from) + s->from_off;
 	int port = s->port; const u8 *cd = NULL;
 	if (s->step_to >= 0 && REG(s->step_to) != (u32)size) goto no;

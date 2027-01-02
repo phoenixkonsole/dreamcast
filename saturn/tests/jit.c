@@ -311,6 +311,18 @@ static int special(void) {
 		reads_cd = 0;
 		if (i == 2999) printf("loops from the drive: %d rounds at once\n", jit_stats.copied);
 	}
+	/* loops that only wait and read the same place for it */
+	int waited = 0;
+	for (int i = 0; i < 2000 && bad < 6; i++) {
+		static const u16 waits[4][9] = { { 0xA002, 9, 0x74FF, 0x63E2, 0x2448, 0x8BFB, 0xAFFE, 9, 9 }, { 0x63E2, 0x4410, 0x8BFC, 0xAFFE, 9, 9, 9, 9, 9 }, { 0xA002, 9, 0x63E1, 0x74FE, 0x4415, 0x89FB, 0xAFFE, 9, 9 }, { 0x63E0, 0x4410, 0x8FFC, 0x7201, 0xAFFE, 9, 9, 9, 9 } };
+		static const u8 lens[] = { 8, 5, 8, 6 }; static const u32 where[] = { 0, 0x20000000, 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25C00000 };
+		const int kind = i / 5 & 3, before_ = jit_stats.copied; if (!(i % 5)) { code(waits[kind], lens[kind]); jit_flush(); }
+		r = start(0); r.PC = CODE; r.R[14] = where[in(7)] + in(64) * 4; r.R[4] = 1 + in(in(2) ? 40 : 1200); if (!kind) r.R[2] = 0;
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop that waits, %d: %08lx, %ld rounds\n", i, (long)r.R[14], (long)r.R[4]); differs(r, 1); }
+		waited += jit_stats.copied - before_;
+	}
+	printf("loops that wait: %d rounds at once\n", waited); if (!waited) bad++;
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
 	for (int i = 0; i < 4000 && bad < 6; i++) {
