@@ -468,6 +468,22 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
    }  // Fill / copy
 }
 
+/* 128 bytes again and again, as they lie in the memory there. 0: this is none for it */
+static int Spread(u32 to, u32 bytes, const u8 *same)
+{
+   const int work = (to & 0x1E000000) == 0x06000000 || (to & 0x1FF00000) == 0x00200000, sound = (to & 0x1FF80000) == 0x05A00000;
+   u8 *dest = DMAMemoryPointer(to);
+   if (!dest || (!work && !sound && (to & 0x1FF80000) != 0x05C00000 && (to & 0x1FF00000) != 0x05E00000) || (to & 0x7FFFF) + bytes > 0x80000) return 0;
+   for (u32 at = 0; at < bytes; at += 128)
+   {
+      const u32 n = bytes - at < 128 ? bytes - at : 128;
+      if (work || sound) memcpy(dest + at, same, n); else VideoCopies(to + at, n, dest + at, same, 0);
+   }
+   if (work) SH2WriteNotify(to, bytes);
+   if (sound) M68KWriteNotify(to & 0x7FFFF, bytes);
+   return 1;
+}
+
 /* The same for the DMA in the SH-2: 1 when it could be done in one go */
 int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd)
 {
@@ -480,7 +496,19 @@ int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd)
       { extern int Cs2KeepSectors; Cs2KeepSectors = 1; DoDMA(0x25818000, 0, to, 4, bytes); Cs2KeepSectors = 0; }
       return 1;
    }
-   if (to - from < bytes || from - to < bytes) return 0;
+   if (to - from < bytes)
+   {
+      /* A memory copied onto itself, a little further on: the first bytes go all through it (Street Fighter Zero 2 clears the VDP2) */
+      const u32 d = to - from; u8 same[128], *start = DMAMemoryPointer(from);
+      if (!d || d > 128 || d & (d - 1) || !start || (from ^ to) >> 19) return 0;
+      for (u32 i = 0; i < 128; i++) same[i] = start[i & (d - 1)];
+      return Spread(to, bytes, same);
+   }
+   if (from - to < bytes) return 0;
+   {  /* over a border of 512 KB: in two parts */
+      const u32 a = 0x80000 - (from & 0x7FFFF), b = 0x80000 - (to & 0x7FFFF), first = a < b ? a : b;
+      if (first < bytes && ((from >> 25) == 3 || from >> 20 == 2) && (to >> 25 == 3 || to >> 20 == 2 || to >> 20 == 0x5E || b >= bytes)) return ScuCopyAtOnce(from, to, first, 0) && ScuCopyAtOnce(from + first, to + first, bytes - first, 0);
+   }
    int source_type = DMAMemoryType[from >> 19], dest_type = DMAMemoryType[to >> 19];
    if ((from & 0x7FFFF) + bytes > 0x80000 || (to & 0x7FFFF) + bytes > 0x80000) return 0;
    if (dest_type == 0x23 && (to & 0xFFF) + bytes > 0x1000) return 0;
@@ -497,20 +525,12 @@ int ScuFillAtOnce(u32 from, u32 to, u32 bytes, int size)
    from &= 0x1FFFFFFF; to &= 0x1FFFFFFF;
    if (((from & 0x1E000000) != 0x06000000 && (from & 0x1FF00000) != 0x00200000)) return 0;
    const int work = (to & 0x1E000000) == 0x06000000 || (to & 0x1FF00000) == 0x00200000;
-   if ((!work && (to & 0x1FF80000) != 0x05C00000 && (to & 0x1FF00000) != 0x05E00000) || (to & 0x7FFFF) + bytes > 0x80000) return 0;
    if (work && (from >> 25 == 3) == (to >> 25 == 3) && (from & 0xFFFFF) - (to & 0xFFFFF) < bytes) return 0;      /* the value lies in there */
-   u8 *dest = DMAMemoryPointer(to); u32 same[32];
-   if (!dest) return 0;
+   u32 same[32];
    u32 v = size == 2 ? MappedMemoryReadLongNocache(MSH2, from) : size ? (u16)MappedMemoryReadWordNocache(MSH2, from) * 0x10001u : (u8)MappedMemoryReadByteNocache(MSH2, from) * 0x01010101u;
-   v = work ? v << 16 | v >> 16 : __builtin_bswap32(v);
+   v = work || (to & 0x1FF80000) == 0x05A00000 ? v << 16 | v >> 16 : __builtin_bswap32(v);
    for (int i = 0; i < 32; i++) same[i] = v;
-   for (u32 at = 0; at < bytes; at += 128)
-   {
-      const u32 n = bytes - at < 128 ? bytes - at : 128;
-      if (work) memcpy(dest + at, same, n); else VideoCopies(to + at, n, dest + at, (const u8 *)same, 0);
-   }
-   if (work) SH2WriteNotify(to, bytes);
-   return 1;
+   return Spread(to, bytes, (const u8 *)same);
 }
 
 //////////////////////////////////////

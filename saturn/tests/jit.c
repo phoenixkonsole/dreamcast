@@ -537,6 +537,21 @@ static int dma_test(void) {
 		if (k < 0x800 || c->onchip.SAR0 != a + (same ? 0 : n << size) || c->onchip.DAR0 != b + (n << size) || c->onchip.TCR0 || !(c->onchip.CHCR0 & 2)) {
 			bad++; printf("DMA %d: %d of size %d from %08lx to %08lx, same %d: wrong at %x, SAR %08lx DAR %08lx\n", i, (int)n, size, (long)a, (long)b, same, k, (long)c->onchip.SAR0, (long)c->onchip.DAR0); }
 	}
+	/* onto itself a little further on, into the memory of the sound, and over the border in the middle of the work RAM */
+	static u8 from_[0x1000];
+	for (int i = 0; i < 2000 && bad < 5; i++) {
+		static const u32 at[] = { 0x05E10000, 0x05C10000, 0x06030000, 0x00228000, 0x05A10000, 0x0607FC00, 0x0027FC00 };
+		const int size = in(3), kind = in(3), unit = 1 << size, p = in(kind == 2 ? 7 : 5); const u32 t = at[kind == 1 ? 4 : p], n = 1 + in(0x600 >> size), a = kind == 0 ? t + in(0x100) * unit : (kind == 1 ? 0x06020000 : 0x0607FC00 ^ (p == 5 ? 0x06020000 ^ 0x0607FC00 : 0)) + in(0x100) * unit, b = kind == 0 ? a + (1 << in(6)) * unit : t + in(0x100) * unit;
+		for (int k = 0; k < 0x1000; k += 2) { MappedMemoryWriteWordNocache(MSH2, (a & ~0x3FFu) + k, rnd()); MappedMemoryWriteWordNocache(MSH2, t + k, rnd()); }
+		for (int k = 0; k < 0x1000; k++) { want[k] = MappedMemoryReadByteNocache(MSH2, t + k); from_[k] = MappedMemoryReadByteNocache(MSH2, (a & ~0x3FFu) + k); }
+		if (kind == 0) for (u32 k = 0; k < n << size; k++) want[b - t + k] = want[a - t + k]; else for (u32 k = 0; k < n << size; k++) want[b - t + k] = from_[(a & 0x3FF) + (kind == 1 ? k & (unit - 1) : k)];
+		if (kind == 1) fast += ScuFillAtOnce(a, b, n << size, size);
+		if (++video_now > 60000) video_now = 5;
+		if (kind == 1) for (int k = 0; k < 0x1000; k++) if ((u32)(k - (b - t)) < n << size) MappedMemoryWriteByteNocache(MSH2, t + k, 0x55);
+		MSH2->onchip.SAR0 = a; MSH2->onchip.DAR0 = b; MSH2->onchip.TCR0 = n; MSH2->onchip.CHCR0 = 0x4001 | (kind == 1 ? 0 : 0x1000) | size << 10; MSH2->onchip.CHCR1 = 0; MSH2->onchip.DMAOR = 1;
+		DMAExec(MSH2); int k = 0; while (k < 0x1000 && MappedMemoryReadByteNocache(MSH2, t + k) == want[k]) k++;
+		if (k < 0x1000 || MSH2->onchip.DAR0 != b + (n << size) || MSH2->onchip.TCR0) { bad++; printf("DMA %c %d: %d of size %d from %08lx to %08lx: wrong at %x\n", "osb"[kind], i, (int)n, size, (long)a, (long)b, k); }
+	}
 	/* the DMA of the SCU over the borders of 512 KB */
 	for (int i = 0; i < 2000 && bad < 5; i++) {
 		static const u32 from[] = { 0x06080000, 0x00280000, 0x06060000, 0x05E10000 }, to[] = { 0x05E10000, 0x05C10000, 0x06080000, 0x00280000, 0x05E80000 };
