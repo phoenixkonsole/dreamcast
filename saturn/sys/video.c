@@ -293,6 +293,14 @@ static void region(Region *g, const Vdp2 *r, int w, int y0, int y1) {
 }
 
 /* ---- the textures of the scroll screens */
+/* When the colours of a screen changed last. In 32768 and 16 million colours the dots are colours themselves: nothing but an offset that is put into
+ * them counts (the films of Solo Crisis: three times the squares were made again, for a palette they do not have) */
+static u16 colors_of(int colornumber, int table) {
+	const u16 *big = big_time[table]; u16 newest = 0;
+	if (colornumber > 2) return table ? offset_time[table] : 0;
+	for (int k = 0; k < 8; k++) if (big[k] > newest) newest = big[k];
+	return newest;
+}
 typedef struct { u32 key; u16 time; u8 kind, used; } Square;  /* kind: 0 empty, 1 some dots, 2 full; + 4 priority bit, + 8 mixes; used: a bit for each 32 of its 256 colours */
 typedef struct {
 	u32 mem, size; int lw, lh;                /* in squares, powers of two */
@@ -706,7 +714,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
 	const u16 *stamps = colors_time[l->colors], *big = big_time[l->colors];
 	const int numbers = g->numbers;
-	u16 newest_color = 0; if (!numbers) for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
+	const u16 newest_color = numbers ? 0 : colors_of(i->colornumber, l->colors);
 	u32 f[4] = { i->colornumber | i->transparencyenable << 4 | (numbers ? 3 : l->colors) << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28 | l->split << 30,
 	             i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20, i->charaddr | (i->specialcolormode == 3 && l->cc) << 24 | i->cellw << 12, l->sfcode };
 	if (x1 - x0 > mx) x1 = x0 + mx; 
@@ -1154,7 +1162,7 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (whole_h > 256) whole_h = 256;
 	int lw = 0, lh = 0; while ((4 << lw) < whole_w) lw++; while ((4 << lh) < whole_h) lh++;
 	if (frame_no < no_overview || lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh, 0)) return 0;
-	const u16 *big = big_time[l->colors]; u16 newest_color = 0; for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
+	const u16 newest_color = colors_of(i->colornumber, l->colors);
 	const u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28 | l->split << 30, i->supplementdata, whole_w | whole_h << 12, l->n };
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
 	if (!g->time || memcmp(f, far.format, sizeof f)) { memset(&far, 0, sizeof far); memcpy(far.format, f, sizeof f); far.planes = planes; far.changed = now; g->time = 1; }
@@ -1909,14 +1917,21 @@ static __attribute__((noinline)) Tex *texture_colors(const vdp1cmd_struct *c, in
 static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	static u32 crowded = -1000; const int mode = c->CMDPMOD >> 3 & 7, k = mode < 2 ? set_for(c, mode, Vdp1Regs->TVMR & 1) : -1;
 	if (mode < 2 && k < 0) crowded = frame_no;
+	/* in which way a picture was drawn lately: it is made in that way again (Bomberman makes two of 128 x 128 in each picture). at: of numbers, with colours */
+	static struct { u32 k0, at[2]; } drawn_as[256]; const u32 d0 = c->CMDSRCA | (u32)c->CMDSIZE << 16; __typeof__(*drawn_as) *const d = drawn_as + ((d0 ^ d0 >> 8 ^ d0 >> 17) & 255);
 	if (tex_now) {                            /* that with colours may be needed too when there were too many sets */
-		Tex *t = k < 0 ? NULL : texture_16(c, w, h);
-		return k < 0 || frame_no - crowded <= 60 ? texture_colors(c, w, h) : t;
+		if (k < 0) return texture_colors(c, w, h);
+		if (frame_no - crowded > 60) return texture_16(c, w, h);
+		const int as16 = d->k0 == d0 && frame_no - d->at[0] <= 60, with = d->k0 == d0 && frame_no - d->at[1] <= 60;
+		Tex *t = as16 || !with ? texture_16(c, w, h) : NULL;
+		return with || !as16 ? texture_colors(c, w, h) : t;
 	}
 	static struct { u32 k0, k1; int front; u32 in; Tex *t; } last[256];      /* what this picture has asked for already */
 	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? (mode > 4 ? 0 : c->CMDCOLR) | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
 	__typeof__(*last) *m = last + ((k0 ^ k0 >> 8 ^ k0 >> 15 ^ k1 ^ k1 >> 6) & 255);
-	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) { m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
+	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) {
+		if (mode < 2) { if (d->k0 != d0) d->k0 = d0, d->at[0] = d->at[1] = frame_no - 1000; d->at[k < 0] = frame_no; }
+		m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
 	Tex *t = m->t; if (!t || k < 0) return t;
 	const struct Set *s = set + k; const int seen = t->numbers & s->seen;
 	t->bank = 64 + k; t->kind = !seen ? 0 : seen == t->numbers ? 2 : 1; t->prio = s->prio; t->cc = s->cc; t->shadow = s->shadow; t->msb = s->msb;
