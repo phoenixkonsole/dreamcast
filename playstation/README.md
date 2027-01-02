@@ -43,6 +43,9 @@ Der Mittelwert ist niedriger als der Median, weil Starten und Laden mitzählen: 
 Prozessors. Dann bleibt das Tempo, aber das Programm zeigt weniger Bilder je Sekunde. Bei 109 der Homebrew-Titel lag der Takt am Ende unter 60 %.
 Der Homebrew-Test erreicht oft nur das Titelbild.
 
+Diese Zahlen und die Listen unten sind mit Flycasts Einstellung `RenderToTextureBuffer=yes` gemessen. Ein zweiter Lauf mit der Standardeinstellung ergab
+fast dasselbe: Demos 103 mit Bild, 76 und 96 Titel, 85 % Tempo, 82 % Takt; Homebrew 397 mit Bild, davon 317, 336 und 377 Titel.
+
 ## Disc wechseln
 
 Im Menü öffnet „Disc wechseln“ den Deckel der nachgebildeten PlayStation, tauscht die Disc gegen eine andere desselben Images und schließt ihn
