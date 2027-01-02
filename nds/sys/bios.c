@@ -16,8 +16,12 @@ static void copy(Cpu *c, u32 src, u32 dst, u32 n, int wide, int fill) {      /* 
 }
 /* the unpackers write 16 bits at a time: video memory takes nothing else */
 static u32 out_at, out_half; static int out_odd;
-static void out_begin(u32 at) { out_at = at; out_odd = at & 1; out_half = 0; }
-static void out(Cpu *c, u8 v, int halves) { if (!halves) { wr8(c, out_at++, v); return; } if (out_odd) wr16(c, out_at & ~1u, out_half | v << 8); else out_half = v; out_odd ^= 1; out_at++; }
+static u8 *out_p; static u32 out_from, out_room;         /* and so does what is written */
+static u8 *out_to(Cpu *c, u32 a) { if (a - out_from < out_room) return out_p + (a - out_from); u32 room = 1024 - (a & 1023); u8 *p = mem_at(c, a, &room, 1); if (!p || !room) return NULL; out_p = p; out_from = a; out_room = room; return p; }
+static void out_begin(u32 at) { out_room = 0; out_at = at; out_odd = at & 1; out_half = 0; }
+static void out(Cpu *c, u8 v, int halves) {
+	u8 *p; if (!halves) { if (out_at >> 24 < 4 && (p = out_to(c, out_at))) *p = v; else wr8(c, out_at, v); out_at++; return; }
+	if (out_odd) { const u32 a = out_at & ~1u; if ((p = out_to(c, a))) R16(p) = out_half | v << 8; else wr16(c, a, out_half | v << 8); } else out_half = v; out_odd ^= 1; out_at++; }
 static const u8 *in_p; static u32 in_from, in_room;     /* what is read lies together mostly */
 static inline u8 in8(Cpu *c, u32 a) {
 	if (a - in_from < in_room) return in_p[a - in_from];

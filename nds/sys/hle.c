@@ -70,8 +70,33 @@ static void page(Cpu *c, u32 op, u32 pc) {
 	static int each, last; if (!each) { for (int i = 0; i < 9; i++) each += arm_cost(w_card[i]); last = each; for (int i = 3; i < 7; i++) last -= arm_cost(w_card[i]); }
 	if (r[0] < 512) { r[0] += n; if (r[0] > 512) r[0] = 512; } c->left -= each * n + last; r[2] = R32(io9 + 0x1A4); r[1] = r[2] & 0x80000000; c->fv = 0; c->fc = 1; c->fn = c->fz = r[1]; r[15] = pc + (r[1] ? 0 : 36);
 }
-const struct Piece hle_pieces[PIECES] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end }, { w_udiv, 20, 1, udiv }, { w_sdiv, 28, 1, sdiv }, { w_cpsave, 16, 1, cpsave }, { w_cpload, 15, 1, cpload }, { w_card, 9, 1, page }, { w_card2, 9, 1, page } };
-const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op) { for (int i = 0; i < PIECES; i++) if (op == hle_pieces[i].w[0]) return looks(c, pc, hle_pieces[i].w, hle_pieces[i].n) ? &hle_pieces[i] : NULL; return NULL; }
+/* matrices on their way to the geometry engine: 12 words, 16, and 9 that may as well go to memory; and the clip matrix without its last column */
+void gx_send(const u32 *p, u32 n); u32 gx_read(u32 a);
+static const u32 w_send12[] = { 0xE8B0100C, 0xE881100C, 0xE8B0100C, 0xE881100C, 0xE8B0100C, 0xE881100C, 0xE8B0100C, 0xE881100C, 0xE12FFF1E }, w_send16[] = { 0xE92D01F0, 0xE8B011FC, 0xE88111FC, 0xE8B011FC, 0xE88111FC, 0xE8BD01F0, 0xE12FFF1E },
+	w_copy9[] = { 0xE8B0100C, 0xE8A1100C, 0xE8B0100C, 0xE8A1100C, 0xE8B0100C, 0xE8A1100C, 0xE12FFF1E }, w_clip[] = { 0xE8B0100C, 0xE2800004, 0xE8A1100C, 0xE8B0100C, 0xE2800004, 0xE8A1100C, 0xE8B0100C, 0xE2800004, 0xE8A1100C, 0xE8B0100C, 0xE2800004, 0xE8A1100C, 0xE12FFF1E };
+#define TO_FIFO(c, a, n) ((c)->nine && !((a) & 3) && (a) >= 0x04000400 && (a) + (n) <= 0x04000440)
+static u32 *data_at(Cpu *c, u32 a, u32 n) { return a >> 24 == 2 || (c->nine && a - c->dtcm < c->dtcm_size) ? plain_at(c, a, n) : NULL; }      /* no memory where programs are looked after as they are written */
+static void send12(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r; const u32 *s = plain_at(c, r[0], 48); if (!s || !TO_FIFO(c, r[1], 12)) { steps(c, pc, 9); return; }
+	gx_send(s, 12); r[0] += 48; r[2] = s[9]; r[3] = s[10]; r[12] = s[11]; leave(c);
+}
+static void send16(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, *t = plain_at(c, r[13] - 20, 20); const u32 *s = plain_at(c, r[0], 64); if (!s || !t || !TO_FIFO(c, r[1], 32)) { steps(c, pc, 7); return; }
+	memcpy(t, r + 4, 20); gx_send(s, 16); r[0] += 64; r[2] = s[8]; r[3] = s[9]; r[12] = s[15]; leave(c);
+}
+static void copy9(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, *d = NULL; const u32 *s = plain_at(c, r[0], 36); const int fifo = TO_FIFO(c, r[1], 36); if (!s || (!fifo && !(d = data_at(c, r[1], 36)))) { steps(c, pc, 7); return; }
+	if (fifo) gx_send(s, 9), d = (u32 *)s; else for (int i = 0; i < 9; i += 3) { const u32 x = s[i], y = s[i + 1], z = s[i + 2]; d[i] = x; d[i + 1] = y; d[i + 2] = z; }
+	r[0] += 36; r[1] += 36; r[2] = d[6]; r[3] = d[7]; r[12] = d[8]; leave(c);
+}
+static void clip43(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, *d = data_at(c, r[1], 48); const u32 *s = NULL; const int clip = c->nine && r[0] == 0x04000640; if (!d || (!clip && !(s = plain_at(c, r[0], 64)))) { steps(c, pc, 13); return; }
+	if (clip) stats.io += 12; for (int i = 0; i < 4; i++, d += 3) { const u32 x = clip ? gx_read(0x640 + i * 16) : s[i * 4], y = clip ? gx_read(0x644 + i * 16) : s[i * 4 + 1], z = clip ? gx_read(0x648 + i * 16) : s[i * 4 + 2]; d[0] = x; d[1] = y; d[2] = z; }
+	r[0] += 64; r[1] += 48; r[2] = d[-3]; r[3] = d[-2]; r[12] = d[-1]; leave(c);
+}
+const struct Piece hle_pieces[PIECES] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end }, { w_udiv, 20, 1, udiv }, { w_sdiv, 28, 1, sdiv }, { w_cpsave, 16, 1, cpsave }, { w_cpload, 15, 1, cpload }, { w_card, 9, 1, page }, { w_card2, 9, 1, page },
+	{ w_send12, 9, 1, send12 }, { w_send16, 7, 1, send16 }, { w_copy9, 7, 1, copy9 }, { w_clip, 13, 1, clip43 } };
+const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op) { for (int i = 0; i < PIECES; i++) if (op == hle_pieces[i].w[0] && looks(c, pc, hle_pieces[i].w, hle_pieces[i].n)) return &hle_pieces[i]; return NULL; }
 
 /* An interrupt was just taken: what the BIOS does, and then what the library does to find the function that was registered for it */
 static struct { u32 at, from; int up; } who[2];

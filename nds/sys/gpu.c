@@ -50,17 +50,23 @@ static void tile4(const u8 *s, u32 e, u8 *d) {      /* e: flips in bits 10 and 1
 	for (int y = 0; y < 8; y++, o += 8) { u32 v = R32(s + y * 4); if (!v) { for (int x = 0; x < 8; x++) d[o[x]] = 0; continue; } for (int x = 0; x < 8; x++, v >>= 4) { u32 c = v & 15; d[o[x]] = c ? c | p : 0; } }
 }
 static void tile8(const u8 *s, u32 e, u8 *d) { int fx = e & 0x400 ? 7 : 0, fy = e & 0x800 ? 7 : 0; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) d[TW(x ^ fx, y ^ fy)] = s[y * 8 + x]; }
-static void tile_x(const u8 *s, u32 e, const u16 *pal, u16 *d) { int fx = e & 0x400 ? 7 : 0, fy = e & 0x800 ? 7 : 0; pal += (e >> 12) * 256; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { int c = s[y * 8 + x]; d[TW(x ^ fx, y ^ fy)] = c ? swap_rb(pal[c] | 0x8000) : 0; } }
+static u16 x_pal[16][256]; static u32 x_done;       /* the colours as the PowerVR wants them, for one layer or sprite */
+static void tile_x(const u8 *s, u32 e, const u16 *pal, u16 *d) {
+	static u8 order[4][64]; if (!order[1][0]) for (int f = 0; f < 4; f++) for (int i = 0; i < 64; i++) order[f][i] = TW((f & 1 ? 7 - i : i) & 7, (f & 2 ? 63 - i : i) >> 3);
+	const u8 *o = order[e >> 10 & 3]; u16 *q = x_pal[e >> 12]; if (!(x_done >> (e >> 12) & 1)) { x_done |= 1u << (e >> 12); pal += (e >> 12) * 256; q[0] = 0; for (int i = 1; i < 256; i++) q[i] = swap_rb(pal[i] | 0x8000); }
+	for (int y = 0; y < 16; y++, o += 4) { const u32 v = R32(s + y * 4); if (!v) { d[o[0]] = d[o[1]] = d[o[2]] = d[o[3]] = 0; continue; } d[o[0]] = q[v & 255]; d[o[1]] = q[v >> 8 & 255]; d[o[2]] = q[v >> 16 & 255]; d[o[3]] = q[v >> 24]; }
+}
+static int empty(const u8 *s) { for (int i = 0; i < 64; i += 8) if (R32(s + i) | R32(s + i + 4)) return 0; return 1; }
 static int layer_tiles(Key *k) {                    /* text, affine and its extension; -1: no space */
 	const s8 *map = v_bg[k->engine]; const u32 mask = 31; int cols = k->w / 8, rows = k->h / 8, size = k->deep ? 64 : 32; u32 mapn = k->kind == K_AFFINE ? cols * rows : cols * rows * 2, chars = k->kind == K_AFFINE ? 256 * 64 : 1024 * size;
 	k->pages = pages_of(map, mask, k->map, mapn) * 31 + pages_of(map, mask, k->tiles, chars); Layer *l = layer_get(k, k->ext ? T_1555 : T_PAL8); if (!l) return -1;
 	const u16 *pal = k->ext ? ext_palette(v_bgx[k->engine], k->slot, 0) : NULL; u32 xg = pal ? newest(v_bgx[k->engine], 1, k->slot * 0x2000, 0x2000) : 0; int all = !l->built || (pal && xg > l->built);
 	if (!all && newest(map, mask, k->map, mapn) <= l->built && newest(map, mask, k->tiles, chars) <= l->built) return l->tex;
-	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32)));
+	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32))); x_done = 0; u32 last = ~0u;
 	for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
 		u32 e, a; if (k->kind == K_TEXT) { a = k->map + ((y & 31) * 32 + (x & 31)) * 2 + (x >> 5) * 2048 + (y >> 5) * (cols > 32 ? 4096 : 2048); e = R16(seen(map, mask, a)); } else if (k->kind == K_AFFINE) e = *seen(map, mask, k->map + y * cols + x); else e = R16(seen(map, mask, k->map + (y * cols + x) * 2));
-		const u8 *s = seen(map, mask, k->tiles + (e & 1023) * size); u16 *w = &l->was[y * cols + x]; if (!all && *w == e && gen_of(s) <= l->built) continue; *w = e; stats.tiles++;
-		if (pal) { tile_x(s, e, pal, dx); tex_tile16(l->tex, x, y, dx); } else { if (k->deep) tile8(s, e, d); else tile4(s, e, d); tex_tile8(l->tex, x, y, d); }
+		const u8 *s = seen(map, mask, k->tiles + (e & 1023) * size); u16 *w = &l->was[y * cols + x]; if (*w == e && gen_of(s) <= l->built && l->built && (!all || empty(s))) continue; *w = e; stats.tiles++;
+		if (pal) { if (e != last) tile_x(s, e, pal, dx), last = e; tex_tile16(l->tex, x, y, dx); } else { if (k->deep) tile8(s, e, d); else tile4(s, e, d); tex_tile8(l->tex, x, y, d); }
 	}
 	tex_done(); l->built = vram_time; return l->tex;
 }
@@ -149,7 +155,7 @@ static Sprite *sprite_make(int e, u32 dispcnt, u16 a0, u16 a2, int w, int h) {
 	u32 rows = mode == 3 ? h : h / 8, bytes = mode == 3 ? w * 2 : w / 8 * size, g = 0, pg = pages_of(map, 15, start, pitch * (rows - 1) + bytes); if (one || mode == 3) g = newest(map, 15, start, pitch * rows); else for (u32 y = 0; y < rows; y++) { u32 v = newest(map, 15, start + y * pitch, bytes); if (v > g) g = v; }
 	if (ext) { u32 v = newest(&v_objx[e], 0, 0, 0x2000); if (v > g) g = v; }
 	if (s->built && g <= s->built && pg == s->pages) return s; s->built = vram_time; s->pages = pg; stats.tiles += w * h / 64;
-	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32)));
+	u8 d[64] __attribute__((aligned(32))); u16 dx[64] __attribute__((aligned(32))); x_done = 0;
 	for (int y = 0; y < h / 8; y++) for (int x = 0; x < w / 8; x++) {
 		if (mode == 3) { for (int i = 0; i < 8; i++) { const u16 *p = (const u16 *)seen(map, 15, start + (y * 8 + i) * pitch + x * 16); for (int k = 0; k < 8; k++) dx[TW(k, i)] = swap_rb(p[k]); } tex_tile16(s->tex, x, y, dx); continue; }
 		const u8 *p = seen(map, 15, start + y * pitch + x * size); if (ext) { tile_x(p, pal << 12, ext_palette(&v_objx[e], 0, 1), dx); tex_tile16(s->tex, x, y, dx); continue; } if (deep) tile8(p, 0, d); else tile4(p, pal << 12, d); tex_tile8(s->tex, x, y, d);

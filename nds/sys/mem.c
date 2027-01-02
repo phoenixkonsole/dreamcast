@@ -383,8 +383,25 @@ static void watch_read(u32 a) { const u32 o = a & 0xFFFFFC; if (o != 0x208 && o 
 typedef struct { u32 a, v; } Word; static struct Reads { Word w[96]; int n; } reads[2][5]; static int reading;      /* of the loops that were proven, and the one that is looked at */
 static u32 peek(Cpu *c, u32 a) { u32 room; if (a >> 24 == 4) return c->nine ? io_read9(a) | io_read9(a + 2) << 16 : io_read7(a) | io_read7(a + 2) << 16; const u8 *p = plain(c, a, &room); return p ? R32(p) : 0; }
 static void note(Cpu *c, u32 a) { a &= ~3u; struct Reads *r = &reads[c->nine][4]; for (int i = (r->n > 96 ? 96 : r->n) - 1; i >= 0; i--) if (r->w[i].a == a) return; if (r->n >= 96 || a >> 24 > 4) r->n = 97; else r->w[r->n++].a = a; }
-void watch_reads(Cpu *c, int on) { reading = on; if (on) reads[c->nine][4].n = 0; }
-void watch_keep(Cpu *c, int k) { struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
+/* All a round touched, in order, and the state before each of its steps: so it is known again at any place of it, not only where it began */
+#define LOGS 320
+#define STEPS 512
+static struct Log { int n, steps; u32 a[LOGS], v[LOGS], h[STEPS]; u16 at[LOGS]; } logs[2][5];
+static void note_log(Cpu *c, u32 a, int write) { struct Log *l = &logs[c->nine][4]; if (l->n < LOGS) l->a[l->n] = (a & ~3u) | write, l->at[l->n] = l->steps - 1, l->v[l->n] = write ? 0 : peek(c, a & ~3u); l->n++; }
+void watch_mark(Cpu *c, u32 h) { struct Log *l = &logs[c->nine][4]; if (l->steps < STEPS) l->h[l->steps] = h; l->steps++; }
+/* Is it at a place of this round, and will all it reads from here on be what it was? What others see must be as it is at the beginning: it may not sleep with a lock in its hand */
+int watch_full(Cpu *c, int k) { const struct Log *l = &logs[c->nine][k]; return l->n > LOGS || l->steps > STEPS; }
+int watch_known(Cpu *c, int k, u32 h, u32 sp, const u32 *but, int n) {
+	const struct Log *l = &logs[c->nine][k]; const u32 b0 = n > 0 ? but[0] & ~3u : 1, b1 = n > 1 ? but[1] & ~3u : 1;      /* those count the rounds */
+	for (int i = 0; i < l->steps; i++) if (l->h[i] == h) {
+		int from = 0, ok = 1; while (from < l->n && l->at[from] < i) from++;
+		for (int q = 0; q < l->n && ok; q++) { const int j = from + q < l->n ? from + q : from + q - l->n; const u32 a = l->a[j] & ~3u; if (a == b0 || a == b1) continue; if (l->a[j] & 1) { if (a - sp + 0x400 >= 0x800 && peek(c, a) != l->v[j]) ok = 0; continue; }
+			if (peek(c, a) == l->v[j]) continue; ok = 0; for (int z = 0; z < q && !ok; z++) { const int y = from + z < l->n ? from + z : from + z - l->n; if (l->a[y] == (a | 1)) ok = 1; } }
+		if (ok) return 1; }
+	return 0;
+}
+void watch_reads(Cpu *c, int on) { reading = on; if (on) reads[c->nine][4].n = logs[c->nine][4].n = logs[c->nine][4].steps = 0; }
+void watch_keep(Cpu *c, int k) { struct Log *l = &logs[c->nine][k]; *l = logs[c->nine][4]; if (l->n <= LOGS) for (int i = 0; i < l->n; i++) if (l->a[i] & 1) l->v[i] = peek(c, l->a[i] & ~3u); struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
 int watch_still(Cpu *c, int k, const u32 *but, int n) { const struct Reads *r = &reads[c->nine][k]; if (r->n >= 97) return 0; for (int i = 0; i < r->n; i++) if (peek(c, r->w[i].a) != r->w[i].v) { int q = 0; while (q < n && (but[q] & ~3u) != r->w[i].a) q++; if (q == n) return 0; } return 1; }
 /* for quiet.c: words that stay where they are, and registers of devices that can be asked without doing anything */
 u32 *quiet_at(Cpu *c, u32 a) { u32 room; u32 *p = (u32 *)plain(c, a, &room); return a >> 24 == 6 || a >> 24 == 0xFF || (a >> 24 == 3 && a - c->dtcm >= c->dtcm_size) ? NULL : p; }
@@ -427,7 +444,7 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
 }
 u32 mem_read(Cpu *c, u32 a, int size) {
-	if (watching) { if (watching == 2) { if (a != c->r[15]) quiet_touch(c, a, 0, 0, size); } else if (reading && a != c->r[15]) note(c, a); }
+	if (watching) { if (watching == 2) { if (a != c->r[15]) quiet_touch(c, a, 0, 0, size); } else if (reading && a != c->r[15]) note(c, a), note_log(c, a, 0); }
 	if (a >> 24 == 4) { if (watching == 1) watch_read(a); return io_read(c, a, size); }
 	if (a >> 24 == 6) { const u8 *p = vram_at(c, a); return !p ? 0 : size == 2 ? R32(p) : size ? R16(p) : *p; }
 #if defined CHECKSUMS && defined JIT
@@ -443,7 +460,7 @@ u32 mem_read(Cpu *c, u32 a, int size) {
 }
 void mem_write(Cpu *c, u32 a, u32 v, int size) {
 	if (size == 2 && a - 0x4000400 < 0x200 && c->nine && !watching) { stats.io++; poll[1].a = 0; gx_write(a & 0xFFFFFF, v); return; }
-	if (watching == 2) quiet_touch(c, a, 1, v, size); else if (watching) watch_write(c, a);
+	if (watching == 2) quiet_touch(c, a, 1, v, size); else if (watching) { watch_write(c, a); if (reading) note_log(c, a, 1); }
 	if (a >> 24 == 4) { io_write(c, a, v, size); return; }
 	if (a >> 24 == 6) { u8 *p = vram_at(c, a); if (!p || (!size && c->nine)) return; vram_gen[(p - vram) >> 10] = vram_time; if (size == 2) R32(p) = v; else if (size) R16(p) = v; else *p = v; return; }
 	u32 room; u8 *p = plain(c, a, &room);
@@ -472,6 +489,8 @@ void arm_many(Cpu *c, u32 op, u32 pc) {
 	if (load) { for (; l; l >>= 1, r++) if (l & 1) *r = gx_read(a & 0xFFF), a += 4; return; }
 	u32 w[16], *q = w; if (op & 0x200000) r[rn] = a; for (const u32 *s = r; l; l >>= 1, s++) if (l & 1) *q++ = *s; if (op & 0x200000) r[rn] = a + n * 4; gx_fifo(w, n);
 }
+/* many words for the geometry engine at once, for hle.c */
+void gx_send(const u32 *p, u32 n) { stats.io += n; poll[1].a = 0; gx_fifo(p, n); }
 /* a loop that fetches a page word by word, for hle.c: how many words it took; it ends when all are there */
 int card_page(Cpu *c, u32 to, u32 at, u32 most) {
 	int n = 0; while (card.left && R32(io9 + 0x1A4) >> 23 & 1) { const u32 v = card_data(0); n++; if (at < most) { u32 room; u32 *p = (u32 *)plain(c, to + at * 4, &room); if (p && to >> 24 == 2) *p = v; else mem_write(c, to + at * 4, v, 2); at++; } }

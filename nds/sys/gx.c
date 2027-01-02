@@ -43,10 +43,19 @@ static struct { float x, y, z, hx, hy, hz, r, g, b; } light[4]; static float dif
 static u32 result[4], vresult[2]; static int boxed;
 /* If the machine is late most pictures are never shown. Of a list that will not be seen only the matrices are worked out, and the last one that is complete stays.
  * What it was made of is kept in the room of its corners: if the program sends nothing more, that picture has to be made after all */
-int gx_ahead, gx_every = 4, gx_before; static int blind, blind_done, quiet, long_; static int lasted = 1, since; static u32 rec_n, blind_rgb; static u8 before[6000];
+int gx_ahead, gx_every = 4, gx_before; static int blind, blind_done, quiet, long_; static int lasted = 1, since; static u32 rec_n, blind_rgb, rec_left, rec_rgb; static int rec_over;      /* kept as it comes by way of the FIFO: a word of commands and what they need; of the last one rec_left words are still to come; its format is the one of the FIFO */
+static u8 before[6000];
 #define REC ((u32 *)lists[grow].p)
 #define REC_MAX (u32)(sizeof lists[0].p / 4)
+/* Most matrices of such a list are thrown away again unused: fetched ones and products wait here until somebody asks. wait_mul: where in REC its 12 numbers are */
+static int wait_slot = -1, wait_mode; static u32 wait_mul;
+static void settle(void) {
+	const int s = wait_slot; const u32 m = wait_mul; wait_slot = -1; wait_mul = 0; if (s >= 0) { memcpy(pos, pos_s[s], 64); memcpy(vec, vec_s[s], 64); } if (!m) return;
+	Mat t; const u32 *p = REC + m; for (int i = 0; i < 4; i++) { for (int k = 0; k < 3; k++) t[i * 4 + k] = FX(p[i * 3 + k]); t[i * 4 + 3] = i == 3; } const int k = mode; mode = wait_mode; times(t); mode = k;
+}
+#define SETTLE() do { if (wait_slot >= 0 || wait_mul) settle(); } while (0)
 static void state_(int back) {
+	SETTLE();
 	u8 *b = before;
 #define S(x) do { if (back) memcpy(&x, b, sizeof x); else memcpy(b, &x, sizeof x); b += sizeof x; } while (0)
 	S(mode); S(sp); S(proj); S(proj_s); S(pos); S(vec); S(texm); S(tex_s); S(pos_s); S(vec_s); S(prim); S(odd); S(nlast); S(vx); S(vy); S(vz); S(tu); S(tv); S(ru); S(rv); S(cr); S(cg); S(cb); S(attr); S(attr_next); S(texpar); S(pltt);
@@ -106,9 +115,18 @@ static int box(const u32 *p) {
 	for (int i = 0; i < 8; i++) { Vert v = { x + (i & 1 ? w : 0), y + (i & 2 ? h : 0), z + (i & 4 ? d : 0), 1 }; XFORM(v.x, v.y, v.z, v.w); all &= code_of(&v); } return !all;
 }
 static const u8 params[128] = { [0x10] = 1, 0, 1, 1, 1, 0, 16, 12, 16, 12, 9, 3, 3, [0x20] = 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, [0x30] = 1, 1, 1, 1, 32, [0x40] = 1, 0, [0x50] = 1, [0x60] = 1, [0x70] = 3, 2, 1 };
+/* the first command of a list: only now what was kept of the one before may go */
+static void first(void) { quiet = 0; if (blind) { rec_n = rec_left = rec_rgb = rec_over = 0; state_(0); } }
+static inline void rec_room(u32 n) { if (rec_n + n + 1 > REC_MAX) { SETTLE(); if (rec_rgb) blind_rgb = REC[rec_rgb] | 1u << 31; rec_rgb = rec_n = 0; rec_over = 1; } }
 static void command(int c, const u32 *p) {
-	stats.gxcmds++; quiet = 0;
-	if (blind && c != 0x50) { const int n = params[c & 127]; if (rec_n + n + 1 > REC_MAX) rec_n = REC_MAX; else { u32 *r = REC + rec_n; rec_n += n + 1; *r++ = c; for (int i = 0; i < n; i++) r[i] = p[i]; } }
+	stats.gxcmds++; if (quiet) first();
+	if (blind && c != 0x50) { const int n = c & 0x80 ? 0 : params[c]; if (rec_left) rec_left = 0, rec_over = 1; rec_room(n); { u32 *r = REC + rec_n; rec_n += n + 1; *r++ = c; for (int i = 0; i < n; i++) r[i] = p[i]; }
+		if (mode == 1 || mode == 2) switch (c) {
+		case 0x12: sp = (sp - ((s32)(p[0] << 26) >> 26)) & 63; wait_slot = sp & 31; wait_mul = 0; clip_old |= 1; return;
+		case 0x14: wait_slot = p[0] & 31; wait_mul = 0; clip_old |= 1; return;
+		case 0x19: if (wait_mul) settle(); wait_mul = rec_n - 12; wait_mode = mode; clip_old |= 1; return;
+		case 0x11: case 0x13: case 0x15: case 0x16: case 0x17: case 0x18: case 0x1A: case 0x1B: case 0x1C: SETTLE(); }
+		if (c == 0x32 || c >= 0x70) SETTLE(); }
 	switch (c) {
 	case 0x10: mode = p[0] & 3; break;
 	case 0x11: if (mode == 0) memcpy(proj_s, proj, 64); else if (mode == 3) memcpy(tex_s, texm, 64); else { memcpy(pos_s[sp & 31], pos, 64); memcpy(vec_s[sp & 31], vec, 64); sp = (sp + 1) & 63; } break;
@@ -121,7 +139,7 @@ static void command(int c, const u32 *p) {
 	case 0x1A: { Mat m; for (int i = 0; i < 4; i++) { for (int k = 0; k < 3; k++) m[i * 4 + k] = i < 3 ? FX(p[i * 3 + k]) : 0; m[i * 4 + 3] = i == 3; } times(m); break; }
 	case 0x1B: { float *m = mode == 0 ? proj : mode == 3 ? texm : pos; for (int i = 0; i < 3; i++) { float f = FX(p[i]); for (int k = 0; k < 4; k++) m[i * 4 + k] *= f; } clip_old |= 1; break; }      /* not for the directions */
 	case 0x1C: { float x = FX(p[0]), y = FX(p[1]), z = FX(p[2]); for (int j = mode == 2 ? 2 : 1; j; j--) { float *m = mode == 0 ? proj : mode == 3 ? texm : j == 2 ? vec : pos; for (int k = 0; k < 4; k++) m[12 + k] += x * m[k] + y * m[4 + k] + z * m[8 + k]; } clip_old |= 1; break; }
-	case 0x20: { blind_rgb = 0; float o[3]; rgb5(o, p[0]); cr = o[0]; cg = o[1]; cb = o[2]; break; }
+	case 0x20: { blind_rgb = rec_rgb = 0; float o[3]; rgb5(o, p[0]); cr = o[0]; cg = o[1]; cb = o[2]; break; }
 	case 0x21: if (!blind) normal(p[0]); break;
 	case 0x22: if (blind) break; ru = (s16)p[0] / 16.f; rv = (s16)(p[0] >> 16) / 16.f; if (texpar >> 30 == 1) { tu = ru * texm[0] + rv * texm[4] + (texm[8] + texm[12]) / 16; tv = ru * texm[1] + rv * texm[5] + (texm[9] + texm[13]) / 16; } else tu = ru, tv = rv; break;
 	case 0x23: vx = (s16)p[0] * F12; vy = (s16)(p[0] >> 16) * F12; vz = (s16)p[1] * F12; corner(); break;
@@ -152,9 +170,19 @@ static void feed(u32 v) {
 }
 void gx_fifo(const u32 *p, u32 n) {
 	(void)want_; while (n) { if (pending) { if (later.n + (int)n > 16384) { later.n = 0; packed = 0; return; } memcpy(later_buf + later.n, p, n * 4); later.n += n; return; }
+		if (blind) {
+			if (rec_left) { u32 k = rec_left < n ? rec_left : n; rec_left -= k; n -= k; u32 *r = REC + rec_n; rec_n += k; while (k--) *r++ = *p++; continue; }
+			const u32 v = *p; if (!packed && v) {       /* only what need not be looked at? */
+				if (quiet) first(); u32 k = 0, rgb = 0, mul_ = 0, w = v; int slot = -1; const int m12 = mode == 1 || mode == 2;
+				do {
+					const u32 c = w & 255;
+					if (c - 0x20 <= 8) { if (c == 0x20) rgb = k + 1; }
+					else if (c == 0x40) attr = attr_next; else if (c == 0x14 && m12 && k + 1 < n) slot = p[k + 1] & 31, mul_ = 0; else if (c == 0x19 && m12 && !mul_) mul_ = k + 1; else if (c && c != 0x41) break;
+					k += params[c]; w >>= 8; } while (w);
+				if (!w && k) {
+					rec_room(k); if (slot >= 0) wait_slot = slot, wait_mul = 0, clip_old |= 1; if (mul_) { if (wait_mul) settle(); wait_mul = rec_n + mul_; wait_mode = mode; clip_old |= 1; }
+					if (rgb) rec_rgb = rec_n + rgb; REC[rec_n++] = v; rec_left = k; p++; n--; continue; } } }
 		if (packed && !have && params[packed & 127] <= n && !(packed & 0x80)) { int c = packed & 255, k = params[c];
-			if (blind && c >= 0x20 && c <= 0x28) {      /* corners and what belongs to them: only kept */
-				if (c == 0x20) blind_rgb = p[0] | 1u << 31; quiet = 0; if (rec_n + 3 > REC_MAX) rec_n = REC_MAX; else { u32 *r = REC + rec_n; r[0] = c; r[1] = p[0]; if (k > 1) r[2] = p[1]; rec_n += k + 1; } p += k; n -= k; packed >>= 8; if (packed && (packed & 0x80 || !params[packed & 127])) goto bare; continue; }
 			command(c, p); p += k; n -= k; packed >>= 8; bare: while (packed && (packed & 0x80 || !params[packed & 127])) { if (packed & 255) command(packed & 255, words); packed >>= 8; } continue; }
 		if (packed) { int k = params[packed & 127] - have; if (k > (int)n) k = n; n -= k; u32 *w = words + have; have += k; while (k--) *w++ = *p++; if (have == params[packed & 127]) { command(packed & 255, words); have = 0; packed >>= 8; goto bare; } continue; }
 		feed(*p++); n--; }
@@ -172,6 +200,7 @@ u32 gx_read(u32 a) {
 	if (a == 0x600) return boxed << 1 | (sp & 31) << 8 | 1u << 25 | 1u << 26 | (pending ? 1u << 27 : 0) | (u32)(io9[0x603] & 0xC0) << 24;
 	if (a == 0x604) { struct List *l = &lists[grow]; return l->nq | l->np << 16; }
 	if (a >= 0x620 && a < 0x630) return result[(a - 0x620) >> 2]; if (a >= 0x630 && a < 0x638) return vresult[(a - 0x630) >> 2];
+	if (a >= 0x640 && a < 0x6A4) SETTLE();
 	if (a >= 0x640 && a < 0x680) { if (clip_old) clip_set(); return (s32)(clip[(a - 0x640) >> 2] * 4096); }
 	if (a >= 0x680 && a < 0x6A4) { int i = (a - 0x680) >> 2; return (s32)(vec[i / 3 * 4 + i % 3] * 4096); }
 	if (a == 0x320) return 46; return 0;
@@ -180,18 +209,19 @@ void gx_swap(void) {                                /* the lower edge of the pic
 	since++; static __typeof__(reg) reg_kept; static u32 again[16384];
 	if (!pending) {
 		if (!blind_done || !quiet || since < lasted + 3) return;      /* nothing more came: now for real */
-		blind_done = 0; u32 *again = malloc(rec_n * 4 + 4); if (!again) return; memcpy(again, REC, rec_n * 4); blind = 0; state_(1); struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0; for (u32 i = 0; i < rec_n; i += 1 + params[again[i] & 127]) command(again[i], again + i + 1); free(again);
+		blind_done = 0; u32 *again = malloc(rec_n * 4 + 4); if (!again) return; memcpy(again, REC, rec_n * 4); blind = 0; state_(1); struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0; const u32 pk = packed; const int hv = have; u32 wk[32]; memcpy(wk, words, sizeof wk); packed = have = 0; gx_fifo(again, rec_n); free(again); packed = pk; have = hv; memcpy(words, wk, sizeof wk);
 		shown = reg_kept; grow ^= 1; l = &lists[grow]; l->np = l->nq = 0; l->top = 0; quiet = 1; return; }
-	pending = 0; reg.cnt = IO9(0x60); lasted = since < 8 ? since : 8; since = 0; blind_done = 0;
-	if (blind) { reg_kept = reg; long_ = rec_n >= REC_MAX ? 60 : 0; blind_done = !long_; } else { gx_any = 1; shown = reg; grow ^= 1; if (long_) long_--; }
+	SETTLE(); pending = 0; reg.cnt = IO9(0x60); lasted = since < 8 ? since : 8; since = 0; blind_done = 0;
+	if (blind) { reg_kept = reg; long_ = rec_over ? 60 : 0; if (rec_rgb) blind_rgb = REC[rec_rgb] | 1u << 31; rec_rgb = 0; blind_done = !long_; } else { gx_any = 1; shown = reg; grow ^= 1; if (long_) long_--; }
 	struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0;
 	/* the next one is seen from lasted + 1 to 2 * lasted pictures from now; one is shown in gx_ahead, and then every gx_every-th; the gx_before ones before it are taken for it */
 	if (blind_rgb) { float o[3]; rgb5(o, blind_rgb); cr = o[0]; cg = o[1]; cb = o[2]; blind_rgb = 0; }
 	blind = 0; if (gx_ahead && gx_any && !long_) { blind = 1; for (int i = lasted + 1; i <= lasted * 2; i++) { int k = (i - gx_ahead) % gx_every; if (k < 0) k += gx_every; if (!k || k >= gx_every - gx_before) blind = 0; } }
-	if (blind) { rec_n = 0; state_(0); } quiet = 1;
+	quiet = 1;
 	int n = later.n; memcpy(again, later_buf, n * 4); later.n = 0; int w = waits; waits = 0; for (int i = 0; i < w; i++) command(wait_[i].c, wait_[i].p); if (n) gx_fifo(again, n);
 }
 void gx_reset(void) {
+	wait_slot = -1; wait_mul = rec_left = 0;
 	memcpy(proj, one, 64); memcpy(pos, one, 64); memcpy(vec, one, 64); memcpy(texm, one, 64); clip_old = 3; mode = sp = 0; for (int i = 0; i < 2; i++) lists[i].np = lists[i].nq = 0; grow = pending = gx_any = 0; packed = 0; have = dhave = dcmd = later.n = waits = 0; blind = blind_done = long_ = since = 0; lasted = 1; gx_ahead = 0; prim = -1; memset(&reg, 0, sizeof reg); shown = reg; attr = attr_next = 0x1F00C0; texpar = pltt = 0;
 }
 

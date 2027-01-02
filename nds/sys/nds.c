@@ -11,34 +11,36 @@ static u64 line_from; int line_late(Cpu *c) { return now(c) - line_from >= 1606;
 #define NAP (24 * LINE_CYCLES)
 static struct { u64 until, next; u32 gap, pc, sp, often, round; int sure; u64 full; } nap[2];
 /* loops that were proven: where they go through, and how all is at one place of them */
-static struct Loop { u32 state[22], at[2], went[32]; int round, cycles, counts, missed; } loops[2][4]; static u32 loops_n[2];
-#define WENT(l, pc) ((l)->went[(pc) >> 6 & 31] >> ((pc) >> 1 & 31) & 1)
+static struct Loop { u32 state[22], at[2], went[32], tag[32]; int round, cycles, counts, missed; } loops[2][4]; static u32 loops_n[2];
+#define WENT(l, pc) ((l)->went[(pc) >> 6 & 31] >> ((pc) >> 1 & 31) & 1 && ((l)->tag[(pc) >> 6 & 31] == (pc) >> 6 || (l)->tag[(pc) >> 6 & 31] == ~0u))      /* ~0: more than one piece of the program is there */
  void watch_reads(Cpu *c, int on); void watch_keep(Cpu *c, int k); int watch_still(Cpu *c, int k, const u32 *but, int n);  void nap_over(int nine) { if (nap[nine].until > now_base) { nap[nine].until = nap[nine].next = 0; cpu_end_slice(nine ? &arm7 : &arm9); } }      /* the other one has said something */ void watch_start(void); int watch_same(Cpu *c, int *n, u32 *at);
 static inline int naps(Cpu *c) { return now_base < nap[c->nine].until && !(c->ie & c->iff); }
 static void state(Cpu *c, u32 *r) { memcpy(r, c->r, 64); r[16] = c->fn & 0x80000000; r[17] = !c->fz; r[18] = c->fc; r[19] = c->fv; r[20] = c->thumb; r[21] = c->mode | c->irq_off << 8 | c->ime << 9; }
+static u32 sum_state(const u32 *s) { u32 h = 0; for (int i = 0; i < 22; i++) h = (h << 5 | h >> 27) * 33 + s[i]; return h; }
+void watch_mark(Cpu *c, u32 h); int watch_known(Cpu *c, int k, u32 h, u32 sp, const u32 *but, int n); int watch_full(Cpu *c, int k);
 static void nap_try(Cpu *c) {
 	__typeof__(*nap) *p = &nap[c->nine]; if (c->halted || now_base < p->next || c->ie & c->iff) return;
-	int any = 0; for (int k = 0; k < 4; k++) {      /* is it in one of these, back at that place, and is all it reads the same? */
+	int any = 0, now_ = 0; for (int k = 0; k < 4; k++) {      /* is it in one of these, back at that place, and is all it reads the same? */
 		struct Loop *l = &loops[c->nine][k]; if (!l->round) continue; any = 1; if (!WENT(l, c->r[15])) continue;
-		u32 s[22]; int i = 0, hit = 0; const int most = l->round * 2; for (; i <= most && !c->halted && c->left > -3000 && WENT(l, c->r[15]); i++) { if (c->r[15] == l->state[15] && c->r[13] == l->state[13]) { state(c, s); if (!memcmp(s, l->state, sizeof s) && watch_still(c, k, l->at, l->counts)) { hit = 1; break; } } arm_step(c); }
+		u32 s[22]; int i = 0, hit = 0; const int full = watch_full(c, k), most = full ? l->round * 2 : l->round < 16 ? l->round * 2 + 8 : 40; for (; i <= most && !c->halted && c->left > -3000 && WENT(l, c->r[15]); i++) { if (!full) { state(c, s); if (s[21] == l->state[21] && watch_known(c, k, sum_state(s), l->state[13], l->at, l->counts)) { hit = 1; break; } } if (c->r[15] == l->state[15] && c->r[13] == l->state[13]) { state(c, s); if (!memcmp(s, l->state, sizeof s) && watch_still(c, k, l->at, l->counts)) { hit = 1; break; } } arm_step(c); }
 		stats.steps += i; if (hit) { for (int q = 0; q < l->counts; q++) wr32(c, l->at[q], rd32(c, l->at[q]) + (NAP * 4 << c->nine) / l->cycles); stats.naps++; l->missed = 0; p->until = p->next = now_base + NAP * 4; if (c->left > 0) c->left = 0; return; }
-		if (++l->missed > 20) l->round = 0; if (i <= most) { p->next = now_base + LINE_CYCLES; return; } p->full = 0; break; }
-	if (now_base < p->full) { p->next = any && now_base + 2 * LINE_CYCLES < p->full ? now_base + 2 * LINE_CYCLES : p->full; return; }
+		if (++l->missed > 20) l->round = 0; if (i <= most) { p->next = now_base + LINE_CYCLES; return; } now_ = 1; break; }
+	if (!now_ && now_base < p->full) { p->next = any && now_base + 2 * LINE_CYCLES < p->full ? now_base + 2 * LINE_CYCLES : p->full; return; }
 	/* compared is where the stack is shortest, in the outermost of the functions: within the others numbers that count may lie in registers */
 	u32 r[22], g[22], top = 0, top_pc = 0, at[2]; int same = 0, n = 0, rounds = 0, from = 0, taken = 0, began = 0, i; watch_start(); watching = 0;
 	int look = 700, most = 1900; if (p->often) most = p->round * 3 + 60, look = 1, top = p->sp, top_pc = p->pc;      /* it is known from the last time */
-	static u32 went[32];
+	static u32 went[32], tag[32];
 	for (i = 0; i < look + most && !c->halted && c->left > -6000; i++) {
 		if (i < look ? !i : !taken && c->r[15] == top_pc && c->r[13] == top) { state(c, r); from = c->left; taken = i > 0; began = i; watch_start(); watch_reads(c, 1); memset(went, 0, sizeof went); }
-		went[c->r[15] >> 6 & 31] |= 1u << (c->r[15] >> 1 & 31); arm_step(c); if (look > 1 && i < look && c->r[13] > top) top = c->r[13], top_pc = c->r[15];
+		{ u32 s[22]; state(c, s); watch_mark(c, sum_state(s)); } { const u32 pc = c->r[15], h = pc >> 6 & 31; tag[h] = !went[h] || tag[h] == pc >> 6 ? pc >> 6 : ~0u; went[h] |= 1u << (pc >> 1 & 31); } arm_step(c); if (look > 1 && i < look && c->r[13] > top) top = c->r[13], top_pc = c->r[15];
 		if (watch_bad) break;
 		if (c->r[15] == r[15] && c->r[13] == r[13]) { state(c, g); if (!memcmp(r, g, sizeof r)) { if ((same = watch_same(c, &n, at))) break; from = c->left; began = i; watch_start(); watch_reads(c, 1); memset(went, 0, sizeof went); } }
 	}
 	stats.steps += i; watching = 0; const u32 nap_ = p->often > 4 || p->sure == 8 ? NAP * 4 : NAP; watch_reads(c, 0); if (same) p->round = i - began + 1;
 	/* a program that counts its rounds may also have a certain number of them to do: it has to be seen some times. Then the counter goes on as if it ran */
 	const int n_ = n; if (same == 2) { if (p->sure < 8) { p->sure++; p->gap = 0; p->next = p->full = now_base + 10 * LINE_CYCLES; return; } if (from > c->left) for (rounds = (nap_ << c->nine) / (from - c->left); n--; ) wr32(c, at[n], rd32(c, at[n]) + rounds); } else if (!same && p->sure && p->gap > 2) p->sure--;
-	if (same) { int k = 0; while (k < 4 && loops[c->nine][k].state[15] != r[15]) k++; const int fresh = k == 4; if (fresh) k = loops_n[c->nine]++ & 3; struct Loop *l = &loops[c->nine][k]; memcpy(l->state, r, sizeof r); memcpy(l->went, went, sizeof went); l->at[0] = at[0]; l->at[1] = at[1];
-		l->round = p->round; l->cycles = from > c->left ? from - c->left : 1; l->counts = same == 2 ? n_ : 0; l->missed = 0; watch_keep(c, k); stats.naps++; p->often = taken || p->often ? p->often + 1 : 0; if (taken) p->pc = top_pc, p->sp = top; if (fresh) p->gap = 0; p->until = now_base + nap_; p->next = p->full = p->until; if (c->left > 0) c->left = 0; return; }
+	if (same) { int k = 0; while (k < 4 && loops[c->nine][k].state[15] != r[15]) k++; const int fresh = k == 4; if (fresh) k = loops_n[c->nine]++ & 3; struct Loop *l = &loops[c->nine][k]; memcpy(l->state, r, sizeof r); memcpy(l->went, went, sizeof went); memcpy(l->tag, tag, sizeof tag); l->at[0] = at[0]; l->at[1] = at[1];
+		l->round = p->round; l->cycles = from > c->left ? from - c->left : 1; l->counts = same == 2 ? n_ : 0; l->missed = 0; watch_keep(c, k); stats.naps++; p->often = taken || p->often ? p->often + 1 : 0; if (taken) p->pc = top_pc, p->sp = top; if (fresh) p->gap = 0; p->until = p->next = now_base + nap_; if (fresh) p->full = p->until; else if (p->full < p->until + p->gap * LINE_CYCLES) p->full = p->until + p->gap * LINE_CYCLES;      /* an old friend is no reason to look for others */ if (c->left > 0) c->left = 0; return; }
 	const int good = p->often || (p->sure == 8 && !p->gap); p->often = 0; if (good) { p->gap = 2; p->next = p->full = now_base + 2 * LINE_CYCLES; return; }
 	if (p->gap == 2) p->gap = 0; p->gap = p->gap ? p->gap < 4000 ? p->gap * 2 : p->gap : 20; p->full = now_base + p->gap * LINE_CYCLES; p->next = any ? now_base + 2 * LINE_CYCLES : p->full;
 }

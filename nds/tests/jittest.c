@@ -104,6 +104,19 @@ static int page_test(int many, u32 first) {
 		if (bad > 4) break; }
 	return bad;
 }
+/* matrices to the geometry engine, to memory and back from it: registers, memory and the matrix that comes of it */
+static int matrix_test(int many, u32 first) {
+	int bad = 0; static Cpu was, a; static u32 m[2][25]; u8 *d = main_ram + (DATA & (MAIN_SIZE - 1)); gx_reset(); for (u32 i = first; i < first + many; i++) {
+		const int which = 10 + (i & 3); const struct Piece *p = &hle_pieces[which]; Cpu *c = &arm9; seed = i * 7919; setup(c, i, 0); memcpy(main_ram + 0x100, p->w, p->n * 4); c->mode = 31; c->r[13] = DATA + 0x800; c->r[14] = CODE + 0x800 + rnd(2);
+		c->r[0] = which == 13 && rnd(4) ? 0x04000640 : DATA + 0x100 + rnd(8) * 4; c->r[1] = which < 12 || (which == 12 && rnd(3)) ? 0x04000400 : DATA + (rnd(2) ? 0x400 : 0x100) + rnd(8) * 4; if (!rnd(16)) c->r[0] = DATA + 0x102;
+		for (int k = 0; k < 0x400; k++) ((u32 *)d)[k] = (s32)(rnd(~0u) << 16) >> 19; memcpy(mem[0], d, 0x1000); was = *c; const u32 head = which == 11 ? 0x16 : which == 12 ? 0x1A : 0x17, mode = rnd(3);
+		for (int way = 0; way < 2; way++) {
+			*c = was; memcpy(d, mem[0], 0x1000); wr32(c, 0x04000440, mode); wr32(c, 0x04000454, 0); if (c->r[1] == 0x04000400) wr32(c, 0x04000400, head); c->left = 0;
+			if (way) { c->r[15] = CODE + 0x100 + p->n * 4; p->does(c, *p->w, CODE + 0x100); } else for (int n = 0; n < p->n; n++) arm_step(c);
+			for (int k = 0; k < 25; k++) m[way][k] = rd32(c, 0x04000640 + k * 4); if (!way) { a = *c; memcpy(mem[1], d, 0x1000); } }
+		a.ops = c->ops; a.left = c->left; if (memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000) || memcmp(m[0], m[1], sizeof m[0])) { printf("matrix, piece %d, seed %u:", which, i); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); printf("%s%s\n", memcmp(mem[1], d, 0x1000) ? " memory" : "", memcmp(m[0], m[1], sizeof m[0]) ? " matrix" : ""); if (++bad > 4) break; } }
+	return bad;
+}
 static int pieces(int many, u32 first) {
 	int bad = 0; static Cpu was, a; static u8 regs[2][64]; for (u32 i = first; i < first + many; i++) {
 		const int which = i / 2 % 8; const struct Piece *p = &hle_pieces[which]; Cpu *c = i & 1 || which > 5 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
@@ -119,7 +132,7 @@ static int pieces(int many, u32 first) {
 	arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
 }
 int main(int argc, char **argv) {
-	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed(); bad = pieces(many, first); printf("%d pieces, %d wrong\n", many, bad); if (bad) return 1; bad = page_test(many, first); printf("%d pages, %d wrong\n", many, bad); if (bad) return 1; bad = irqs(many, first); printf("%d interrupts, %d wrong\n", many, bad); if (bad) return 1;
+	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed(); bad = pieces(many, first); printf("%d pieces, %d wrong\n", many, bad); if (bad) return 1; bad = page_test(many, first); printf("%d pages, %d wrong\n", many, bad); if (bad) return 1; bad = matrix_test(many, first); printf("%d matrices, %d wrong\n", many, bad); if (bad) return 1; bad = irqs(many, first); printf("%d interrupts, %d wrong\n", many, bad); if (bad) return 1;
 	for (int i = first; i < first + many && bad < 5; i++) {
 		int nine = i & 1, thumb = i >> 1 & 1, len = 3 + (i >> 2) % 40; Cpu *c = nine ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; if (thumb) thumb_program(nine, len); else arm_program(nine, len);
 		u32 size = thumb ? tn * 2 : n * 4; if (!compare(c, i, thumb, size, 0)) continue; bad++;
