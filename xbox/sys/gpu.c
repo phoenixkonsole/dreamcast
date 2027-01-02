@@ -92,6 +92,8 @@ static int room_for(const struct Tex *t, int w, int h, int kind, const u16 *p, i
 	return id < 0 ? draw_texture(-1, w, h, kind, p, order) : id;
 }
 static int tries_;
+/* the middle of two colours; what cannot be seen has no say */
+static u32 between(u32 a, u32 b) { if (!(a >> 24)) a = b & 0xFFFFFF; if (!(b >> 24)) b = a & 0xFFFFFF; return (a & b) + ((a ^ b) >> 1 & 0x7F7F7F7F); }
 static struct Tex *texture(int s) {
 	u32 b = 0x1B00 + s * 0x40, fm = r(b + 4), at = (base_tex[(fm & 3) == 2] + r(b)) & 0x03FFFFFF, size = r(b + 0x1C), palr = r(b + 0x20), pal = (base_pal[palr & 1] + (palr & ~63u)) & 0x03FFFFFF;
 	int f = fm >> 8 & 255; if (f >= 0x42) return NULL;
@@ -110,14 +112,18 @@ static struct Tex *texture(int s) {
 	int levels = fm >> 16 & 15, most = lin && limit > 256 ? 1024 : limit; u32 from = at; if (!lin) while (levels > 1 && (w > most || h > most) && w >= 8 && h >= 8) { from += dxt ? (u32)(w / 4) * (h / 4) * (f == 0x0C ? 8 : 16) : (u32)w * h * by; w >>= 1; h >>= 1; lw--; lh--; levels--; }
 	/* Letters often lie in one long row, 2048 points and more: too wide for the PowerVR. Such a strip comes in several rows of 1024 one below the other, each half a row further than the
 	 * one before, so that each letter is whole in one of them (laps; see polygon). And while there is enough space, pictures keep their 1024 points */
-	t->laps = 0; if (limit == 256) t->wide = 0; else if (!lin && !dxt && w > 512) { if (!t->wide) t->wide = draw_space() > 2560 << 10; if (t->wide && w > 1024 && (w / 512 - 1) * h <= 512) { t->laps = w / 512 - 1; most = 1024; } else if (t->wide && w == 1024 && h <= 512) most = 1024; }
+	t->laps = 0; if (limit == 256) t->wide = 0;         /* wide: 1: every point, 2: every second one */
+	else if (!lin && !dxt && w > 512) for (int q = t->wide ? t->wide : 1; q < 3; q++) {
+		int rows = w / q / 512 - 1, strip = w / q > 1024 && rows * h <= 512, high = 8; if (q == 2 && !strip) break; while (high < (strip ? rows * h : h)) high <<= 1;
+		if (!t->wide && (strip || (w == 1024 && h <= 512)) && draw_space() > (q == 2 ? 64u << 10 : strip ? 192u << 10 : 1500u << 10) + high * 2048) t->wide = q; if (t->wide == q) { most = 1024; if (strip) { t->laps = rows; t->w = w / q; } break; }
+	}
 	int laps = t->laps, full = h; if (laps) h *= laps;
 	int ow = 8, oh = 8; while (ow < w && ow < most) ow <<= 1; while (oh < h && oh < most) oh <<= 1; int order = 0, kind = al == 2 ? T_4444 : al == 1 ? T_1555 : T_565;
 	int fits = ow * oh <= 65536, rows = fits ? oh : 65536 / ow & ~3, id = t->id;
 	if (!fits) { id = draw_texture(id, ow, oh, kind, NULL, 0); if (id < 0) id = room_for(t, ow, oh, kind, NULL, 0); if (id < 0) { limit = 256; t->sum = ~sum; t->used = 0; t->id = -1; return tries_ ? NULL : (tries_ = 1, t = texture(s), tries_ = 0, t); } }
 	for (int top = 0; top < oh; top += rows) {
 		int end = top + rows; u16 *o = buf;
-		if (laps) { memset(buf, 0, (end - top) * ow * 2); for (int y = top; y < end && y < h; y++) for (int x = 0; x < ow; x++) { u32 c = point(from + swizzle(y / full * 512 + x, y % full, lw, lh) * by, f, pal); buf[(y - top) * ow + x] = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); } }
+		if (laps) { memset(buf, 0, (end - top) * ow * 2); for (int y = top; y < end && y < h; y++) for (int x = 0; x < ow; x++) { int xx = (y / full * 512 + x) * t->wide; u32 c = point(from + swizzle(xx, y % full, lw, lh) * by, f, pal); if (t->wide == 2) c = between(c, point(from + swizzle(xx + 1, y % full, lw, lh) * by, f, pal)); buf[(y - top) * ow + x] = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); } }
 		else if (dxt && ow == w && oh == h && w >= 8 && h >= 8) { for (int y = top; y < end; y += 4) for (int x = 0; x < w; x += 4, from += f == 0x0C ? 8 : 16) block(from, f, buf + (y - top) * w + x, w, al); }
 		else if (dxt) { static u16 b4[16]; static u32 was; was = ~0u; for (int y = top; y < end; y++) for (int x = 0; x < ow; x++) { int xx = x * w / ow, yy = y * h / oh; u32 q = from + ((yy >> 2) * ((w + 3) / 4) + (xx >> 2)) * (f == 0x0C ? 8 : 16); if (q != was) block(was = q, f, b4, 4, al); *o++ = b4[(yy & 3) * 4 + (xx & 3)]; } }
 		else if (fits && !lin && by == 2 && f >= 2 && f <= 5 && f != 3 && ow == w && oh == h) { order = 1; kind = f == 2 ? T_1555 : f == 4 ? T_4444 : T_565; memcpy(buf, GP(from), w * h * 2); }

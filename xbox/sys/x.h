@@ -18,6 +18,7 @@ typedef int8_t s8; typedef int16_t s16; typedef int64_t s64;
  * on the console the MMU reports that, and jit_asm.S asks the chip. Pages get real memory when they are touched for the first time */
 #define MASK 0x07FFFFFFu
 #define RAM_SIZE 0x04000000u
+#define REACH 0x04F00000u                          /* addresses behind the 64 MB that a program can reserve, and fill later. The chips do not see what is there */
 #ifdef FLAT                                         /* the PC: one piece of memory somewhere */
 extern u8 *mem;
 #define GP(a) ((void *)(mem + ((u32)(a) & MASK)))

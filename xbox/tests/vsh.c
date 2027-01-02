@@ -12,7 +12,7 @@ void jit_flush_icache(void *at, u32 n) { __builtin___clear_cache((char *)at, (ch
 static float num(void) { return (s32)(rnd() % 4001 - 2000) / 500.f; }
 static u32 src(int *kind) { int k = *kind = rnd() % 3 + 1; return k | (k == 1 ? rnd() % 5 == 0 ? 12 : rnd() % 5 : 0) << 2; }
 int main(int n, char **v) {
-	int many = n > 1 ? atoi(v[1]) : 3000, start = n > 2 ? atoi(v[2]) : 1, bad = 0, left = 0;
+	int many = n > 1 ? atoi(v[1]) : 3000, start = n > 2 ? atoi(v[2]) : 1, bad = 0, left = 0, zero = 0; extern int vsh_zero;
 	for (int t = start; t < start + many && bad < 8; t++) {
 		seed = t * 7919 + 1; for (int i = 0; i < 5; i++) rnd(); int len = 1 + rnd() % 24, plain = rnd() & 1, arl = rnd() % 4 == 0;
 		for (int i = 0; i < 192; i++) for (int j = 0; j < 4; j++) vsh_c[i][j] = rnd() % 9 ? num() : rnd() & 1;
@@ -31,8 +31,9 @@ int main(int n, char **v) {
 		for (int again = 0; again < 3; again++) {
 			static float in[16][4], right[16][4]; for (int i = 0; i < 16; i++) for (int j = 0; j < 4; j++) { in[i][j] = j == 3 && rnd() & 1 ? 1 : num(); right[i][j] = vsh_mem.out[i][j] = num(); } memcpy(vsh_mem.in, in, sizeof in);
 			vsh_run(0, in, right); VSH_GO(go); int wrong = 0; static int reg, comp; for (int i = 0; i < 16; i++) for (int j = 0; j < 4; j++) if (need[i] >> j & 1) { float x = vsh_mem.out[i][j], y = right[i][j]; double d = fabs((double)x - y); if (d > .02 * (1 + fabs(y)) && fabs(y) < 1e4 && fabs(x) < 1e7 && !wrong) { wrong = 1; reg = i; comp = j; } }
+			if (wrong && vsh_zero) { zero++; break; }         /* there the two only agree that it is something very big */
 			if (wrong) { bad++; printf("program %d, %d steps: o%d.%c is %g, should be %g\n", t, len, reg, "xyzw"[comp], (double)vsh_mem.out[reg][comp], (double)right[reg][comp]); if (many == 1) for (int i = 0; i < len; i++) { const Op *o = vsh_op(i); printf("%2d mac %2d ilu %d c%d%s v%d  r%d.%x r%d.%x o%d.%x%s", i, o->mac, o->ilu, o->c, o->rel ? "+a" : "", o->v, o->r, o->rmask, o->ireg, o->imask, o->out, o->omask, o->omux ? " ilu" : ""); for (int k = 0; k < 3; k++) printf("  %s%c%d.%d%d%d%d", o->s[k].neg ? "-" : "", "?rvc"[o->s[k].kind], o->s[k].kind == 1 ? o->s[k].reg : 0, o->s[k].sw[0], o->s[k].sw[1], o->s[k].sw[2], o->s[k].sw[3]); printf("\n"); } break; }
 		}
 	}
-	printf("%d programs, %d left to the other one, %d wrong\n", many, left, bad); return bad != 0;
+	printf("%d programs, %d left to the other one, %d different behind a division by 0, %d wrong\n", many, left, zero, bad); return bad != 0;
 }

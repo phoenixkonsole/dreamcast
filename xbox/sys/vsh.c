@@ -19,7 +19,9 @@ static void decode(int n) {
 const Op *vsh_op(int n) { if (!known[n]) decode(n); return &op[n]; }
 static inline void put(float *d, const float *s, int m) { if (m & 8) d[0] = s[0]; if (m & 4) d[1] = s[1]; if (m & 2) d[2] = s[2]; if (m & 1) d[3] = s[3]; }
 static inline float rcc(float x) { float r = x == 0 ? 1.884467e19f : 1 / x; if (r >= 0) return r < 5.42101e-20f ? 5.42101e-20f : r > 1.884467e19f ? 1.884467e19f : r; return r > -5.42101e-20f ? -5.42101e-20f : r < -1.884467e19f ? -1.884467e19f : r; }
+int vsh_zero;                                       /* for the test: something was divided by 0, or the logarithm of 0 or of infinity was wanted */
 void vsh_run(int start, float in[16][4], float out[16][4]) {
+	vsh_zero = 0;
 	static float r[16][4]; int a0 = 0; static const float none[4];
 	memset(r, 0, sizeof r);
 	for (int n = start; n < 136; n++) {
@@ -37,6 +39,7 @@ void vsh_run(int start, float in[16][4], float out[16][4]) {
 		case I_DST: m[0] = 1; m[1] = a[1] * b[1]; m[2] = a[2]; m[3] = b[3]; break; case I_MIN: EACH(a[j] < b[j] ? a[j] : b[j]); break; case I_MAX: EACH(a[j] >= b[j] ? a[j] : b[j]); break;
 		case I_SLT: EACH(a[j] < b[j]); break; case I_SGE: EACH(a[j] >= b[j]); break; case I_ARL: a0 = (int)floorf(a[0] + .001f); break;
 		}
+		if (o->ilu > 1 && o->ilu != 5 && o->ilu != 7 && (!(fabsf(c[0]) > 1e-18f) || fabsf(c[0]) > 1e18f)) vsh_zero = 1;
 		switch (o->ilu) {
 		case 1: memcpy(i, c, 16); break; case 2: i[0] = i[1] = i[2] = i[3] = c[0] == 0 ? INFINITY : 1 / c[0]; break; case 3: i[0] = i[1] = i[2] = i[3] = rcc(c[0]); break;
 		case 4: { float x = fabsf(c[0]); i[0] = i[1] = i[2] = i[3] = x == 0 ? 1.884467e19f : 1 / sqrtf(x); break; }

@@ -39,6 +39,12 @@ static void decide(void) {
 	if (r & 1 << 19) for (int k = rnd() >> 8 & 3; k >= 0; k--) { static const u8 o[] = { 0x10, 0x11, 0x28, 0x29, 0x57, 0x58, 0x14, 0xC6, 0x12, 0x16 }; u32 w = rnd() >> 5; u8 p = o[w % 10]; if (p < 0x12 || p == 0x58) b1(0xF3); b1(0x0F); b1(p); if (w & 1 << 10 && p != 0x57 && p != 0x58 && p != 0x14 && p != 0xC6) { b1(5 | (w >> 12 & 7) << 3); b4(DATA + (w >> 16 & 255) * 16); } else b1(0xC0 | (w >> 12 & 63)); if (p == 0xC6) b1(w >> 20); }
 	if (r & 1 << 20) { b1(0xB8 | (r >> 21 & 3)); b4(rnd()); } b1(0x0F); b1(0x90 | c); b1(0xC0 | (rnd() & 7)); if (r & 1 << 25) { b1(0x0F); b1(0x90 | (rnd() & 15)); b1(0xC0 | (rnd() & 7)); }
 }
+/* flags that come out of a function: compare, perhaps something between, return, and the caller decides */
+static void outside(void) {
+	u32 w = rnd() >> 6, r; b1(0xEB); b1(0); u8 *over = at_; for (int i = w & 1; i >= 0; i--) { REGN(r); b1(0xB8 | r); b4(rnd()); } REGN(r); static const u8 o[] = { 0x39, 0x85, 0x29, 0x09, 0x21, 0x01 }; b1(o[(w >> 1) % 6]); b1(0xC0 | (w >> 5 & 7) << 3 | r);
+	if (w & 256) { REGN(r); b1(0xB8 | r); b4(rnd()); } if (w & 512) { b1(0xC2); b1(0); b1(0); } else b1(0xC3); over[-1] = at_ - over;
+	b1(0xE8); u32 d = (u32)over - (u32)at_ - 4; b4(d); b1(0x0F); b1(0x90 | (w >> 10 & 15)); b1(0xC0 | (rnd() & 7)); if (w & 1 << 15) { b1(0x0F); b1(0x40 | (w >> 16 & 15)); REGN(r); b1(0xC0 | r << 3 | (w >> 20 & 7 & ~4)); }
+}
 /* very small numbers are 0 for the SH-4 */
 static int tiny(u32 a, u32 b) { return !(a & 0x7F800000) && !(b & 0x7F800000); }
 int main(int n, char **v) {
@@ -51,7 +57,7 @@ int main(int n, char **v) {
 		if (!(rnd() & 3)) { b1(0x68); b4(1 + rnd() % 5); loop = (u32)at_; }
 		for (int i = 0; i < len; i++) {
 			u32 k = rnd() % 16; if (loop) { if (k < 3) k = 9; }
-			if (vec && rnd() & 7) { if (mode == 3) gen_sse(); else gen_mmx(); } else if (fpu && rnd() & 3) { if (rnd() & 1) gen_x87(); else deep(); } else if (k == 15) decide(); else if (k < 2) stack_op(); else if (k < 5) shaped(gen_align); else if (k == 5 && holes < 4) { if (rnd() & 1) { b1(0x70 | (rnd() & 15)); b1(0); } else { b1(0x0F); b1(0x80 | (rnd() & 15)); b4(0); } hole[holes++] = at_; }
+			if (vec && rnd() & 7) { if (mode == 3) gen_sse(); else gen_mmx(); } else if (fpu && rnd() & 3) { if (rnd() & 1) gen_x87(); else deep(); } else if (k == 15) decide(); else if (k == 14 && !loop) outside(); else if (k < 2) stack_op(); else if (k < 5) shaped(gen_align); else if (k == 5 && holes < 4) { if (rnd() & 1) { b1(0x70 | (rnd() & 15)); b1(0); } else { b1(0x0F); b1(0x80 | (rnd() & 15)); b4(0); } hole[holes++] = at_; }
 			else { u8 *q = at_; gen_int(); int o = q[0] == 0x66 ? q[1] : q[0], m = q[0] == 0x66 ? q[2] : q[1]; if (((o & 0xFE) == 0xF6 && (m & 0x30) == 0x30)) at_ = q; }      /* no division: it may trap */
 			while (holes && !(rnd() & 3)) { u8 *h = hole[--holes]; if (h[-6] == 0x0F && !h[-1] && !h[-2] && !h[-3] && !h[-4]) *(u32a *)(h - 4) = at_ - h; else { if (at_ - h > 127) { holes++; break; } h[-1] = at_ - h; } }
 		}

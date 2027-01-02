@@ -155,6 +155,23 @@ static u32 fsw(void) { return (cpu.fsw & ~0x3800) | cpu.top << 11; }
 static void fenv_write(u32 a) { W32(a, cpu.fcw | 0xFFFF0000); W32(a + 4, fsw() | 0xFFFF0000); u32 t = 0; for (int i = 0; i < 8; i++) if (!(cpu.tag >> i & 1)) t |= 3u << i * 2; W32(a + 8, t | 0xFFFF0000); for (int i = 12; i < 28; i += 4) W32(a + i, 0); }
 static void fenv_read(u32 a) { cpu.fcw = R16(a); cpu.fsw = R16(a + 4); cpu.top = cpu.fsw >> 11 & 7; u32 t = R16(a + 8); cpu.tag = 0; for (int i = 0; i < 8; i++) if ((t >> i * 2 & 3) != 3) cpu.tag |= 1u << i; }
 static void finit(void) { cpu.fcw = 0x37F; cpu.fsw = 0; cpu.top = 0; cpu.tag = 0; cpu.is_whole = 0; }
+/* Powers. The x87 has 11 bits more than a double, and programs count on them: (int)pow(3, 4) must be 81, not 80. So what is missing of y * log2(x) is kept (log_rest), and when 2 to
+ * the power of its fraction is wanted, it is added again */
+static double log_is, log_rest;
+static inline double product(double a, double b, double *rest) { double p = a * b, t = 134217729. * a, h = t - (t - a), l = a - h, u = 134217729. * b, k = u - (u - b), m = b - k; *rest = ((h * k - p) + h * m + l * k) + l * m; return p; }
+static inline double total(double a, double b, double *rest) { double s = a + b, t = s - a; *rest = (a - (s - t)) + (b - t); return s; }
+static double y_log2(double y, double x) {
+	log_is = log_rest = 0; if (!(x > 1e-300 && x < 1e300) || !(fabs(y) < 1e100)) return y * log2(x);
+	int e; double m = frexp(x, &e); if (m < .70710678118654752) { m *= 2; e--; }
+	double a = m - 1, br, b = total(m, 1, &br), s = a / b, pr, p = product(s, b, &pr), sr = ((a - p) - pr - s * br) / b, q = s * s, t = 0; for (int k = 27; k > 1; k -= 2) t = (t + 1. / k) * q;       /* s: (m - 1) / (m + 1) */
+	double r, h = total(s, s * t, &r); r += sr; double lr, l = product(h, 2.8853900817779268, &lr); lr += r * 2.8853900817779268 + h * 4.0710547481862066e-17;
+	double er, v = total(e, l, &er), wr, w = product(y, v, &wr); wr += y * (er + lr); log_is = total(w, wr, &log_rest); return log_is;
+}
+static double power_1(double a) {
+	double rest = 0; if (log_is - a == rint(log_is - a) && fabs(log_is) < 1e15) rest = log_rest; if (fabs(a) > .5001) { double v = exp2(a); return v - 1 + rest * .69314718055994531 * v; }
+	double ur, u = product(a, .69314718055994531, &ur); ur += a * 2.3190468138462996e-17 + rest * .69314718055994531; double t = 0; for (int k = 15; k > 2; k--) t = (t + 1) * u / k; t *= u * u * .5;
+	double qr, q = product(u, u * .5, &qr), vr, v = total(u, q, &vr); return v + (vr + qr + t + ur * (1 + v));
+}
 /* Sine and cosine for the sizes that occur: the library asks more questions than it calculates. To the nearest quarter turn, and then a series in double */
 static double turn(double x, int q) {
 	if (!(x > -400000 && x < 400000)) return q ? cos(x) : sin(x); int n = (int)(x * 6.36619772367581382433e-01 + (x < 0 ? -.5 : .5)); double f = n, r = (x - f * 1.57079632673412561417e+00) - f * 6.07710050650619224932e-11, z = r * r, v;
@@ -198,7 +215,7 @@ static COLD int x87(const Ins *i) {
 		case 5: t = ST(0); cpu.fsw = (cpu.fsw & ~0x4700) | (signbit(t) ? 0x200 : 0) | (!(cpu.tag >> cpu.top & 1) ? 0x4100 : t != t ? 0x100 : isinf(t) ? 0x500 : t == 0 ? 0x4000 : 0x400); return 1; } return 0;
 	case 015: { static const double c[7] = { 1, 3.32192809488736234787, 1.44269504088896340736, 3.14159265358979323846, 0.30102999566398119521, 0.69314718055994530942, 0 }; if (r == 7) return 0; fpush(c[r]); return 1; }
 	case 016: switch (r) {
-		case 0: ST(0) = exp2(ST(0)) - 1; fclean(0); return 1; case 1: ST(1) = ST(1) * log2(ST(0)); fclean(1); fpop(); return 1; case 2: ST(0) = tan(ST(0)); fclean(0); fpush(1); cpu.fsw &= ~0x400; return 1;
+		case 0: ST(0) = power_1(ST(0)); fclean(0); return 1; case 1: ST(1) = y_log2(ST(1), ST(0)); fclean(1); fpop(); return 1; case 2: ST(0) = tan(ST(0)); fclean(0); fpush(1); cpu.fsw &= ~0x400; return 1;
 		case 3: ST(1) = atan2(ST(1), ST(0)); fclean(1); fpop(); return 1; case 4: { int e; t = ST(0); if (t == 0) { ST(0) = -INFINITY; fpush(0); return 1; } t = frexp(t, &e); ST(0) = e - 1; fclean(0); fpush(t * 2); return 1; }
 		case 5: case 0x10: { double q = ST(0) / ST(1); s64 n = (s64)rint(q); ST(0) = remainder(ST(0), ST(1)); fclean(0); cpu.fsw = (cpu.fsw & ~0x4700) | (n & 1 ? 0x200 : 0) | (n & 2 ? 0x4000 : 0) | (n & 4 ? 0x100 : 0); return 1; }
 		case 6: cpu.top = (cpu.top - 1) & 7; return 1; case 7: cpu.top = (cpu.top + 1) & 7; return 1; } return 0;

@@ -176,7 +176,7 @@ void (*vsh_ready(int start, const u8 *need))(void) {
 	if (was_start == start && was_gen == vsh_generation && !memcmp(was_need, need, 16)) return was; was_start = start; was_gen = vsh_generation; memcpy(was_need, need, 16);
 	u32 k = 2166136261u, k2 = start; for (int i = 0; i < 16; i++) k = (k ^ need[i]) * 16777619; for (int n = start; n < 136; n++) { for (int j = 0; j < 4; j++) { k = (k ^ vsh_code[n][j]) * 16777619; k2 = (k2 << 5 | k2 >> 27) + vsh_code[n][j]; } if (vsh_code[n][3] & 1) break; }
 	for (int i = 0; i < have_n; i++) if (have[i].key == k && have[i].key2 == k2) return was = have[i].go;
-	struct VshMem *q = &vsh_mem; q->tiny = 1.2e-38f; q->little = .001f; static const float zeros[64]; q->nothing = zeros; q->limit = 192; q->middle = vsh_c + 96; q->fn[0] = h_rcc; q->fn[1] = h_exp; q->fn[2] = h_log; q->fn[3] = h_lit;
+	struct VshMem *q = &vsh_mem; q->tiny = 1.2e-38f; q->little = .001f; static float zeros[2 * 192 * 4 + 8]; q->nothing = zeros + 192 * 4;     /* the pointer goes on from there to other constants, in both directions */ q->limit = 192; q->middle = vsh_c + 96; q->fn[0] = h_rcc; q->fn[1] = h_exp; q->fn[2] = h_log; q->fn[3] = h_lit;
 #ifdef __linux__
 	mprotect(code, sizeof code, 7);
 #endif

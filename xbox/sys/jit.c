@@ -134,11 +134,35 @@ static int ends(const Ins *i) {                     /* the block is over behind 
 	int o = i->op; if (i->map) return (o >= 0x80 && o < 0x90) || o == 0x0B || o == 0xFF;
 	return (o >= 0x70 && o < 0x80) || o == 0xC2 || o == 0xC3 || o == 0xE8 || o == 0xE9 || o == 0xEB || (o >= 0xE0 && o < 0xE4) || (o == 0xFF && (i->reg == 2 || i->reg == 4)) || o == 0xCC || o == 0xCD || o == 0xCF || o == 0xF4;
 }
+/* Flags that go out of a function. Compilers never do that, but the library of Microsoft does, in pow() and its like: compare, return, and whoever called it jumps. It would be slow to keep
+ * the flags at every return. So when a call is translated, we look whether what comes behind it reads flags that nobody has made there. If so, all the returns of that function
+ * are marked, and keep them */
+static u8 mark[2048]; static int mark_all;
+static inline int is_ret(const Ins *i) { return !i->map && (i->op == 0xC3 || i->op == 0xC2); }
+static inline int marked(u32 at) { at = (at & MASK) * 2654435761u >> 18; return mark_all || mark[at >> 3] >> (at & 7) & 1; }
+static int reads_first(u32 at) {
+	u32 open = ALLF; for (int k = 0; k < 12 && (at & MASK) < REACH - 16; k++) {
+		Ins i; u32 r, m; x86_decode(at, &i); if (is_ret(&i)) return marked(at); producer(&i, &r, &m); if (r & open) return 1; open &= ~m; int o = i.op; if (!open) return 0;
+		if (!i.map && (o == 0xE9 || o == 0xEB)) { at = i.next + i.imm; continue; } if (ends(&i)) return 0; at = i.next;
+	}
+	return 0;
+}
+static void mark_returns(u32 at) {
+	static u32 todo[256]; int n = 1, done = 0, some = 0; todo[0] = at;
+	while (done < n) {
+		at = todo[done++]; for (int k = 0; k < 400 && (at & MASK) < REACH - 16; k++) {
+			Ins i; x86_decode(at, &i); u32 to = 0; if (is_ret(&i)) { if (!marked(at)) { u32 h = (at & MASK) * 2654435761u >> 18; mark[h >> 3] |= 1 << (h & 7); some = 1; } break; }
+			if (cc_of(&i) >= 0 && ends(&i)) to = i.next + i.imm; else if (!i.map && (i.op == 0xE9 || i.op == 0xEB)) { to = i.next + i.imm; k = 400; } else if (ends(&i) && !(!i.map && (i.op == 0xE8 || (i.op == 0xFF && i.reg == 2) || (i.op >= 0xE0 && i.op < 0xE4)))) break;
+			if (to) { int q = 0; while (q < n && todo[q] != to) q++; if (q == n && n < 256) todo[n++] = to; } at = i.next;
+		}
+	}
+	if (some) want_flush = 1;                       /* what was translated before did not know it */
+}
 static u32 wanted(u32 at, int depth) {              /* flags that the program looks at from there on */
 	u32 open = ALLF, w = 0; if (jit_all_flags) return ALLF;
 	for (int k = 0; k < 24 && open; k++) {
-		if ((at & MASK) >= RAM_SIZE) return w; Ins i; u32 r, m; x86_decode(at, &i); producer(&i, &r, &m); w |= r & open; int o = i.op;
-		if (!i.map && (o == 0xE8 || o == 0xC3 || o == 0xC2 || (o == 0xFF && (i.reg == 2 || i.reg == 4)))) return w;      /* none go through a call */
+		if ((at & MASK) >= REACH) return w; Ins i; u32 r, m; x86_decode(at, &i); producer(&i, &r, &m); w |= r & open; int o = i.op; if (is_ret(&i) && marked(at)) return w | open;
+		if (!i.map && (o == 0xE8 || o == 0xC3 || o == 0xC2 || (o == 0xFF && (i.reg == 2 || i.reg == 4)))) return w;      /* none go through a call, but see mark_returns() */
 		open &= ~m; if (!i.map && (o == 0xE9 || o == 0xEB)) { at = i.next + i.imm; continue; }
 		if (cc_of(&i) >= 0 && ends(&i)) { if (depth) return w | (open & (wanted(i.next, depth - 1) | wanted(i.next + i.imm, depth - 1))); return w | open; }
 		at = i.next;
@@ -168,12 +192,12 @@ void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8
  * The list leads through the whole memory. So it is followed here, with mem_peek, and what is packed stays packed. The last round is left to the interpreter, for the flags */
 u32 mem_peek(u32 a);
 static int is_walk(u32 at) {
-	if ((at & MASK) > RAM_SIZE - 16) return 0; if (G8(at) != 0x66 || G8(at + 1) != 0x3B || G8(at + 3) != 0xF8 || G8(at + 4) != 0x76 || G8(at + 5) != 6 || G8(at + 6) != 0x8B || G8(at + 8) != 0x3B || G8(at + 10) != 0x75 || G8(at + 11) != 0xF4) return 0;
+	if ((at & MASK) > REACH - 16) return 0; if (G8(at) != 0x66 || G8(at + 1) != 0x3B || G8(at + 3) != 0xF8 || G8(at + 4) != 0x76 || G8(at + 5) != 6 || G8(at + 6) != 0x8B || G8(at + 8) != 0x3B || G8(at + 10) != 0x75 || G8(at + 11) != 0xF4) return 0;
 	int a = G8(at + 2), b = G8(at + 7), c = G8(at + 9), r = a & 7; return a >> 6 == 1 && r != ESP && r != EBP && b == (r << 3 | r) && c >> 6 == 3 && ((c & 7) == r) != ((c >> 3 & 7) == r);
 }
 static void walk(u32 at) {
 	int a = G8(at + 2), c = G8(at + 9), r = a & 7; u32 size = cpu.r[a >> 3 & 7] & 0xFFFF, head = cpu.r[(c & 7) == r ? c >> 3 & 7 : c & 7], p = cpu.r[r];
-	for (int n = 0; n < 50000 && !(p & 3) && (p & MASK) >= 8 && (p & MASK) < RAM_SIZE; n++) { if (size <= (mem_peek(p - 8) & 0xFFFF)) break; u32 q = mem_peek(p); if (q == head) break; p = q; }
+	for (int n = 0; n < 50000 && !(p & 3) && (p & MASK) >= 8 && (p & MASK) < REACH; n++) { if (size <= (mem_peek(p - 8) & 0xFFFF)) break; u32 q = mem_peek(p); if (q == head) break; p = q; }
 	cpu.r[r] = p; cpu.eip = at; do x86_step(); while (cpu.eip - at < 12 && cpu.eip != at && !x86_bad);
 }
 void jit_hle(u32 at) { if (IS_HLE(at)) hle(at); else walk(at); }
@@ -356,7 +380,10 @@ static int is_cmov(const Ins *i) { return i->map && i->op >= 0x40 && i->op < 0x5
 /* changes what is in memory there, and not only looks at it */
 static int changes(const Ins *i) { int o = i->op; if (!i->m || i->mod == 3) return 0; if (i->map) return 1; if (o < 0x40) return !(o & 2) && o >> 3 != 7; if (o >= 0x80 && o < 0x84) return i->reg != 7; if (o == 0x84 || o == 0x85) return 0; if (o == 0xF6 || o == 0xF7) return i->reg > 1; return 1; }
 static void plan(void) {                            /* from the end: who needs which flags */
-	need[ops] = 0; { const Ins *l = &op_[ops - 1].i; int o = l->op; if (cc_of(l) >= 0 && ends(l)) need[ops] = wanted(l->next, 1) | wanted(l->next + l->imm, 1); else if (!l->map && (o == 0xE9 || o == 0xEB)) need[ops] = wanted(l->next + l->imm, 2); else if (!l->map && o >= 0xE0 && o < 0xE4) need[ops] = ALLF; else if (!ends(l)) need[ops] = wanted(l->next, 2); if (jit_all_flags) need[ops] = ALLF; }
+	need[ops] = 0; { const Ins *l = &op_[ops - 1].i; int o = l->op; if (cc_of(l) >= 0 && ends(l)) need[ops] = wanted(l->next, 1) | wanted(l->next + l->imm, 1); else if (!l->map && (o == 0xE9 || o == 0xEB)) need[ops] = wanted(l->next + l->imm, 2); else if (!l->map && o >= 0xE0 && o < 0xE4) need[ops] = ALLF; else if (!ends(l)) need[ops] = wanted(l->next, 2);
+		else if (is_ret(l)) need[ops] = marked(op_[ops - 1].at) ? ALLF : 0; else if (!l->map && o == 0xE8) { if (reads_first(l->next)) mark_returns(l->next + l->imm); if (reads_first(l->next + l->imm)) need[ops] = ALLF; }
+		else if (!l->map && o == 0xFF && l->reg == 2 && !mark_all && reads_first(l->next)) mark_all = want_flush = 1;
+		if (jit_all_flags) need[ops] = ALLF; }
 	memset(use_t, 0, sizeof use_t); static u32 rd_[MOST];
 	for (int k = ops - 1; k >= 0; k--) {
 		const Ins *i = &op_[k].i; u32 r, m; int kind = producer(i, &r, &m); fuse[k] = -1; keep[k] = 0; slow[k] = (kind == P_ADC || kind == P_SBB) && ((size_of(i) != 4 && need[k + 1] & m) || (i->m && i->mod != 3)); u32 live = need[k + 1] & m;
@@ -388,7 +415,7 @@ static void *compile(u32 at) {
 	if (!kept) kept = malloc((kept_room = 6000) * sizeof(Op));
 	while ((u32)p & 3) O(0x0009); u16 *start = p; lit_n = 0; forget_near(); plain = 1 << ESP; careful = jit_all_odd || (odd[ODDBIT(at) >> 3] >> (ODDBIT(at) & 7) & 1); near_last = 0;
 	if (IS_HLE(at) || (!jit_all_flags && is_walk(at))) { lit(at, 0); lit((u32)jit_hle_asm, 1); O(0x412B); O(0x0009); pool(); goto done; }
-	ops = 0; u32 e = at; while (ops < MOST) { Op *o = &op_[ops++]; o->at = e; if ((e & MASK) >= RAM_SIZE) { ops--; break; } x86_decode(e, &o->i); e = o->i.next; if (ends(&o->i)) break; }
+	ops = 0; u32 e = at; while (ops < MOST) { Op *o = &op_[ops++]; o->at = e; if ((e & MASK) >= REACH) { ops--; break; } x86_decode(e, &o->i); e = o->i.next; if (ends(&o->i)) break; }
 	if (!ops) { Op *o = &op_[ops++]; memset(o, 0, sizeof *o); o->at = at; o->i.op = 0xCC; o->i.next = at + 1; }
 	plan(); int k = 0, closed = 0; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15;
 	for (; k < ops; k++) {
@@ -441,7 +468,7 @@ int jit_fault(u32 pc, u32 *r, u32 *fr, u32 address, int write) {
 	default: return 0; }
 	if (a >= MASK + 1) a &= MASK; u32 v = fp ? fr[m] : r[m]; int io = a >= 0x05000000;
 	if (io) { u32 b = a | 0xF8000000; if (st) io_write(b, v, size); else v = io_read(b, size); }
-	else if (a + size > RAM_SIZE) { v = ~0u; }
+	else if (a + size > REACH) { v = ~0u; }
 	else { u8 *q = (u8 *)a; if (st) for (int i = 0; i < size; i++) q[i] = v >> i * 8; else { v = 0; for (int i = 0; i < size; i++) v |= (u32)q[i] << i * 8; } }
 	if (st) { if (((c >> 12) == 2 && c & 4) || (fp && (c & 15) == 11)) r[n] = a; }
 	else if (fp) { fr[n] = v; if ((c & 15) == 9) r[m] += 4; } else { if ((c >> 12) == 6 && (c & 15) >= 4) r[m] += size; r[n] = size == 1 ? (u32)(s8)v : size == 2 ? (u32)(s16)v : v; }

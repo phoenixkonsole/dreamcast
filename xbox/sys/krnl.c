@@ -16,17 +16,37 @@ u32 krnl_calls_all;
 static int stop;                                    /* 1: another program, 2: the end */
 
 /* ---- memory: which pages are taken. Programs get them from below, what the chips use comes from above, as on the Xbox */
-#define PAGES 0x5000u                               /* 64 MB, and 16 MB of addresses that are only reserved */
+#define PAGES (REACH >> 12)                          /* 64 MB, and 15 MB of addresses for what is only reserved at first */
+#define HIGH 0x3F00u                                /* from here on there is room for 16 MB in one piece, which is what the heap reserves. Lower, it would stand in the way of big pieces */
+#define ALL_OF_IT 0x3FE0u                           /* as much as a program can really fill */
 static u16 run[PAGES]; static u8 state[PAGES];      /* run: pages of the piece that starts here; state: 0 free, 1 taken, 2 reserved */
 enum { FREE, TAKEN_, RESERVED };
 static u32 taken;
+static u16 lent[PAGES];                             /* this page belonged to the reservation that starts there, see borrow() */
 static u32 pages_get(u32 n, u32 from, u32 to, u32 align, int down, int st) {       /* page numbers */
 	if (!n || to > PAGES) return 0; if (align < 1) align = 1;
 	if (down) { for (u32 p = to >= n ? (to - n) / align * align : 0; p >= from && p; ) { u32 k = 0; while (k < n && !state[p + k]) k++; if (k == n) goto found_d; if (p < align) break; p -= align; continue; found_d: memset(state + p, st, n); run[p] = n; if (st == TAKEN_) taken += n; return p; } return 0; }
-	for (u32 p = (from + align - 1) / align * align; p + n <= to; ) { u32 k = 0; while (k < n && !state[p + k]) k++; if (k == n) { memset(state + p, st, n); run[p] = n; if (st == TAKEN_) taken += n; return p; } p = (p + k + align) / align * align; }
+	for (u32 p = (from + align - 1) / align * align; p + n <= to; ) { u32 k = 0; while (k < n && !state[p + k] && !(st == RESERVED && lent[p + k])) k++; if (k == n) { memset(state + p, st, n); run[p] = n; if (st == TAKEN_) taken += n; return p; } p = (p + k + align) / align * align; }
 	return 0;
 }
-static void pages_put(u32 p) { if (p >= PAGES) return; u32 n = run[p]; if (!n) return; for (u32 i = 0; i < n; i++) if (state[p + i] == TAKEN_) taken--; memset(state + p, 0, n); run[p] = 0; mem_free(p << 12, n << 12); cpu_forget(p << 12, n << 12); }
+/* The Xbox has 2 GB of addresses, and we have 79 MB. The heap reserves up to 16 MB at a time, and fills little of it. When a big piece fits nowhere else, it gets the end of such
+ * a reservation. If the heap wants to go on there, it is told that there is no memory, and makes itself a new reservation, as it does for every such answer */
+static u32 borrow(u32 n) {
+	for (u32 e = PAGES; e > 16 + n; ) {
+		if (state[e - 1] == TAKEN_) { e--; continue; }
+		u32 a = e; while (a > 16 && state[a - 1] != TAKEN_) a--; u32 p = (e - n) & ~15u;
+		if (e - a >= n && p >= a) {
+			u32 b = p; while (b > 16 && state[b] == RESERVED && !run[b]) b--;             /* the reservation that p is in */
+			for (u32 i = p; i < p + n; i++) if (state[i] == RESERVED && run[i]) { e = i; goto next; }     /* never the beginning of one */
+			if (state[p] == RESERVED) { u32 end = b + run[b]; for (u32 i = p; i < end; i++) { lent[i] = b; if (i >= p + n) state[i] = 0; } run[b] = p - b; }
+			memset(state + p, TAKEN_, n); run[p] = n; taken += n; return p;
+		}
+		e = a;
+	next:;
+	}
+	return 0;
+}
+static void pages_put(u32 p) { if (p >= PAGES) return; u32 n = run[p]; if (!n) return; for (u32 i = 0; i < n; i++) if (state[p + i] == TAKEN_) taken--; memset(state + p, 0, n); run[p] = 0; for (u32 i = p + n; i < PAGES && i < p + 0x2000; i++) if (lent[i] == p) lent[i] = 0; mem_free(p << 12, n << 12); cpu_forget(p << 12, n << 12); }
 static u32 top_page;
 static u32 contiguous(u32 n, u32 low, u32 high, u32 align) {
 	n = (n + 4095) >> 12; if (high > 0x03FFFFFF) high = 0x03FFFFFF; high = (high + 1) >> 12; if (high > top_page) high = top_page;
@@ -283,8 +303,8 @@ int krnl_start(const char *path) {
 	static u32 launch[1024]; int again = launch_page != 0; if (again) memcpy(launch, GP(launch_page), 4096);
 	free(thread); thread = calloc(THREADS, sizeof *thread); if (!thread) return -1; now_ = 0;
 	for (int i = 1; i < OBJECTS; i++) if (obj[i].type) { free(obj[i].name); free(obj[i].path); free(obj[i].mask); } memset(obj, 0, sizeof obj);
-	memset(link_from, 0, sizeof link_from); memset(run, 0, sizeof run); memset(state, 0, sizeof state); memset(interrupt, 0, sizeof interrupt); taken = 0; irql = deep = dpc_n = timer_n = 0; pool_first = 0; x86_bad = 0; memset(seh, 255, sizeof seh);
-	mem_free(0, RAM_SIZE); cpu_forget(0, ~0u); top_page = 0x3FE0; memset(&screen, 0, sizeof screen); hw_reset();
+	memset(link_from, 0, sizeof link_from); memset(run, 0, sizeof run); memset(state, 0, sizeof state); memset(lent, 0, sizeof lent); memset(interrupt, 0, sizeof interrupt); taken = 0; irql = deep = dpc_n = timer_n = 0; pool_first = 0; x86_bad = 0; memset(seh, 255, sizeof seh);
+	mem_free(0, REACH); cpu_forget(0, ~0u); top_page = HIGH; memset(&screen, 0, sizeof screen); hw_reset();
 	memset(state, TAKEN_, 16); taken = 16; data_at = 0x2000; image_name = data_at + 0x900; mem_zero(0, 0x10000);
 	G32(KPCR + 0x18) = KPCR; G32(KPCR + 0x1C) = KPCR; G32(KPCR + 0x20) = KPCR + 0x28; G32(data_at + 0x44) = 10000; G32(data_at + 0x60) = 3; G8(data_at + 0x54) = 1;
 	G8(data_at + 0xB4) = 0xA1; G8(data_at + 0xB5) = 0xB1; static const u16 version[4] = { 1, 0, 5838, 1 }; memcpy(GP(data_at + 0xB8), version, 8);
@@ -395,8 +415,10 @@ static void call(int n, const u32 *a) {
 	case 181: if (a[0]) { u32 s = a[0]; G32(s + 4) = 0x4000; G32(s + 8) = 0x4000 - taken; G32(s + 12) = taken << 12; G32(s + 16) = taken << 12; G32(s + 20) = 0; G32(s + 24) = 16; G32(s + 28) = 16; G32(s + 32) = xbe.size >> 12; } break;
 	case 184: {                                     /* NtAllocateVirtualMemory: address, zero bits, size, type, protection */
 		u32 at = G32(a[0]), size = G32(a[2]), p = at >> 12, k = ((at & 4095) + size + 4095) >> 12; if (!size) { v = BAD_PARAM; break; } int commit = a[3] & 0x1000;
-		if (at && p < PAGES && p + k <= PAGES && state[p]) { for (u32 x = 0; x < k; x++) if (commit && state[p + x] == RESERVED) { state[p + x] = TAKEN_; taken++; mem_zero((p + x) << 12, 4096); } }
-		else { u32 want = k; k = (k + 15) & ~15u; u32 g = at ? 0 : pages_get(k, 16, commit || k < 0x400 ? top_page : PAGES, 16, 0, commit ? TAKEN_ : RESERVED); if (!g && !at) g = pages_get(k, 16, commit ? top_page : PAGES, 16, 0, commit ? TAKEN_ : RESERVED);
+		if (at && !(a[3] & 0x2000)) { u32 x = 0; while (x < k && p + x < PAGES && !lent[p + x]) x++; if (x < k) { LOG("%x bytes at %x are lent\n", size, at); v = NO_MEMORY; break; } }
+		if (at && p < PAGES && p + k <= PAGES && state[p]) { u32 more = 0; for (u32 x = 0; x < k; x++) more += commit && state[p + x] == RESERVED; if (taken + more > ALL_OF_IT) { LOG("no %x bytes more at %x\n", size, at); v = NO_MEMORY; break; }
+			for (u32 x = 0; x < k; x++) if (commit && state[p + x] == RESERVED) { state[p + x] = TAKEN_; taken++; mem_zero((p + x) << 12, 4096); } }
+		else { u32 want = k; k = (k + 15) & ~15u; u32 g = at ? 0 : commit || k < 0x400 ? pages_get(k, 16, top_page, 16, 0, commit ? TAKEN_ : RESERVED) : pages_get(k, HIGH, PAGES, 16, 0, RESERVED); if (!g && !at) g = pages_get(k, 16, PAGES, 16, 0, commit ? TAKEN_ : RESERVED); if (!g && !at && commit && taken + k <= ALL_OF_IT) g = borrow(k);
 			if (at && p + k <= PAGES) { g = pages_get(k, p & ~15u, (p & ~15u) + k, 16, 0, commit ? TAKEN_ : RESERVED); } if (!g) { LOG("no %x bytes at %x\n", size, at); v = NO_MEMORY; break; } if (commit) mem_zero(g << 12, k << 12); p = g; if (commit) k = want; }
 		G32(a[0]) = p << 12; G32(a[2]) = k << 12; break; }
 	case 199: { u32 at = G32(a[0]), size = G32(a[1]), p = at >> 12; if (p >= PAGES) { v = BAD_PARAM; break; } if (a[2] & 0x8000) { u32 k = (u32)run[p] << 12; pages_put(p); G32(a[1]) = k; } else { u32 k = (size + 4095) >> 12; if (!size) k = run[p]; for (u32 x = 0; x < k; x++) if (state[p + x] == TAKEN_) { state[p + x] = RESERVED; taken--; } mem_free(p << 12, k << 12); } break; }

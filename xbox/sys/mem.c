@@ -26,7 +26,7 @@
 #endif
 #include "pack.h"
 #define CHUNK 65536u
-#define PIECES (RAM_SIZE / CHUNK)
+#define PIECES (REACH / CHUNK)
 #define CLEAN 0x18E                                 /* valid, 64 KB, for the kernel to read, cached, shared. Not by the bit for "never written": Flycast does not look at it */
 #define DIRTY 0x1AE
 struct Mem mem_stats;
@@ -143,7 +143,7 @@ static void cut(u32 a, u32 n) {                     /* the disc has nothing more
 	}
 }
 static void empty(u32 a, u32 n, int zero) {
-	a &= MASK; if (a >= RAM_SIZE) return; if (n > RAM_SIZE - a) n = RAM_SIZE - a; u32 e = a + n;
+	a &= MASK; if (a >= REACH) return; if (n > REACH - a) n = REACH - a; u32 e = a + n;
 	if (zero) for (u32 i = a >> 16; i < (e + CHUNK - 1) >> 16; i++) {       /* pieces that are only touched in part, and have something around it */
 		u32 b = i * CHUNK > a ? i * CHUNK : a, f = (i + 1) * CHUNK < e ? (i + 1) * CHUNK : e; if (f - b == CHUNK) continue;
 		if (packed_[i].n) bring(i); awake(i);
@@ -171,9 +171,9 @@ u32 mem_peek(u32 a) {
 	for (;;) { u32 w = *s, l = w >> 24, n = w >> 14 & 1023; if (o < at + l) break; if (o < at + l + n) { u32 d = w & 16383, g = at + l; o = g - d + (o - g) % d; s = from; at = 0; continue; } at += l + n; s += 1 + l; }
 	k->a = a; k->stamp = packed_[i].stamp; return k->v = s[1 + o - at];
 }
-int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && (at_[a >> 16] >= 0 || packed_[a >> 16].n); }
+int mem_there(u32 a) { a &= MASK; return a < REACH && (at_[a >> 16] >= 0 || packed_[a >> 16].n); }
 void mem_came(u32 a, u32 n, u64 at) {               /* [a, a + n) was just read from the disc, from byte at on */
-	a &= MASK; if (a >= RAM_SIZE || n > RAM_SIZE - a || (a & 3)) return;
+	a &= MASK; if (a >= REACH || n > REACH - a || (a & 3)) return;
 	for (n &= ~3u; n; ) {
 		u32 i = a >> 16, lo = (a & (CHUNK - 1)) / 4, k = CHUNK - lo * 4 < n ? CHUNK - lo * 4 : n, hi = lo + k / 4; struct Part_ new = { at, 0, lo, hi & 0xFFFF }, *e = file_[i].e, *to = e; new.sum = parts((u32 *)(i * CHUNK), lo, hi);
 		for (int q = 0; q < PARTS; q++) {
@@ -188,7 +188,7 @@ void mem_came(u32 a, u32 n, u64 at) {               /* [a, a + n) was just read 
 }
 /* a large copy was made: what came from the disc there, and is as it was, came from the disc here, too */
 void mem_copied(u32 to, u32 from, u32 n) {
-	to &= MASK; from &= MASK; if ((to | from) & 3 || from >= RAM_SIZE || n > RAM_SIZE - from) return;
+	to &= MASK; from &= MASK; if ((to | from) & 3 || from >= REACH || n > REACH - from) return;
 	for (u32 i = from >> 16; i <= (from + n - 1) >> 16; i++) {
 		u32 b = i * CHUNK > from ? i * CHUNK : from, e = (i + 1) * CHUNK < from + n ? (i + 1) * CHUNK : from + n; (void)*(volatile u32 *)b; if (at_[i] < 0) continue;
 		if (covered(i) && !(guard && table[i] & 32) && (guard || sum((u32 *)real(at_[i])) == loaded[i])) for (int k = 0; k < roms; k++) { u32 x = rom[k].a > b ? rom[k].a : b, y = rom[k].a + rom[k].n < e ? rom[k].a + rom[k].n : e; if (x + 64 < y && !(x & 3)) mem_came(to + (x - from), y - x, rom[k].at + (x - rom[k].a)); }
@@ -239,7 +239,7 @@ static void miss(irq_t code, irq_context_t *c, void *data) {
 /* goes to VBR + 0x400. The registers r0 to r7 are the other ones there, and free */
 extern u8 fast[], fast_end[]; extern u32 fast_table, fast_slow; void irq_save_regs(void);
 asm(".text; .align 5; _fast: mov #-1,r1; shll16 r1; shll8 r1; mov.l @(12,r1),r0; mov.l 1f,r2; cmp/hs r2,r0; bt 9f; mov.l _fast_table,r2; shlr16 r0; shll2 r0; mov.l @(r0,r2),r0; tst r0,r0; bt 9f\n"
-	"mov.l r0,@(4,r1); ldtlb; nop; nop; rte; nop; 9: mov.l _fast_slow,r0; jmp @r0; mov #2,r4; .align 2; 1: .long 0x04000000; _fast_table: .long 0; _fast_slow: .long 0; _fast_end:\n");
+	"mov.l r0,@(4,r1); ldtlb; nop; nop; rte; nop; 9: mov.l _fast_slow,r0; jmp @r0; mov #2,r4; .align 2; 1: .long 0x04F00000; _fast_table: .long 0; _fast_slow: .long 0; _fast_end:\n");
 
 /* In place of KallistiOS's own, as in nintendont/sys/main.c: the window for the store queues only changes when it has to */
 void __wrap_mmu_set_sq_addr(void *addr) { u32 to = ((u32)addr & 0x1FF00000) | 0x1FE; volatile u32 *d = (volatile u32 *)(0xF7000000 + 62 * 256); if (*d == to) return; d[0] = to; d[256 / 4] = to + 0x100000; }

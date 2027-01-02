@@ -4,6 +4,8 @@
  * Time passes with the instructions that were carried out (-m: so many in a microsecond), so that every run is the same.
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #define _GNU_SOURCE
+#include <pthread.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <math.h>
@@ -145,7 +147,8 @@ int host_stop;
 #else
 int host_stop;
 void cpu_forget(u32 a, u32 n) { jit_forget(a, n); }
-static void alarm_(int s) { (void)s; cpu.look = 1; }
+/* A thread, and no signal: qemu-sh4 does not always bring back the state of the processor behind a signal, and the program went astray at random */
+static void *ticks(void *u) { (void)u; for (;;) { usleep(5000); cpu.look = 1; } return NULL; }
 void cpu_go(void) { frame(); if (now_us() >= until) host_stop = 1; cpu.look = host_stop; jit_go(); }
 #endif
 /* a single program gets a disc around it */
@@ -159,8 +162,8 @@ int main(int argc, char **argv) {
 #ifdef FLAT
 	mem = calloc(1, MASK + 1 + 65536);
 #else
-	if (mmap((void *)0, RAM_SIZE, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)0 || !jit_start(4 << 20)) die("no memory"); catch_faults();
-	{ struct sigaction a = { .sa_handler = alarm_, .sa_flags = SA_RESTART }; sigaction(SIGALRM, &a, NULL); struct itimerval t = { { 0, 5000 }, { 0, 5000 } }; setitimer(ITIMER_REAL, &t, NULL); }
+	if (mmap((void *)0, REACH, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)0 || !jit_start(4 << 20)) die("no memory"); catch_faults();
+	{ pthread_t t; pthread_create(&t, NULL, ticks, NULL); }
 #endif
 	if (xfs_init()) die("no disc of the Xbox"); pad[0].there = 1; krnl_set_time(0x01C9A7C5A3D6E000ull); until = secs * 1e6;
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); int r = 0; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
