@@ -274,7 +274,7 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
-	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { u32 rest = m.now - asked[i]; if (rest > 60 * 262 * 1464 || rest > 20 * 262 * 1464 && m.now - swapped > 4 * 262 * 1464) rush[i] = m.now;      /* who has just shown a picture is not loading but playing (Metal Head) */ asked[i] = m.now; } m.cmd = v & 3; irls(); break;
+	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { u32 rest = m.now - asked[i]; if (rest > 30 * 262 * 1464 || rest > 20 * 262 * 1464 && m.now - swapped > 4 * 262 * 1464) rush[i] = m.now;      /* who has just shown a picture is not loading but playing (Metal Head) */ asked[i] = m.now; } m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
 	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
