@@ -1396,7 +1396,7 @@ static void copy_loop(u32 pc) {
 	if (copy_of_stack(pc)) return;
 	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0; int reused = 0, by_from = -1, by_to = -1, still = 0;
 	while (end < nops && end < 8 && ops[end].kind != COND) end++;
-	if (end < 2 || end == nops || end == 8) return;
+	if (end < 1 || end == nops || end == 8) return;
 	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400, met = !(jump & 0x0200);      /* met: it goes on with T set */
 	if ((jump & 0xF900) != 0x8900 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
 	for (int i = 0; i <= end + !!slotted; i++) {
@@ -1433,7 +1433,7 @@ static void copy_loop(u32 pc) {
 	 * until the 68000 has answered) */
 	if (!stores && loads == 1 && count >= 0 && !more[from] && from != val && count != val && count != from && !more[val] && !(other >> val & 1) && !(other >> from & 1) && !(other >> count & 1)
 	    && by_from < 0 && by_to < 0 && until != UP_TO && more[count] < 0) goto wait;
-	if (end < 3) return;
+	if (end + !!slotted < 2) return;
 	const int units = stores, way = units && more[to] < 0 ? -size : size;
 	if (!units || count < 0 || (loads && loads != stores) || more[to] != way * units || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
 	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;

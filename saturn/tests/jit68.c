@@ -71,8 +71,10 @@ static void one_(void) {
 		return;
 	}
 }
+static int empty;                          /* how many longs of zeros are in front */
 static void program(int size) {
-	len = nones = 0;
+	len = nones = 0; for (int i = 0; i < empty * 2; i++) w(0);
+	size += len;
 	while (len < size) switch (in(9)) {
 	case 0: case 1: {                              /* over a few */
 		int cc = in(16), wide = in(2), at = len; if (cc == 1) cc = 0;
@@ -133,6 +135,7 @@ int m68k_test(int first, int tests) {
 	for (int t = first; t < first + tests && bad < 4; t++) {
 		if (t % 100 == 0) printf("68000: %d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 7919 * (t + 1); for (int i = 0; i < 0x20000; i++) ((u32 *)SoundRam)[i] = rnd();
+		empty = t % 5 == 4 ? 1 + in(t & 1 ? 8 : 200) : 0;
 		program(t < 200 ? 1 + in(4) : 4 + in(120)); put(); memcpy(before, SoundRam, 0x80000);
 		m68k_exact = t & 1;
 		for (int k = 0; k < 3; k++) {

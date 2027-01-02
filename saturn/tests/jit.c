@@ -323,6 +323,18 @@ static int special(void) {
 		waited += jit_stats.copied - before_;
 	}
 	printf("loops that wait: %d rounds at once\n", waited); if (!waited) bad++;
+	/* the shortest ones: dt, bf/s, mov @-; mov @-, dt, bf; mov, dt, bf/s, add */
+	waited = 0;
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		static const u16 forms[4][6] = { { 0x4710, 0x8FFD, 0x2614, 0xAFFE, 9, 9 }, { 0x2616, 0x4710, 0x8BFC, 0xAFFE, 9, 9 }, { 0x2615, 0x4710, 0x8BFC, 0xAFFE, 9, 9 }, { 0x2612, 0x4710, 0x8FFC, 0x7604, 0xAFFE, 9 } };
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25C00000, 0x05E00000, 0x25A00000 };
+		const int kind = i / 5 & 3, size = kind ? 4 >> (kind == 2) : 1, before_ = jit_stats.copied; if (!(i % 5)) { code(forms[kind], 6); jit_flush(); }
+		r = start(0); r.PC = CODE; r.R[7] = 1 + in(in(3) ? 40 : 4096 / size); r.R[6] = where[in(7)] + 0x1800 + in(0x400) * size;
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("short form %d, %d: to %08lx, %ld rounds\n", kind, i, (long)r.R[6], (long)r.R[7]); differs(r, 1); }
+		waited += jit_stats.copied - before_;
+	}
+	printf("the shortest loops: %d rounds at once\n", waited);
 	/* the stack holds where to, from where and how often; one register for the value and the counter; within the memory of the VDPs, over each other, odd to even */
 	waited = 0;
 	for (int i = 0; i < 4000 && bad < 6; i++) {

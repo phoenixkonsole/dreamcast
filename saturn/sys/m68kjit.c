@@ -770,7 +770,15 @@ int m68k_run(int cycles) {
 	while (left > 0) {
 		Block *k = NULL;
 		int flushes = m68k_stats.flushes;
-		if (C68K.IRQLine != 7 && C68K.IRQLine <= (s32)C68K.flag_I && pc < 0x7FF00 && !(pc & 1)) k = block_at(pc);
+		if (C68K.IRQLine != 7 && C68K.IRQLine <= (s32)C68K.flag_I && pc < 0x7FF00 && !(pc & 1)) {
+			/* A program that starts the 68000 before there is anything for it to do: it goes through empty memory, and 00000000, or nothing to
+			 * D0, changes the flags only. Tomb Raider: twelve seconds of translating zeros */
+			if (!word(pc) && !dword(pc + 2) && !word(pc + 6)) {
+				u32 p = pc; do { p += 4; left -= 8; } while (left > 0 && p < 0x7FF00 && !dword(p));
+				pc = p; link = NULL; C68K.flag_C = C68K.flag_V = 0; C68K.flag_N = C68K.flag_notZ = C68K.D[0] & 0xFF; continue;
+			}
+			k = block_at(pc);
+		}
 		if (!k) {
 		one:
 			C68k_Set_PC(&C68K, pc); inside = 1; left -= C68k_Exec(&C68K, 1); inside = 0; m68_stop = 0; m68k_stats.interpreted++;
