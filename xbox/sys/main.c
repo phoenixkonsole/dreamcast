@@ -158,8 +158,8 @@ static u64 next_pic; static u32 fields;
 #ifdef STATS
 static void stats(void) {
 	static u64 last; static struct Jit_stats j; static struct Mem m; static struct NvStats n; static u32 reads; u64 t = timer_us_gettime64(); if (t - last < 1000000) return;
-	printf("XBOX %lu.%lu s: %lu ms, shown %u (send %u wait %u ms, %u corners, %u K texels), draws %u calculated %u textures %u, blocks %u faults %u interpreted %u odd %u flushes %u, memory %u of %u free (%u packed, %u back, %u tried, %u tough, %u carried), loads %u evicted %u chips %u disc %u, eip %08x\n", (unsigned long)(now_us() / 1000000), (unsigned long)(now_us() / 100000 % 10), (unsigned long)((t - last) / 1000), video_stats.shown, video_stats.us_send / 1000, video_stats.us_wait / 1000, video_stats.corners, video_stats.texels >> 10,
-	       nv_stats.draws - n.draws, nv_stats.verts - n.verts, nv_stats.textures - n.textures, jit_stats.blocks - j.blocks, jit_stats.faults - j.faults, jit_stats.steps - j.steps, jit_stats.odd, jit_stats.flushes, mem_stats.free, mem_stats.chunks, mem_stats.packed, mem_stats.unpacked - m.unpacked, mem_stats.tries - m.tries, mem_stats.tough - m.tough, mem_stats.carried - m.carried, mem_stats.loads - m.loads, mem_stats.evicted - m.evicted, mem_stats.chips - m.chips, disc_reads - reads, cpu.eip);
+	printf("XBOX %lu.%lu s: %lu ms, shown %u (send %u wait %u ms, %u corners, %u K texels), draws %u calculated %u textures %u, blocks %u faults %u interpreted %u odd %u flushes %u, memory %u of %u free (%u packed, %u back, %u tried, %u unchanged, %u tough, %u carried, %u chunks with the PowerVR, %u KB left there), loads %u evicted %u chips %u disc %u, eip %08x\n", (unsigned long)(now_us() / 1000000), (unsigned long)(now_us() / 100000 % 10), (unsigned long)((t - last) / 1000), video_stats.shown, video_stats.us_send / 1000, video_stats.us_wait / 1000, video_stats.corners, video_stats.texels >> 10,
+	       nv_stats.draws - n.draws, nv_stats.verts - n.verts, nv_stats.textures - n.textures, jit_stats.blocks - j.blocks, jit_stats.faults - j.faults, jit_stats.steps - j.steps, jit_stats.odd, jit_stats.flushes, mem_stats.free, mem_stats.chunks, mem_stats.packed, mem_stats.unpacked - m.unpacked, mem_stats.tries - m.tries, mem_stats.same - m.same, mem_stats.tough - m.tough, mem_stats.carried - m.carried, mem_stats.annex, (u32)(pvr_mem_available() >> 10), mem_stats.loads - m.loads, mem_stats.evicted - m.evicted, mem_stats.chips - m.chips, disc_reads - reads, cpu.eip);
 	static u32 least = 60; void mem_map(void); if (mem_stats.free < least) { mem_map(); least = mem_stats.free > 20 ? mem_stats.free - 20 : 0; }
 	last = t; j = jit_stats; m = mem_stats; n = nv_stats; reads = disc_reads; memset(&video_stats, 0, sizeof video_stats);
 }
@@ -185,7 +185,7 @@ int main(void) {
 	vid_set_mode(DM_640x480, PM_RGB565); if (video_init() || sound_init()) { printf("XBOX no memory\n"); return 1; }
 	look_for_games(); choose(); char path[40]; snprintf(path, sizeof path, "/cd/%s", game[chosen].file); disc = fs_open(path, O_RDONLY); if (disc < 0) fatal(T("This disc cannot be read", "Diese Disc ist nicht lesbar"));
 	video_text(60, 220, WHITE, game[chosen].title); video_text(60, 250, GREY, T("is being loaded", "wird geladen")); video_again();
-	if (!jit_start(1 << 20) || mem_init(1100 << 10)) fatal("no memory");
+	if (!jit_start(1 << 20) || mem_init(588 << 10)) fatal("no memory");
 	if (xfs_init()) fatal(T("This is no disc of the Xbox", "Das ist keine Disc der Xbox"));
 	printf("XBOX %s: %u pieces of 64 KB\n", game[chosen].title, mem_stats.chunks); pad[0].there = 1; time_t now = time(NULL); krnl_set_time(0x019DB1DED53E8000ull + (u64)now * 10000000);
 	irq_set_handler(EXC_TMU1_TUNI1, often, NULL); timer_prime(TMU1, 200, 1); timer_start(TMU1);

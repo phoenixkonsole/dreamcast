@@ -2,6 +2,7 @@
 #ifndef JIT_H
 #define JIT_H
 #define C_FL 36
+#define C_FLAGS 52
 #define C_LOOK 56
 #define C_LINK 60
 #define TABLE 8192                                  /* entries of the table: address in the program, code for it */

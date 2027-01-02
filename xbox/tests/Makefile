@@ -13,7 +13,7 @@ $(O)/jit-sh4: $(addprefix $(O)/sh4/,jittest.o jit.o jit_asm.o x86.o)
 $(O)/sh4/jittest.o: jit.c gen.h platform.h ../sys/x.h ../sys/jit.h Makefile
 	@mkdir -p $(O)/sh4
 	sh4-linux-gnu-gcc $(SH) -c $< -o $@
-$(O)/sh4/%.o: ../sys/%.c ../sys/x.h ../sys/jit.h ../sys/jit_fpu.h ../sys/jit_simd.h Makefile
+$(O)/sh4/%.o: ../sys/%.c ../sys/x.h ../sys/jit.h ../sys/jit_fpu.h ../sys/jit_simd.h ../sys/native.h Makefile
 	@mkdir -p $(O)/sh4
 	sh4-linux-gnu-gcc $(SH) -c $< -o $@
 $(O)/sh4/%.o: ../sys/%.S ../sys/jit.h Makefile

@@ -92,6 +92,44 @@ S(jit_jump):
 	jmp @r0
 	nop
 
+/* a return to somewhere else than the last time: r0; pr: in front of where that is kept, see back_to_caller() */
+	.globl S(jit_return)
+	.align 2
+S(jit_return):
+	mov.l @(C_LOOK,r14),r1
+	tst r1,r1
+	bf S(jit_leave)
+	sts pr,r7
+	mov.l m_tmask,r2
+	mov.l m_table,r3
+	mov r0,r1
+	shll2 r1
+	shll r1
+	and r2,r1
+	add r3,r1
+	mov.l @r1+,r2
+	cmp/eq r0,r2
+	bf 1f
+	mov.l @r1,r1
+	add #2,r7
+	mov.l r0,@r7
+	jmp @r1
+	mov.l r1,@(4,r7)
+1:	mov.l r0,@(32,r14)
+	SAVE
+	TO_C
+	mov r7,r5
+	add #2,r5
+	mov.l m_returned,r1
+	jsr @r1
+	mov r0,r4
+	mov.l r0,@-r15
+	LOAD_(m_mask)
+	TO_JIT
+	mov.l @r15+,r0
+	jmp @r0
+	nop
+
 /* an exit that is not joined with the next block yet; pr tells which */
 	.align 2
 S(jit_link_asm):
@@ -112,6 +150,7 @@ m_mask: .long 0x07FFFFFF
 m_tmask: .long (TABLE-1)*8
 m_table: .long S(jit_table)
 m_find: .long S(jit_find)
+m_returned: .long S(jit_returned)
 m_link: .long S(jit_link)
 
 /* r0: an instruction for the interpreter */
@@ -414,6 +453,7 @@ l_io: .long 0x05000000
 l_read: .long S(io_read)
 l_write: .long S(io_write)
 l_mask: .long 0x07FFFFFF
+
 S(jit_end):
 
 /* r0: the address of an instruction of the x87 that found another depth of the stack */
@@ -515,3 +555,259 @@ a_hle: .long S(jit_hle)
 #ifdef __linux__
 	.section .note.GNU-stack,"",%progbits
 #endif
+
+	.text
+/* Short copies and fills, as the instruction REP makes them: up to 64 numbers, not at the chips, and those of 4 bytes where such numbers belong. r0: the instruction, for jit_step, which does the rest */
+	.globl S(jit_own), S(jit_own_end), S(jit_movs4), S(jit_movs1), S(jit_stos4), S(jit_stos1), S(jit_div), S(jit_idiv)
+	.align 5
+S(jit_own):
+S(jit_movs4):
+	tst r9,r9
+	bt 9f
+	mov.l @(C_FLAGS,r14),r1
+	mov #4,r2
+	shll8 r2
+	tst r2,r1
+	bf to_step              /* it goes backwards */
+	mov #64,r1
+	cmp/hi r1,r9
+	bt to_step
+	mov r0,r7
+	mov r4,r2
+	and r6,r2
+	mov r5,r3
+	and r6,r3
+	mov.l l_io2,r1
+	cmp/hs r1,r2
+	bt to_step7
+	cmp/hs r1,r3
+	bt to_step7
+	mov r2,r0
+	or r3,r0
+	tst #3,r0
+	bf to_step7
+	mov r9,r0
+	shll2 r0
+	add r0,r4
+	add r0,r5
+1:	mov.l @r2,r1
+	add #4,r2
+	mov.l r1,@r3
+	dt r9
+	bf/s 1b
+	add #4,r3
+9:	rts
+	nop
+to_step7: mov r7,r0
+to_step: mov.l l_step,r1
+	jmp @r1
+	nop
+S(jit_movs1):
+	tst r9,r9
+	bt 9f
+	mov.l @(C_FLAGS,r14),r1
+	mov #4,r2
+	shll8 r2
+	tst r2,r1
+	bf to_step              /* it goes backwards */
+	mov #64,r1
+	cmp/hi r1,r9
+	bt to_step
+	mov r0,r7
+	mov r4,r2
+	and r6,r2
+	mov r5,r3
+	and r6,r3
+	mov.l l_io2,r1
+	cmp/hs r1,r2
+	bt to_step7
+	cmp/hs r1,r3
+	bt to_step7
+	add r9,r4
+	add r9,r5
+1:	mov.b @r2,r1
+	add #1,r2
+	mov.b r1,@r3
+	dt r9
+	bf/s 1b
+	add #1,r3
+9:	rts
+	nop
+S(jit_stos4):
+	tst r9,r9
+	bt 9f
+	mov.l @(C_FLAGS,r14),r1
+	mov #4,r2
+	shll8 r2
+	tst r2,r1
+	bf to_step              /* it goes backwards */
+	mov #64,r1
+	cmp/hi r1,r9
+	bt to_step
+	mov r0,r7
+	mov r5,r3
+	and r6,r3
+	mov.l l_io2,r1
+	cmp/hs r1,r3
+	bt to_step7
+	mov r3,r0
+	tst #3,r0
+	bf to_step7
+	mov r9,r0
+	shll2 r0
+	add r0,r5
+1:	mov.l r8,@r3
+	dt r9
+	bf/s 1b
+	add #4,r3
+9:	rts
+	nop
+S(jit_stos1):
+	tst r9,r9
+	bt 9f
+	mov.l @(C_FLAGS,r14),r1
+	mov #4,r2
+	shll8 r2
+	tst r2,r1
+	bf to_step              /* it goes backwards */
+	mov #64,r1
+	cmp/hi r1,r9
+	bt to_step
+	mov r0,r7
+	mov r5,r3
+	and r6,r3
+	mov.l l_io2,r1
+	cmp/hs r1,r3
+	bt to_step7
+	add r9,r5
+1:	mov.b r8,@r3
+	dt r9
+	bf/s 1b
+	add #1,r3
+9:	rts
+	nop
+	.align 2
+l_io2:	.long 0x05000000
+l_step:	.long S(jit_step)
+/* r2: by what. The 64 bits in EDX and EAX are divided, as long as the result has 32 */
+S(jit_div):
+	mov r2,r1
+	cmp/hs r1,r10
+	bt to_step2             /* too large, and so is everything if r1 is 0 */
+	mov r8,r0
+	mov r10,r2
+	div0u
+	.rept 32
+	rotcl r0
+	div1 r1,r2
+	.endr
+	rotcl r0
+	mul.l r0,r1
+	sts macl,r2
+	mov r8,r10
+	sub r2,r10
+	rts
+	mov r0,r8
+to_step2: mov.l l_step2,r1
+	jmp @r1
+	nop
+S(jit_idiv):
+	mov r2,r1
+	tst r1,r1
+	bt to_step2
+	mov r8,r2
+	shll r2
+	subc r2,r2
+	cmp/eq r2,r10
+	bf to_step2             /* more than 32 bits */
+	mov r8,r3
+	xor r2,r3
+	sub r2,r3
+	mov r8,r7
+	xor r1,r7
+	cmp/pz r1
+	bt/s 1f
+	mov r1,r2
+	neg r2,r2
+1:	mov #0,r0
+	div0u
+	.rept 32
+	rotcl r3
+	div1 r2,r0
+	.endr
+	rotcl r3
+	cmp/pz r7
+	bt 2f
+	neg r3,r3
+2:	mul.l r3,r1
+	sts macl,r0
+	mov r8,r10
+	sub r0,r10
+	rts
+	mov r3,r8
+	.align 2
+l_step2: .long S(jit_step)
+/* Floats at ECX, times the one at r0, become numbers of 16 bits at EDX, which goes on by EBX; ESI counts. The last one is not done, nor what is 2^22 or more: a product that is added to 1.5 * 2^23
+ * with one rounding is rounded to a whole number, as the x87 would do it. That is only right when it rounds to the nearest */
+	.globl S(jit_samples)
+	.align 2
+S(jit_samples):
+	mov #82,r1
+	shll2 r1
+	add r14,r1
+	mov.l @r1,r1            /* the control word */
+	mov #12,r2
+	shll8 r2
+	tst r2,r1
+	bf 9f
+	fmov.s @r0,fr0
+	mov.l l_bias,r7
+	mov r9,r2
+	and r6,r2
+	mov r10,r3
+	and r6,r3
+	mov #2,r1
+	cmp/hs r1,r4
+	bf 9f
+	mov r3,r1               /* where numbers of 16 bits belong, and floats */
+	or r11,r1
+	shll r1
+	or r2,r1
+	mov #3,r0
+	tst r0,r1
+	bf 9f
+1:	fmov.s @r2+,fr2
+	lds r7,fpul
+	fsts fpul,fr3
+	fmac fr0,fr2,fr3
+	flds fr3,fpul
+	sts fpul,r1
+	sub r7,r1
+	mov #64,r0
+	shll16 r0
+	mov r1,r8
+	add r0,r8
+	shll r0
+	cmp/hs r0,r8
+	bt 9f                   /* EAX is made anew by the last round */
+	exts.w r1,r0
+	cmp/eq r0,r1
+	bt 2f
+	mov.l l_most,r0
+	cmp/pz r1
+	bt 2f
+	not r0,r0
+2:	mov.w r0,@r3
+	add r11,r3
+	add r11,r10
+	add #4,r9
+	add #-1,r4
+	mov #1,r0
+	cmp/eq r0,r4
+	bf 1b
+9:	rts
+	nop
+	.align 2
+l_bias: .long 0x4B400000
+l_most: .long 32767
+S(jit_own_end):
