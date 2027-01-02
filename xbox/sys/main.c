@@ -5,7 +5,9 @@
 #include <kos.h>
 #include <dc/flashrom.h>
 #include <arch/timer.h>
+#include <dc/cdrom.h>
 #include <dirent.h>
+#include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
 #include "dc.h"
@@ -16,7 +18,10 @@
 #define KEYS ""
 #endif
 KOS_INIT_FLAGS(INIT_DEFAULT);
-static int german; int verbose;
+#ifndef VERBOSE
+#define VERBOSE 0
+#endif
+static int german; int verbose = VERBOSE;
 #define T(en, de) (german ? de : en)
 #define WHITE 0xFFFFFFFF
 #define GREY  0xFFA0A8B8
@@ -43,8 +48,13 @@ static void look_for_games(void) {
 	for (int i = 1; i < games; i++) for (int k = i; k && strcasecmp(game[k].title, game[k - 1].title) < 0; k--) { struct Game t = game[k]; game[k] = game[k - 1]; game[k - 1] = t; }
 }
 int disc_read(u64 at, void *to, u32 n) {
-	disc_reads++; if (fs_seek(disc, (off_t)at, SEEK_SET) != (off_t)at) { memset(to, 0, n); return -1; }
-	int r = fs_read(disc, to, n); if (r < 0) { memset(to, 0, n); return -1; } if ((u32)r < n) memset((u8 *)to + r, 0, n - r); return 0;
+	disc_reads++; u32 have = 0; int bad = 0;
+	while (have < n) {                              /* a disc may fail now and then */
+		off_t w = (off_t)(at + have); int r = fs_seek(disc, w, SEEK_SET) == w ? (int)fs_read(disc, (u8 *)to + have, n - have) : -2; if (r > 0) { have += r; continue; } if (!r) break;
+		if (bad < 8) say("the disc failed: %d, %u bytes at %08lx, errno %d\n", r, (unsigned)(n - have), (unsigned long)w, errno);
+		if (++bad == 12) { memset((u8 *)to + have, 0, n - have); return -1; } if (bad > 2) { cdrom_reinit(); thd_sleep(50); }
+	}
+	memset((u8 *)to + have, 0, n - have); return 0;
 }
 
 /* ---- time */
@@ -59,7 +69,7 @@ static void sample(u32 pc) {
 	u32 k = (pc - 0x8C010000) >> 5; if (k < 32768) own[k]++;
 }
 static void profile(void) {
-	static u64 last; u64 t = timer_us_gettime64(); if (t - last < 30000000) return; last = t; printf("PROFILE %u\n", (unsigned)samples);
+	void mem_census(void); static u64 last; u64 t = timer_us_gettime64(); if (t - last < 30000000) return; last = t; mem_census(); printf("PROFILE %u\n", (unsigned)samples);
 	for (int i = 0; i < 32768; i++) if (own[i] > 1) printf("PO %x %u\n", 0x8C010000 + i * 32, own[i]); for (int i = 0; i < 8192; i++) if (theirs[i] > 1) printf("PT %x %u\n", (unsigned)theirs_at[i], theirs[i]);
 	static u32 was[512]; for (int i = 0; i < 512; i++) { if (jit_stats.by_op[i] - was[i] > 300) printf("PI %x %u\n", i, (unsigned)(jit_stats.by_op[i] - was[i])); was[i] = jit_stats.by_op[i]; }
 	printf("PROFILE end\n"); memset(own, 0, sizeof own); memset(theirs, 0, sizeof theirs); samples = 0;
@@ -117,8 +127,8 @@ static u64 next_pic; static u32 fields;
 #ifdef STATS
 static void stats(void) {
 	static u64 last; static struct Jit_stats j; static struct Mem m; static struct NvStats n; static u32 reads; u64 t = timer_us_gettime64(); if (t - last < 1000000) return;
-	printf("XBOX %lu.%lu s: %lu ms, shown %u (send %u wait %u ms, %u corners, %u K texels), draws %u textures %u, blocks %u faults %u interpreted %u odd %u flushes %u, memory %u of %u free (%u packed, %u back), loads %u evicted %u chips %u disc %u, eip %08x\n", (unsigned long)(now_us() / 1000000), (unsigned long)(now_us() / 100000 % 10), (unsigned long)((t - last) / 1000), video_stats.shown, video_stats.us_send / 1000, video_stats.us_wait / 1000, video_stats.corners, video_stats.texels >> 10,
-	       nv_stats.draws - n.draws, nv_stats.textures - n.textures, jit_stats.blocks - j.blocks, jit_stats.faults - j.faults, jit_stats.steps - j.steps, jit_stats.odd, jit_stats.flushes, mem_stats.free, mem_stats.chunks, mem_stats.packed, mem_stats.unpacked - m.unpacked, mem_stats.loads - m.loads, mem_stats.evicted - m.evicted, mem_stats.chips - m.chips, disc_reads - reads, cpu.eip);
+	printf("XBOX %lu.%lu s: %lu ms, shown %u (send %u wait %u ms, %u corners, %u K texels), draws %u textures %u, blocks %u faults %u interpreted %u odd %u flushes %u, memory %u of %u free (%u packed, %u back, %u tried, %u tough, %u carried), loads %u evicted %u chips %u disc %u, eip %08x\n", (unsigned long)(now_us() / 1000000), (unsigned long)(now_us() / 100000 % 10), (unsigned long)((t - last) / 1000), video_stats.shown, video_stats.us_send / 1000, video_stats.us_wait / 1000, video_stats.corners, video_stats.texels >> 10,
+	       nv_stats.draws - n.draws, nv_stats.textures - n.textures, jit_stats.blocks - j.blocks, jit_stats.faults - j.faults, jit_stats.steps - j.steps, jit_stats.odd, jit_stats.flushes, mem_stats.free, mem_stats.chunks, mem_stats.packed, mem_stats.unpacked - m.unpacked, mem_stats.tries - m.tries, mem_stats.tough - m.tough, mem_stats.carried - m.carried, mem_stats.loads - m.loads, mem_stats.evicted - m.evicted, mem_stats.chips - m.chips, disc_reads - reads, cpu.eip);
 	static u32 least = 60; void mem_map(void); if (mem_stats.free < least) { mem_map(); least = mem_stats.free > 20 ? mem_stats.free - 20 : 0; }
 	last = t; j = jit_stats; m = mem_stats; n = nv_stats; reads = disc_reads; memset(&video_stats, 0, sizeof video_stats);
 }
@@ -148,6 +158,9 @@ int main(void) {
 	if (xfs_init()) fatal(T("This is no disc of the Xbox", "Das ist keine Disc der Xbox"));
 	printf("XBOX %s: %u pieces of 64 KB\n", game[chosen].title, mem_stats.chunks); pad[0].there = 1; time_t now = time(NULL); krnl_set_time(0x019DB1DED53E8000ull + (u64)now * 10000000);
 	irq_set_handler(EXC_TMU1_TUNI1, often, NULL); timer_prime(TMU1, 200, 1); timer_start(TMU1);
+#ifdef LATER
+	timer_spin_sleep(LATER);
+#endif
 	int r; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
 	do { char p[520]; strcpy(p, krnl_next); zero_time = timer_us_gettime64(); if (krnl_start(p)) fatal(T("The program does not start", "Das Programm startet nicht")); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
 	fatal(r ? T("The program cannot go on", "Das Programm kann nicht weiter") : T("The program has ended", "Das Programm ist zu Ende"));

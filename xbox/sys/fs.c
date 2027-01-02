@@ -97,6 +97,7 @@ int xfs_read(const File *f, u64 at, u32 to, u32 n) {
 		else { k = 2048 - o < left ? 2048 - o : left; if (bytes(from, GP(to), k)) return -1; }
 		to += k; from += k; left -= k;
 	}
+	if (n) mem_came(to - n, n, from - n);
 	return n;
 }
 void xfs_resize(File *f, u32 n) {
