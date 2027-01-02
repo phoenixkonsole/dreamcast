@@ -10,7 +10,7 @@ static void piece(struct Channel *c, int i) {       /* begin with the next one *
 	u32 d = c->list + c->civ * 8, n = G16(d + 4); c->left = n ? n / 2 : 0; if (!i && n && (G32(d) & MASK) < RAM_SIZE) sound_out(G32(d) & 0x03FFFFFF, n / 2, 48000);
 }
 static void ac_poll(void) {
-	u64 t = now_us(); static u64 rest; u64 d = (t - ac_last) * 48 + rest; if (t - ac_last < 200) return; ac_last = t; u32 n = d / 1000; rest = d % 1000;
+	u64 t = real_us(); static u64 rest; u64 d = (t - ac_last) * 48 + rest; if (t - ac_last < 200) return; ac_last = t; u32 n = d / 1000; rest = d % 1000;
 	for (int i = 0; i < 2; i++) {
 		struct Channel *c = &box[i]; u32 k = n; if (!(c->cr & 1) || c->sr & 1) continue;
 		while (k) {
@@ -37,7 +37,7 @@ static void ac_write(u32 o, u32 v, int n) {
 			case 5: { int was = c->lvi; c->lvi = b & 31; if (c->sr & 1 && c->cr & 1) { if (c->civ != c->lvi || was != c->lvi) { if (c->sr & 4 || c->left == 0) { if (c->halted) c->civ = (c->civ + 1) & 31; } c->sr &= ~5; piece(c, i); } } break; }
 			case 6: c->sr &= ~(b & 0x1C); break;
 			case 11: if (b & 2) { u32 l = c->list; memset(c, 0, sizeof *c); c->list = l; c->sr = 1; c->cr = 0; break; }
-				if (b & 1 && !(c->cr & 1)) { c->cr = b; c->sr &= ~1; ac_last = now_us(); piece(c, i); c->halted = 1; } else c->cr = b; break;
+				if (b & 1 && !(c->cr & 1)) { c->cr = b; c->sr &= ~1; ac_last = real_us(); piece(c, i); c->halted = 1; } else c->cr = b; break;
 		} }
 		return;
 	}

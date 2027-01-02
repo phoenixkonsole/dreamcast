@@ -33,7 +33,7 @@ void nv_reset(void); void nv_run(u32 get, u32 put); void nv_method(u32 sub, u32 
 u32 nv_read(u32 a); void nv_write(u32 a, u32 v);
 extern u32 nv_ramht(u32 handle);            /* the class of an object */
 /* ---- by the platform */
-u64 now_us(void); void idle_us(u32 us);
+u64 now_us(void); u64 real_us(void); void clock_picture(void); void idle_us(u32 us);
 int disc_read(u64 at, void *to, u32 n);     /* the image of the program, 2048 bytes a sector; 0: fine */
 void mem_zero(u32 a, u32 n);                /* must be empty now */
 void mem_free(u32 a, u32 n);                /* not needed any more */

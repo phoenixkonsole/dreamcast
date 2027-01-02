@@ -75,8 +75,21 @@ int disc_read(u64 at, void *to_, u32 n) {
 
 /* ---- time */
 static u64 zero_time; static u32 rested;            /* rested: how long all threads waited since something was drawn */
-u64 now_us(void) { return timer_us_gettime64() - zero_time; }
-void idle_us(u32 us) { rested += us; if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
+/* Two clocks. real_us is that of the world, and sound goes by it. now_us is that of the program: many programs calculate as many steps as time went by since the last picture, and the slower
+ * they are the more they have to do, until nearly nothing else is done. So while pictures come, the clock goes as usual for the first PICTURE us after one, and then only with an eighth
+ * of the speed: the program runs slower then, but it shows more. Time in which all threads wait counts in full, and when no picture comes for 3 s, as when something is loaded, all of it */
+#ifndef PICTURE
+#define PICTURE 50000
+#endif
+static u64 clock_, real_last, picture_at; static u32 since_picture, rest_;
+u64 real_us(void) { return timer_us_gettime64() - zero_time; }
+u64 now_us(void) {
+	u64 r = real_us(); u32 d = r - real_last, k; real_last = r; if (since_picture >= PICTURE && r - picture_at < 3000000) { rest_ += d; k = rest_ >> 3; rest_ &= 7; } else k = d; since_picture += d; return clock_ += k;
+}
+void clock_picture(void) { now_us(); since_picture = 0; picture_at = real_last; }
+static void clock_start(void) { zero_time = timer_us_gettime64(); clock_ = real_last = 0; picture_at = 0; since_picture = 0; }
+static void idle_(u32 us) { rested += us; if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
+void idle_us(u32 us) { now_us(); idle_(us); u64 r = real_us(); clock_ += r - real_last; real_last = r; }
 /* PROFILE=1: where the time goes, by 200 samples a second; tools/profile.py makes names of it */
 #ifdef PROFILE
 static u16 own[32768], theirs[8192]; static u32 theirs_at[8192], samples;
@@ -179,6 +192,6 @@ int main(void) {
 	timer_spin_sleep(LATER);
 #endif
 	int r; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
-	do { char p[520]; strcpy(p, krnl_next); zero_time = timer_us_gettime64(); if (krnl_start(p)) fatal(T("The program does not start", "Das Programm startet nicht")); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
+	do { char p[520]; strcpy(p, krnl_next); clock_start(); if (krnl_start(p)) fatal(T("The program does not start", "Das Programm startet nicht")); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
 	fatal(r ? T("The program cannot go on", "Das Programm kann nicht weiter") : T("The program has ended", "Das Programm ist zu Ende"));
 }

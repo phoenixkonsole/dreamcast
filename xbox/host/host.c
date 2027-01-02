@@ -87,6 +87,7 @@ static void save(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return
 void die(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); fputc('\n', stderr); exit(3); }
 void say(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); }
 static u64 skipped;
+u64 real_us(void) { return now_us(); } void clock_picture(void) { }
 #ifdef FLAT
 static int mips = 200;
 u64 now_us(void) { return (x86_steps + skipped) / mips; } void idle_us(u32 us) { skipped += (u64)us * mips; }

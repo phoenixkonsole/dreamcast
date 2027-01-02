@@ -25,7 +25,7 @@ static void note(u32 a) { if (gpu_drew(a)) return; drew[drew_n++ & 7] = a | 1; }
 static void remember(u32 a) { if (screenlike) scene_at = content = a; note(a); }
 static void begin(void) { scene_used = 0; scene_at = content = copied = ~0u; copying = 0; blended = 0; epoch = 0; layer = 1; dirty_state = 1; }
 static u32 tick;                                    /* textures are looked at once per picture, and those of this one stay where they are */
-static void finish(void) { if (!scene_used) return; tick++; shown_ = copied != ~0u ? copied : content; draw_show(1); nv_stats.shown++; begin(); }
+static void finish(void) { if (!scene_used) return; tick++; shown_ = copied != ~0u ? copied : content; draw_show(1); clock_picture(); nv_stats.shown++; begin(); }
 void gpu_flip(u32 a) { if (scene_used && (a == ~0u || a == target || a == scene_at)) finish(); }       /* the picture before this one may become visible while this one is drawn: then nothing ends */
 int gpu_open(void) { return scene_used; }
 void gpu_finish(void) { finish(); }

@@ -11,7 +11,7 @@ static u32 reg1[0x400], reg2[0x400]; static u32 *reg(u32 a) { return a < 0x2000 
 static u32 current, before, ssl_page; static u64 last; static u32 part; static u8 gone[VOICES]; static int gone_n, active;
 #define AT(v) ((RG(VPVADDR) & 0x03FFFFFF) + (v) * 128u)
 static u32 dsp[0x1000];
-void apu_reset(void) { for (int i = 0; i < VOICES; i++) if (voice[i].on) voice_stop(i); memset(voice, 0, sizeof voice); memset(reg1, 0, sizeof reg1); memset(reg2, 0, sizeof reg2); memset(gone, 0, sizeof gone); memset(dsp, 0, sizeof dsp); gone_n = active = 0; RG(TOP2D) = RG(TOP3D) = RG(TOPMP) = 0xFFFF; last = now_us(); current = before = 0; }
+void apu_reset(void) { for (int i = 0; i < VOICES; i++) if (voice[i].on) voice_stop(i); memset(voice, 0, sizeof voice); memset(reg1, 0, sizeof reg1); memset(reg2, 0, sizeof reg2); memset(gone, 0, sizeof gone); memset(dsp, 0, sizeof dsp); gone_n = active = 0; RG(TOP2D) = RG(TOP3D) = RG(TOPMP) = 0xFFFF; last = real_us(); current = before = 0; }
 static void irq(u32 bit) { RG(ISTS) |= bit; cpu.look = 1; }
 int apu_irq(void) { return RG(IEN) & 1 && RG(ISTS) & RG(IEN) & ~1u; }
 u32 voice_page(u32 l) { u32 t = (RG(VPSGEADDR) & 0x03FFFFFF) + (l >> 12) * 8; return t + 4 > RAM_SIZE ? 0 : (G32(t) & 0x03FFF000) | (l & 4095); }
@@ -85,7 +85,7 @@ static void pio(u32 m, u32 v) {
 }
 static void page_word(u32 table, u32 at, int say_no) { u32 t = RG(table) & 0x03FFFFFF; if (!t || t + 8 > RAM_SIZE) return; u32 p = (G32(t + (at >> 12) * 8) & 0x03FFF000) | (at & 4095); if (p < 0x10000 || p + 4 > RAM_SIZE) return; if (G32(p)) G32(p) = 0; (void)say_no; }
 void apu_poll(void) {
-	u64 t = now_us(); if (t - last < 1000) return; u64 us = t - last; last = t; if (us > 100000) us = 100000; u32 n = (us * 48 + part) / 1000; part = (us * 48 + part) % 1000;
+	u64 t = real_us(); if (t - last < 1000) return; u64 us = t - last; last = t; if (us > 100000) us = 100000; u32 n = (us * 48 + part) / 1000; part = (us * 48 + part) % 1000;
 	page_word(GPSADDR, 0x810, 0);                 /* the DSP has taken the order */
 	if (active) voice_mix(n);
 	for (int i = 0, left = active; i < VOICES && left > 0; i++) {
@@ -104,7 +104,7 @@ void apu_poll(void) {
 }
 u32 apu_read(u32 a, int n) {
 	(void)n; if (verbose == 3) say("apu? %x\n", a);
-	if (a == ISTS) return (RG(ISTS) & ~1u) | apu_irq(); if (a == 0x200C) return (u32)(now_us() * 48 / 1000); if (a == 0x20010) return 0x80;
+	if (a == ISTS) return (RG(ISTS) & ~1u) | apu_irq(); if (a == 0x200C) return (u32)(real_us() * 48 / 1000); if (a == 0x20010) return 0x80;
 	if (a < 0x3000) return a < 0x1000 ? 0 : RG(a); if (a >= 0x30000 && a < 0x34000) return dsp[(a - 0x30000) >> 2]; return 0;
 }
 void apu_write(u32 a, u32 v, int n) {
