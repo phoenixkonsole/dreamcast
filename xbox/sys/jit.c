@@ -7,7 +7,7 @@
 #include "jit.h"
 struct Jit_stats jit_stats; int jit_all_flags;
 struct { u32 at; void *code; } jit_table[TABLE] __attribute__((aligned(32)));
-extern char jit_link_asm[], jit_jump[], jit_leave[], jit_step[], jit_cond[], jit_carry[], jit_hle_asm[], jit_load[], jit_store[], jit_call0[], jit_end[], jit_load2[], jit_store2[]; void jit_enter(void);
+extern char jit_link_asm[], jit_jump[], jit_leave[], jit_step[], jit_cond[], jit_carry[], jit_hle_asm[], jit_load[], jit_store[], jit_call0[], jit_x87_asm[], jit_end[], jit_load2[], jit_store2[]; void jit_enter(void);
 
 /* ---- where code lies */
 #define BLOCKS 12288
@@ -126,6 +126,7 @@ static int can_fuse(int k, int c, const Ins *i) {   /* c: the condition / 2 */
 }
 static int t_safe(const Ins *i, int served) {                   /* leaves T alone */
 	int o = i->op; if (T_IN_ADDRESS(i) || careful) return 0; if (cc_of(i) >= 0) return served;
+	if (i->map && i->rep != 0xF2 && !i->o16 && (o == 0x10 || o == 0x11 || o == 0x12 || o == 0x16 || o == 0x28 || o == 0x29 || o == 0x2B || (o >= 0x51 && o < 0x5A) || o == 0x5C || o == 0x5E || o == 0x14 || o == 0x15 || o == 0xC6)) return 1;      /* SSE without comparisons */
 	if (i->map) return o == 0xB6 || o == 0xB7 || o == 0xBE || o == 0xBF;
 	return (o >= 0x88 && o <= 0x8B) || (o == 0x8D && !i->o16) || (o >= 0xB0 && o < 0xC0) || o == 0xC6 || o == 0xC7 || (o >= 0xA0 && o < 0xA4) || (o >= 0x50 && o < 0x60 && !i->o16) || ((o == 0x68 || o == 0x6A) && !i->o16) || (o == 0xFF && i->reg == 6 && !i->o16) || o == 0x90;
 }
@@ -181,7 +182,8 @@ static void fp_rest(void);
 static void interpret(int k) {
 	fp_rest();
 	if (kept_n == kept_room) { want_flush = 1; kept_n = 0; } Op *o = &kept[kept_n++]; *o = op_[k]; { u32 r, m; int q = producer(&o->i, &r, &m); o->how = r ? 2 : m == ALLF ? 1 : m || q == P_SLOW ? 2 : 0; }
-	lit((u32)o, 0); call(jit_step); forget_near(); for (int g = 0; g < 8; g++) if (g != ESP) plain &= ~(1 << g);
+	const Ins *i = &o->i; int direct = !i->map && i->mod == 3 && ((i->op == 0xD9 && ((i->reg == 7 && i->rm > 1) || (i->reg == 6 && (i->rm == 1 || i->rm == 3)))) || ((i->op == 0xDB || i->op == 0xDF) && (i->reg == 5 || i->reg == 6)));      /* sine and the like, and comparisons that set flags */
+	if (direct) { if (i->op != 0xD9) { O(0xE000); O(0x1000 | 14 << 8 | C_FL >> 2); } lit((u32)i, 0); call(jit_x87_asm); } else { lit((u32)o, 0); call(jit_step); } forget_near(); for (int g = 0; g < 8; g++) if (g != ESP) plain &= ~(1 << g);
 }
 
 /* ---- conditions. Into T goes the condition c * 2, or its opposite: then t_inverted is set */

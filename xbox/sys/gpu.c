@@ -239,7 +239,7 @@ static void fixed(float in[16][4], float o[16][4]) { /* the calculations of the 
 	o[5][0] = r(0x2A0) == 0 ? in[4][3] : r(0x2A0) == 6 ? in[5][0] : fabsf(e[2]);
 }
 /* what is the same for all corners of a draw. plain: 1: both colours never change, 2: the first is the colour of the corner and the second never changes, 0: neither */
-static struct { int plain; u32 argb, oargb; float front, su[2], sv[2], right, below; } fin;
+static struct { int plain, points; u32 argb, oargb; float front, su[2], sv[2], right, below; } fin;
 #define PACK(c) ((u32)(s32)((c)[3] * 255) << 24 | (u32)(s32)((c)[0] * 255) << 16 | (u32)(s32)((c)[1] * 255) << 8 | (u32)(s32)((c)[2] * 255))
 static void colours(const float *i0, const float *i1, float d, u32 *argb, u32 *oargb) {
 	float c0[4], c1[4]; memcpy(c0, i0, 16); memcpy(c1, i1, 16); clamp01(c0, 4); clamp01(c1, 4);
@@ -271,7 +271,7 @@ static void finish_vert(Vert *v, float o[16][4]) {
 	else if (!uses_fog) mixed(o[3], o[4], v); else colours(o[3], o[4], o[5][0], &v->argb, &v->oargb);
 	for (int s = 0; s < 2; s++) if (bound[s]) { const float *t = o[9 + tex_of[s]]; float a = t[0], b = t[1], q = t[3]; if (q != 1 && q != 0) { q = 1 / q; a *= q; b *= q; } v->uv[s][0] = a * fin.su[s]; v->uv[s][1] = b * fin.sv[s]; }
 	v->side = (x < 0) | (x > fin.right) << 1 | (y < 0) << 2 | (y > fin.below) << 3 | !(fabsf(x) < 1e6f && fabsf(y) < 1e6f) << 4 | (w == 1) << 5;
-	if (!(v->side & 16)) { v->px = (s32)(x * sx + 1023.5f) ; v->py = (s32)(y * sy + 1023.5f); if (v->side & 15) { v->px = x * sx < -1000 ? -2000 : x * sx > 2000 ? 4000 : v->px; v->py = y * sy < -1000 ? -2000 : y * sy > 2000 ? 4000 : v->py; } }
+	if (fin.points && !(v->side & 16)) { v->px = (s32)(x * sx + 1023.5f) ; v->py = (s32)(y * sy + 1023.5f); if (v->side & 15) { v->px = x * sx < -1000 ? -2000 : x * sx > 2000 ? 4000 : v->px; v->py = y * sy < -1000 ? -2000 : y * sy > 2000 ? 4000 : v->py; } }
 	v->out = w < 1e-6f || z * w < fin.front * w - fabsf(w) * .01f;
 	float d = w == 1 ? 1 : 1 / w; if (!(d > 1e-7f)) d = 1e-7f; v->pz = d * layer;
 	nv_stats.verts++;
@@ -460,7 +460,7 @@ static Vert *by_inline(int i) { u32 p = i * inl_size; for (int k = 0; k < 16; k+
 static float (*imm)[16][4]; static int imm_n, imm_room;
 static Vert *by_immediate(int i) { memcpy(in_, imm[i], sizeof attr); shade(&inl); return &inl; }
 static void flush(void) {
-	if (index_n) { corners_begin(); draw(index_n, by_index); }
+	if (index_n) { corners_begin(); fin.points = prim == 5; draw(index_n, by_index); }
 	if (inline_n) { inl_size = 0; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) { static const u8 by[8] = { 4, 2, 4, 0, 1, 2, 4, 0 }; u32 f = arr_fm[k]; inl_size += (f & 15) == 0 || (f & 15) == 6 ? 4 : (by[f & 7] * ((f >> 4 & 15) == 7 ? 3 : f >> 4 & 15) + 3) & ~3u; } if (inl_size) draw(inline_n * 4 / inl_size, by_inline); }
 	if (imm_n) draw(imm_n, by_immediate);
 	index_n = inline_n = imm_n = 0;

@@ -73,7 +73,13 @@ static int cond(int c) {
 }
 
 /* a condition, mostly without making all of the flags for it */
+#ifdef PROFILE
+u32 x86_conds[8][16][4];
+#endif
 int x86_cond(int c) {
+#ifdef PROFILE
+	x86_conds[c >> 1][cpu.fl & 15][cpu.fl >> 4 & 3]++;
+#endif
 	u32 k = cpu.fl & 15, a = cpu.fa, b = cpu.fb, r = cpu.fr; int h; if (!k) return cond(c) != 0; int s = 32 - (cpu.fl >> 4) * 8, t = c >> 1;
 	if (t == 5) { flags_sync(); return cond(c) != 0; }
 	if (t == 2) h = !(r << s); else if (t == 4) h = (s32)(r << s) < 0;
@@ -149,6 +155,13 @@ static u32 fsw(void) { return (cpu.fsw & ~0x3800) | cpu.top << 11; }
 static void fenv_write(u32 a) { W32(a, cpu.fcw | 0xFFFF0000); W32(a + 4, fsw() | 0xFFFF0000); u32 t = 0; for (int i = 0; i < 8; i++) if (!(cpu.tag >> i & 1)) t |= 3u << i * 2; W32(a + 8, t | 0xFFFF0000); for (int i = 12; i < 28; i += 4) W32(a + i, 0); }
 static void fenv_read(u32 a) { cpu.fcw = R16(a); cpu.fsw = R16(a + 4); cpu.top = cpu.fsw >> 11 & 7; u32 t = R16(a + 8); cpu.tag = 0; for (int i = 0; i < 8; i++) if ((t >> i * 2 & 3) != 3) cpu.tag |= 1u << i; }
 static void finit(void) { cpu.fcw = 0x37F; cpu.fsw = 0; cpu.top = 0; cpu.tag = 0; cpu.is_whole = 0; }
+/* Sine and cosine for the sizes that occur: the library asks more questions than it calculates. To the nearest quarter turn, and then a series in double */
+static double turn(double x, int q) {
+	if (!(x > -400000 && x < 400000)) return q ? cos(x) : sin(x); int n = (int)(x * 6.36619772367581382433e-01 + (x < 0 ? -.5 : .5)); double f = n, r = (x - f * 1.57079632673412561417e+00) - f * 6.07710050650619224932e-11, z = r * r, v;
+	n += q; if (n & 1) v = 1 - z * .5 + z * z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * (2.48015872894767294178e-05 + z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11)))));
+	else v = r + r * z * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04 + z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))));
+	return n & 2 ? -v : v;
+}
 static COLD int x87(const Ins *i) {
 	int g = i->op & 7, k = i->reg;
 	if (i->mod != 3) {
@@ -191,8 +204,8 @@ static COLD int x87(const Ins *i) {
 		case 6: cpu.top = (cpu.top - 1) & 7; return 1; case 7: cpu.top = (cpu.top + 1) & 7; return 1; } return 0;
 	case 017: switch (r) {
 		case 0: { s64 n = (s64)(ST(0) / ST(1)); ST(0) = fmod(ST(0), ST(1)); fclean(0); cpu.fsw = (cpu.fsw & ~0x4700) | (n & 1 ? 0x200 : 0) | (n & 2 ? 0x4000 : 0) | (n & 4 ? 0x100 : 0); return 1; }
-		case 1: ST(1) = ST(1) * log2(ST(0) + 1); fclean(1); fpop(); return 1; case 2: ST(0) = sqrt(ST(0)); fclean(0); return 1; case 3: t = ST(0); ST(0) = sin(t); fclean(0); fpush(cos(t)); cpu.fsw &= ~0x400; return 1;
-		case 4: ST(0) = fround(ST(0)); fclean(0); return 1; case 5: t = trunc(ST(1)); ST(0) = ldexp(ST(0), t > 9999 ? 9999 : t < -9999 ? -9999 : (int)t); fclean(0); return 1; case 6: ST(0) = sin(ST(0)); fclean(0); cpu.fsw &= ~0x400; return 1; case 7: ST(0) = cos(ST(0)); fclean(0); cpu.fsw &= ~0x400; return 1; } return 0;
+		case 1: ST(1) = ST(1) * log2(ST(0) + 1); fclean(1); fpop(); return 1; case 2: ST(0) = sqrt(ST(0)); fclean(0); return 1; case 3: t = ST(0); ST(0) = turn(t, 0); fclean(0); fpush(turn(t, 1)); cpu.fsw &= ~0x400; return 1;
+		case 4: ST(0) = fround(ST(0)); fclean(0); return 1; case 5: t = trunc(ST(1)); ST(0) = ldexp(ST(0), t > 9999 ? 9999 : t < -9999 ? -9999 : (int)t); fclean(0); return 1; case 6: ST(0) = turn(ST(0), 0); fclean(0); cpu.fsw &= ~0x400; return 1; case 7: ST(0) = turn(ST(0), 1); fclean(0); cpu.fsw &= ~0x400; return 1; } return 0;
 	case 020: case 021: case 022: case 023: case 030: case 031: case 032: case 033: {
 		int c = k == 0 ? cpu.flags & CF : k == 1 ? cpu.flags & ZF : k == 2 ? cpu.flags & (CF | ZF) : cpu.flags & PF; if (g == 3) c = !c; if (c) { ST(0) = ST(r); u32 a = cpu.top, b = (cpu.top + r) & 7; cpu.whole[a] = cpu.whole[b]; cpu.is_whole = (cpu.is_whole & ~(1u << a)) | (cpu.is_whole >> b & 1) << a; } return 1; }
 	case 025: if (r == 1) { fcom(ST(0), ST(1)); fpop(); fpop(); return 1; } return 0;
@@ -459,6 +472,7 @@ static int carry_out(const Ins *i) {
 }
 s32 x86_sint(float f, int cut) { return sint(f, cut); }
 /* for the recompiler: an instruction that has nothing to do with flags (0), or that makes all of them without looking (1) */
+void x86_x87(const Ins *i) { x87(i); }
 void x86_do_light(const Ins *i, int makes) {
 	if (makes) cpu.fl = 0; u32 at = cpu.eip; cpu.eip = i->next;
 	if (!carry_out(i)) { cpu.eip = at; x86_bad = 1; cpu.look = 1; }

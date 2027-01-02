@@ -36,6 +36,7 @@ static void decide(void) {
 	u32 r = rnd() >> 7 ^ rnd() << 11 ^ rnd() << 3, c = rnd() >> 9 & 15; static const u8 mask[] = { 0x44, 0x41, 5, 1, 0x40, 4, 0xC5, 0x45 };
 	if (r & 1) { b1(0x0F); b1(0x2E | (r >> 1 & 1)); b1(0xC0 | (r >> 2 & 63)); if (r & 256) { b1(0x9F); if (r & 512) { b1(0xF6); b1(0xC4); b1(r & 1024 ? mask[r >> 11 & 7] : rnd()); } } else if (r & 2048) c = 2 + (c & 5); }
 	else if (r & 2) { b1(0xA8); b1(r & 4 ? mask[r >> 4 & 7] : rnd()); } else { b1(0x84 | (r >> 2 & 1)); b1(0xC0 | (r >> 3 & 63)); }
+	if (r & 1 << 19) for (int k = rnd() >> 8 & 3; k >= 0; k--) { static const u8 o[] = { 0x10, 0x11, 0x28, 0x29, 0x57, 0x58, 0x14, 0xC6, 0x12, 0x16 }; u32 w = rnd() >> 5; u8 p = o[w % 10]; if (p < 0x12 || p == 0x58) b1(0xF3); b1(0x0F); b1(p); if (w & 1 << 10 && p != 0x57 && p != 0x58 && p != 0x14 && p != 0xC6) { b1(5 | (w >> 12 & 7) << 3); b4(DATA + (w >> 16 & 255) * 16); } else b1(0xC0 | (w >> 12 & 63)); if (p == 0xC6) b1(w >> 20); }
 	if (r & 1 << 20) { b1(0xB8 | (r >> 21 & 3)); b4(rnd()); } b1(0x0F); b1(0x90 | c); b1(0xC0 | (rnd() & 7)); if (r & 1 << 25) { b1(0x0F); b1(0x90 | (rnd() & 15)); b1(0xC0 | (rnd() & 7)); }
 }
 /* very small numbers are 0 for the SH-4 */

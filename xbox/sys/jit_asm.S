@@ -16,7 +16,7 @@
 #define LOAD LOAD_(a_mask)
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_carry), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0)
+	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_carry), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0), S(jit_x87_asm)
 S(jit_enter):
 	mov.l r8,@-r15
 	mov.l r9,@-r15
@@ -64,9 +64,9 @@ n_mask: .long 0x07FFFFFF
 	.align 5
 S(jit_jump):
 	mov.l @(C_LOOK,r14),r1
-	mov.l a_tmask,r2
+	mov.l m_tmask,r2
 	tst r1,r1
-	mov.l a_table,r3
+	mov.l m_table,r3
 	bf S(jit_leave)
 	mov r0,r1
 	shll2 r1
@@ -82,11 +82,11 @@ S(jit_jump):
 1:	mov.l r0,@(32,r14)
 	SAVE
 	TO_C
-	mov.l a_find,r1
+	mov.l m_find,r1
 	jsr @r1
 	mov r0,r4
 	mov.l r0,@-r15
-	LOAD
+	LOAD_(m_mask)
 	TO_JIT
 	mov.l @r15+,r0
 	jmp @r0
@@ -98,15 +98,21 @@ S(jit_link_asm):
 	SAVE
 	sts pr,r4
 	TO_C
-	mov.l a_link,r1
+	mov.l m_link,r1
 	jsr @r1
 	nop
 	mov.l r0,@-r15
-	LOAD
+	LOAD_(m_mask)
 	TO_JIT
 	mov.l @r15+,r0
 	jmp @r0
 	nop
+	.align 2
+m_mask: .long 0x07FFFFFF
+m_tmask: .long (TABLE-1)*8
+m_table: .long S(jit_table)
+m_find: .long S(jit_find)
+m_link: .long S(jit_link)
 
 /* r0: an instruction for the interpreter */
 	.align 2
@@ -200,6 +206,22 @@ S(jit_call0):
 	mov r1,r2
 	TO_C
 	jsr @r2
+	nop
+	TO_JIT
+	LOAD
+	lds.l @r15+,pr
+	rts
+	nop
+
+/* r0: an instruction of the x87 that only works with its registers and always succeeds */
+	.align 2
+S(jit_x87_asm):
+	sts.l pr,@-r15
+	SAVE
+	mov r0,r4
+	TO_C
+	mov.l a_x87,r1
+	jsr @r1
 	nop
 	TO_JIT
 	LOAD
@@ -482,14 +504,10 @@ S(jit_fist_asm):
 	nop
 
 	.align 2
+a_x87: .long S(x86_x87)
 a_top: .long S(jit_top)
 a_fist: .long S(x86_fist)
-a_cpu: .long S(cpu)
 a_mask: .long 0x07FFFFFF
-a_tmask: .long (TABLE-1)*8
-a_table: .long S(jit_table)
-a_find: .long S(jit_find)
-a_link: .long S(jit_link)
 a_do: .long S(jit_one)
 a_bad: .long S(x86_bad)
 a_cond: .long S(x86_cond)

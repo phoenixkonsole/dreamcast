@@ -76,7 +76,7 @@ typedef struct {                                    /* one instruction, taken ap
 } Ins;
 void x86_decode(u32 at, Ins *i);
 int x86_step(void);                                 /* one instruction; 0: it is not known */
-s32 x86_sint(float f, int cut); void x86_do(const Ins *i); void x86_do_light(const Ins *i, int makes);
+s32 x86_sint(float f, int cut); void x86_do(const Ins *i); void x86_do_light(const Ins *i, int makes); void x86_x87(const Ins *i);
 void x86_forget(u32 from, u32 n);                   /* there is other code now */
 void flags_sync(void);
 extern int x86_bad;
