@@ -335,6 +335,26 @@ static int special(void) {
 		waited += jit_stats.copied - before_;
 	}
 	printf("the shortest loops: %d rounds at once\n", waited);
+	/* down to an address, the cache made to forget, and a wait for a line */
+	waited = 0; int each[3] = { 0 };
+	for (int i = 0; i < 6000 && bad < 6; i++) {
+		static const u16 downs[6] = { 0x3127, 0x3123, 0x3126, 0x3122, 0x3213, 0x3217 };      /* r1 > r2, >=, hi, hs; not r2 >= r1, not r2 > r1 */
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25C00000, 0x05E00000, 0x25A00000 };
+		const int kind = i / 5 % 3, form = i / 15 % 6, size = form & 1 ? 2 : 4, before_ = jit_stats.copied; int line = in(260);
+		if (!(i % 5)) {
+			u16 a[] = { 0x2136 - (size == 2), downs[form], form < 4 ? 0x8DFC : 0x8FFC, 0x6FE3, 0xAFFE, 9 }, b[] = { 0x2462, 0x7410, form & 1 ? 0x3452 : 0x3543, form & 1 ? 0x8BFB : 0x89FB, 0xAFFE, 9 }, c[] = { 0x4110, 0x8906, 0x6231, 0x6271, 0x622D, 0x3240, 0x8FF8, 0xE001, 0xAFFE, 9 };
+			if (kind == 0) code(a, 6); else if (kind == 1) code(b, 6); else code(c, 10); jit_flush();
+		}
+		r = start(0); r.PC = CODE; const u32 rounds = in(3) ? in(40) : in(2000);
+		if (kind == 0) { r.R[2] = where[in(7)] + 0x400 + in(0x100) * size; r.R[1] = r.R[2] + rounds * size + (in(8) ? 0 : in(3) - 1) * size; }
+		else if (kind == 1) { r.R[4] = (in(4) ? 0x40000000 | where[in(3)] : where[in(7)]) + in(0x80) * 4; r.R[5] = r.R[4] + (in(4) ? rounds : in(20)) * 16 + in(3) * 4; }
+		else { r.R[1] = 1 + rounds; r.R[3] = 0x25F80002; r.R[7] = in(20) ? 0x25F8000A : 0x06020010; r.R[4] = in(3) ? 300 : line; }
+		yabsys.LineCount = line;
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("down, purge or line: kind %d form %d, %d: r1 %08lx r2 %08lx r4 %08lx r5 %08lx\n", kind, form, i, (long)r.R[1], (long)r.R[2], (long)r.R[4], (long)r.R[5]); differs(r, 1); }
+		each[kind] += jit_stats.copied - before_;
+	}
+	printf("down to an address, forget, a line: %d %d %d rounds at once\n", each[0], each[1], each[2]);
 	/* the stack holds where to, from where and how often; one register for the value and the counter; within the memory of the VDPs, over each other, odd to even */
 	waited = 0;
 	for (int i = 0; i < 4000 && bad < 6; i++) {

@@ -1374,8 +1374,9 @@ typedef struct CopySite {
 	s8 frame; u8 f_to, f_from, f_end;      /* where it goes, from where and how often stand in memory, at so many bytes from this register; -1: they do not */
 	u8 until, sign, units, whole; s8 fixed, late, off, from_off, to_off, step;     /* until: dt; the counter is at a fixed one (late: beyond it); it is below zero (late) or at it (whole: exactly, so it has to get there) */
 	s8 reg[8], add[8];                    /* what the others get in each round */
+	u8 stride, latch, want;               /* goes on by more than it writes; the register that says where the counter of lines is taken, + 1, and the one with the line that is waited for */
 } CopySite;
-enum { DOWN_TO_0, UP_TO, BELOW };
+enum { DOWN_TO_0, UP_TO, BELOW, DOWN_TO };
 extern void jit_copy(void);
 static int units_one(int loads, int stores, int size) { return loads == 1 && stores == 1 && size == 4; }
 static void copy_site(CopySite was, int count, int fixed, int until);
@@ -1392,9 +1393,20 @@ static int copy_of_stack(u32 pc) {
 	CopySite was = { 0, 0, 0, a, d, i, v, 1, cost, 0, 0, -1, -1, 0, base, (w[0] & 15) * 4, (w[2] & 15) * 4, at, UP_TO, w[8] & 1, 1, 0, -1, 0, 0, 0, 0, 1 }; was.reg[0] = i; was.add[0] = 1;
 	copy_site(was, -1, -1, 0); return 1;
 }
+/* dt Rc; bt out; mov.w @Rl,Rv; mov.w @Rf,Rv; extu.w Rv,Rv; cmp/eq Rw,Rv; bf/s; mov #1,R0: the library of homebrew waits for a line so, 100000 times in a picture */
+static int wait_for_line(u32 pc) {
+	u16 w[8]; if (nops < 8 || op_at[0] != pc || op_at[7] != pc + 14 || ops[6].kind != COND) return 0;
+	for (int i = 0; i < 8; i++) w[i] = peek(pc + i * 2);
+	const int c = w[0] >> 8 & 15, v = w[2] >> 8 & 15, l = w[2] >> 4 & 15, f = w[3] >> 4 & 15, want = w[5] >> 4 & 15; int cost = 3;
+	if ((w[0] & 0xF0FF) != 0x4010 || w[1] >> 8 != 0x89 || w[2] != (0x6001 | v << 8 | l << 4) || w[3] != (0x6001 | v << 8 | f << 4) || w[4] != (0x600D | v << 8 | v << 4) || w[5] != (0x3000 | v << 8 | want << 4) || w[6] != 0x8FF8 || w[7] >> 8 != 0xE0) return 0;
+	if (c == v || c == l || c == f || c == want || v == l || v == f || v == want || !c || !v || !l || !f || !want) return 0;
+	for (int k = 0; k < 8; k++) if (k != 1 && k != 6) cost += ops[k].cycles;
+	CopySite was = { 0, 0, 0, f, -1, c, v, 2, cost, 0, 0, -1, -1, 0, -1, 0, 0, 0, DOWN_TO_0, 1, 1, 0, -1, 0, 0, 0, 0, 1 }; was.reg[0] = c; was.add[0] = -1; was.latch = l + 1; was.want = want;
+	copy_site(was, c, -1, DOWN_TO_0); return 1;
+}
 static void copy_loop(u32 pc) {
-	if (copy_of_stack(pc)) return;
-	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0; int reused = 0, by_from = -1, by_to = -1, still = 0;
+	if (copy_of_stack(pc) || wait_for_line(pc)) return;
+	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0; int reused = 0, stride = 0, cmp_n = 0, cmp_m = 0, off_n = 0, off_m = 0, strict = 0, by_from = -1, by_to = -1, still = 0;
 	while (end < nops && end < 8 && ops[end].kind != COND) end++;
 	if (end < 1 || end == nops || end == 8) return;
 	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400, met = !(jump & 0x0200);      /* met: it goes on with T set */
@@ -1424,30 +1436,35 @@ static void copy_loop(u32 pc) {
 			const int g = f == 0x2008 ? n : 0; whole = 1; until = BELOW; late = f != 0x2008;
 			if (other >> g & 1) { count = copy_of[g]; off = copy_off[g]; } else { count = g; off = more[g]; }
 		} else if (f == 0x3002 || f == 0x3003 || f == 0x3006 || f == 0x3007) {      /* Rn >= Rm, Rn > Rm */
-			count = met ? m : n; fixed = met ? n : m; until = UP_TO; late = !!(f & 4) ^ met; sign = f & 1; off = more[count];
+			count = met ? m : n; fixed = met ? n : m; until = UP_TO; late = !!(f & 4) ^ met; sign = f & 1; off = more[count]; cmp_n = n; cmp_m = m; off_n = more[n]; off_m = more[m]; strict = !!(f & 4);
 		} else return;
+	}
+	if (until == UP_TO && more[count] <= 0 && more[fixed] < 0) {      /* the other way round: down to a fixed one */
+		const int other_one = count; count = fixed; fixed = other_one; until = DOWN_TO; off = count == cmp_n ? off_n : off_m; late = met ? !strict : strict;
 	}
 	if (from >= 0 && !more[from] && units_one(loads, stores, size) && to >= 0 && more[to] == 4) { still = 1; more[from] = 4; }      /* from a port */
 	if (by_from >= 0 || by_to >= 0) for (int k = 0; k < 2; k++) { const int g = k ? by_to : by_from; if (g >= 0 && (loads != 1 || more[g] || other >> g & 1 || g == val || g == to || g == from || g == count)) return; }
 	/* nothing is written: a program that lets time go by and reads the same place for it (the library of SEGA for the sound: 32 times address 0, and that
 	 * until the 68000 has answered) */
 	if (!stores && loads == 1 && count >= 0 && !more[from] && from != val && count != val && count != from && !more[val] && !(other >> val & 1) && !(other >> from & 1) && !(other >> count & 1)
-	    && by_from < 0 && by_to < 0 && until != UP_TO && more[count] < 0) goto wait;
+	    && by_from < 0 && by_to < 0 && until != UP_TO && until != DOWN_TO && more[count] < 0) goto wait;
 	if (end + !!slotted < 2) return;
-	const int units = stores, way = units && more[to] < 0 ? -size : size;
-	if (!units || count < 0 || (loads && loads != stores) || more[to] != way * units || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
-	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;
+	const int units = stores, way = units && more[to] < 0 ? -size : size; stride = units == 1 && from < 0 && more[to] > size && !(more[to] & (size - 1)) ? more[to] : 0;
+	if (!units || count < 0 || (loads && loads != stores) || (more[to] != way * units && !stride) || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
+	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : until == DOWN_TO ? more[count] >= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;
 	if (other & (1 << to | 1 << count | (reused ? 0 : 1 << val) | (from < 0 ? 0 : 1 << from) | (fixed < 0 ? 0 : 1 << fixed))) return;
 	for (int i = 1; i < units; i++) if (tos[i] != tos[0] + i * way || (loads && froms[i] != froms[0] + i * way)) return;
 	if (0) { wait: if (until == DOWN_TO_0 && more[count] != -1) return; }
 	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, to >= 0 && more[to] < 0, by_from, by_to, still, -1, 0, 0, 0, until, sign, stores, whole, fixed, late, off, loads ? froms[0] : 0, to < 0 ? 0 : tos[0], more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
 	for (int g = 0; g < 16; g++) if (more[g]) { if (other >> g & 1 || nadds == 8) return; was.reg[nadds] = g; was.add[nadds++] = more[g]; }
-	copy_site(was, count, fixed, until);
+	was.stride = stride; copy_site(was, count, fixed, until);
 }
 static void copy_site(CopySite was, int count, int fixed, int until) {
 	u16 *const at = o, *over = NULL; int h;
 	if (count >= 0) {
-	if (until == UP_TO) { h = src(fixed, 1); if (h != 1) MOV(h, 1); h = src(count, 0); E(0x3108 | h << 4); h = 1; } else h = src(count, 1);
+	if (until == UP_TO) { h = src(fixed, 1); if (h != 1) MOV(h, 1); h = src(count, 0); E(0x3108 | h << 4); h = 1; }
+	else if (until == DOWN_TO) { h = src(count, 1); if (h != 1) MOV(h, 1); h = src(fixed, 0); E(0x3108 | h << 4); h = 1; }
+	else h = src(count, 1);
 	MOVI(was.step > 20 ? 120 : 6 * was.step, 0); E(0x3002 | h << 8); over = o; E(BF);
 	}
 	literal((u32)at, 0); const int told = npool - 1; call(jit_copy);
@@ -1460,6 +1477,11 @@ static void copy_site(CopySite was, int count, int fixed, int until) {
 static u32 rounds_left(const CopySite *s, u32 v, u32 fixed) {
 	if (s->until == DOWN_TO_0) return v - 1;
 	v += s->off; s32 x;
+	if (s->until == DOWN_TO) {
+		const u32 f = fixed - s->late;
+		if (s->sign ? (s32)v <= (s32)f : v <= f || (s->late && !fixed)) return 0;
+		return (v - f + s->step - 1) / s->step;
+	}
 	if (s->until == UP_TO) {
 		if (s->sign ? (s32)v >= (s32)(fixed + s->late) : v >= fixed + s->late) return 0;
 		x = v - fixed - s->late;
@@ -1499,6 +1521,17 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 	} else count = rounds_left(s, REG(s->count), s->fixed < 0 ? 0 : REG(s->fixed));
 	u32 n = left > 0 ? left / s->cycles : 0; if (n > count) n = count;
 	if (n < 4) return 0;
+	if (s->latch) {                           /* the line is the same one until the time is up. The last round but one sets R0, the last one may not */
+		if ((REG(s->latch - 1) & 0xDFFFFFFF) != 0x05F80002 || (REG(s->from) & 0xDFFFFFFF) != 0x05F8000A) goto no;
+		MappedMemoryReadWordNocache(sh, 0x25F80002); if ((MappedMemoryReadWordNocache(sh, 0x25F8000A) & 0xFFFF) == REG(s->want)) return 0;
+		if (n == count) n--;
+		s->fails = 0; REG(s->count) -= n; jit_stats.copied += n; return n * s->cycles;
+	}
+	if (s->stride) {                          /* every 16 bytes one long: the cache is to forget them, and here it knows nothing */
+		const u32 d = REG(s->to) + s->to_off; if (d >> 29 != 2 || (d + n * s->stride) >> 29 != 2 || d & (size - 1)) goto no;
+		s->fails = 0; for (int i = 0; i < 8 && s->add[i]; i++) REG(s->reg[i]) += n * s->add[i];
+		jit_stats.copied += n; return n * s->cycles;
+	}
 	if (s->to < 0) {                          /* the last round reads it */
 		const u32 a = REG(s->from) + s->from_off;
 		if (a >= 0x40000000 || (a & (size - 1)) || ((a & 0x1FFFFFFF) >= 0x80000 && !host_page(a))) goto no;
