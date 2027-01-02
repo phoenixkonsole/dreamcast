@@ -5,7 +5,7 @@
 # FLYCAST, KEYS ("60:start"), WITH ("PROFILE=900"), EVERY (seconds between the pictures), FILMS (own, short, original: see creator/ps2films.py).
 R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
-set -e; rm -f "$R/build/ps2/dc-measure/main.o"; make -s -j8 -C "$R/ps2" NAME=-measure STATS=1 KEYS="$KEYS" $WITH >/dev/null
+set -e; rm -f "$R"/build/ps2/dc-measure/{main,ee,film}.o; make -s -j8 -C "$R/ps2" NAME=-measure STATS=1 KEYS="$KEYS" $WITH >/dev/null
 sh-elf-objcopy -O binary -R .stack "$R/build/ps2/ps2-measure.elf" "$W/$T.bin"; cp "$R/build/ps2/ps2-measure.elf" "$W/$T.elf"
 set +e
 one() { G=$(realpath "${1%%.iso:*}$([[ $1 = *.iso:* ]] && echo .iso)"); M=; [[ $1 = *.iso:* ]] && M=${1#*.iso:}; N=$(basename "${M:-${G%.*}}"); N=${N%.*}; O=$(mktemp -d "$W/run.XXXXXX")

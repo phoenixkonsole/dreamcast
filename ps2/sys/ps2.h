@@ -33,6 +33,7 @@ typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64
 #else
 extern u8 *mem_base;
 #endif
+u32 mem_state(const void *p, u32 n, int arm);        /* of n bytes of memory: another one when somebody has written there. 0: not known; arm: from now on it is. See pages.c */
 static inline u8 *at(u32 a) {               /* NULL: no memory */
 	u32 k = a >> 28, p = a & 0x1FFFFFFF; if ((k & 14) == 2) return mem_base + (a & (RAM_SIZE - 1));      /* the same without cache */
 	if (likely(k <= 3 || k == 8 || k == 9 || k == 10 || k == 11)) {
@@ -158,5 +159,5 @@ void fatal(const char *f, ...) __attribute__((noreturn, format(printf, 1, 2)));
 void say(const char *f, ...) __attribute__((format(printf, 1, 2)));
 void tty(const char *s, int n);             /* what the program prints */
 extern int talk;                            /* 1: say what is not there */
-extern struct Stats { u32 prims, tex, texels, vu_runs, vu_ops, gif, sys, blocks, instr; } stats;
+extern struct Stats { u32 prims, tex, texels, vu_runs, vu_ops, gif, kept, sys, blocks, instr; } stats;
 #endif

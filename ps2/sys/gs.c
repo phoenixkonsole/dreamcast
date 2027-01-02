@@ -83,10 +83,30 @@ static inline int piece(u8 *to, const u8 *from, u32 bytes) {
 	while (*p == *s) { p++; s++; if (!--n) return 0; }
 	do *p++ = *s++; while (--n); return 1;
 }
+/* a block with lines that begin 'step' bytes apart, all at even addresses */
+static inline int whole(u32 *p, const u8 *from, u32 step, int words, int lines) {
+	const u32 *s = (const u32 *)from; int k = 0; const u32 more = step - words * 4;
+	for (; lines; lines--) { __builtin_prefetch((const u8 *)s + step); for (k = words; k; k--) { if (*p != *s) goto other; p++; s++; } s = (const u32 *)((const u8 *)s + more); } return 0;
+other:
+	for (;;) { do *p++ = *s++; while (--k); if (!--lines) return 1; s = (const u32 *)((const u8 *)s + more); __builtin_prefetch((const u8 *)s + step); k = words; }
+}
+/* points of three bytes, in a line of a block. The fourth one belongs to somebody else */
+static inline int three(u32 *p, const u8 *s, u32 n) {
+	u32 other = 0; const u32 m = 0xFFFFFF;
+#define ONE(v) do { const u32 w = *p, x = (w & ~m) | (v); other |= w ^ x; *p++ = x; } while (0)
+	if (!((uintptr_t)s & 3)) for (const u32 *q; n >= 4; n -= 4, s += 12) { q = (const u32 *)s; const u32 a = q[0], b = q[1], c = q[2]; ONE(a & m); ONE(a >> 24 | (b & 0xFFFF) << 8); ONE(b >> 16 | (c & 255) << 16); ONE(c >> 8); }
+	for (; n; n--, s += 3) ONE(s[0] | s[1] << 8 | (u32)s[2] << 16); return other != 0;
+}
 static void tx_points(const u8 *s, u32 n) {         /* n points that begin at a byte */
 	const Kind *k = kind_of(tx.psm);
 	while (n && tx.y < tx.h) {
 		u32 x = (tx.x0 + tx.x) & 2047, y = (tx.y0 + tx.y) & 2047, left = tx.w - tx.x; if (left > n) left = n;
+		const u32 high = 1u << k->ly, step = tx.w * tx.bits >> 3;
+		if (!tx.x && k->bits == tx.bits && !((x | tx.w) & ((1 << k->lx) - 1)) && !(y & (high - 1)) && tx.h - tx.y >= high && n >= tx.w << k->ly && !((uintptr_t)s & 3)) {      /* whole blocks, which is what most programs send */
+			const int words = k->bits << k->lx >> 5;
+			for (u32 c = 0; c < tx.w; c += 1 << k->lx) { const u32 b = block_at(k, tx.bp, tx.bw, (x + c) & 2047, y); page_cpu[b >> 5] = 1; if (whole((u32 *)block(b, k->f), s + (c * tx.bits >> 3), step, words, high)) changed(b); }
+			s += step << k->ly; n -= tx.w << k->ly; tx.y += high; continue;
+		}
 		if (k->bits == tx.bits && !(tx.bits == 4 && (x & 1 || tx.x & 1))) {     /* pieces of blocks */
 			const u32 m = (1 << k->lx) - 1, line = (y & ((1 << k->ly) - 1)) << k->lx, nx = k->px - k->lx, mx = (1 << nx) - 1, first = tx.bp + (y >> k->py) * (k->px == 7 ? tx.bw >> 1 : tx.bw) * 32; n -= left; tx.x += left;
 			const u8 *row = k->table + (((y >> k->ly) & ((1 << (k->py - k->ly)) - 1)) << nx); const int lx = k->lx, px = k->px, bits = k->bits, f = k->f, flip = k->flip;      /* as in block_at() */
@@ -96,35 +116,79 @@ static void tx_points(const u8 *s, u32 n) {         /* n points that begin at a 
 			}
 		} else {
 			n -= left;
-			if (tx.bits == 4) { static int half; if (!tx.x) half = 0; for (; left; left--, tx.x++) { put_point(tx.psm, tx.bp, tx.bw, x++, y, half ? *s++ >> 4 : *s & 15); half ^= 1; } if (half && !n) { s++; half = 0; } }
+			if (tx.bits == 24) while (left) { u32 c = 8 - (x & 7), b = block_at(k, tx.bp, tx.bw, x, y); if (c > left) c = left; page_cpu[b >> 5] = 1; if (three((u32 *)block(b, F_32) + ((y & 7) << 3 | (x & 7)), s, c)) changed(b); s += c * 3; x += c; tx.x += c; left -= c; }
+			else if (tx.bits == 4) { static int half; if (!tx.x) half = 0; for (; left; left--, tx.x++) { put_point(tx.psm, tx.bp, tx.bw, x++, y, half ? *s++ >> 4 : *s & 15); half ^= 1; } if (half && !n) { s++; half = 0; } }
 			else for (; left; left--, tx.x++) { u32 v = tx.bits == 24 ? s[0] | s[1] << 8 | s[2] << 16 : tx.bits == 8 ? s[0] : tx.bits == 16 ? s[0] | s[1] << 8 : *(u32 *)s; s += tx.bits >> 3; put_point(tx.psm, tx.bp, tx.bw, x++, y, v); }
 		}
 		if (tx.x >= tx.w) { tx.x = 0; tx.y++; }
 	}
 	if (tx.y >= tx.h && tx.on) { tx.on = 0; sent(tx.y0, tx.y0 + tx.h); }
 }
-static void tx_data(const u32 *p, u32 qwords) {     /* lines need not begin at a word */
-	if (!tx.on || !tx.w) return; stats.gif += qwords;
+static void tx_some(const u32 *p, u32 qwords) {     /* lines need not begin at a word */
 	if (tx.bits == 24) {
-		u8 b[48 + 4]; const u8 *s = (const u8 *)p; u32 n = qwords * 16; static u8 keep[4]; if (!tx.x && !tx.y) tx.nrest = 0;
-		while (n) { u32 c = n < 48 ? n : 48, k = tx.nrest; memcpy(b, keep, k); memcpy(b + k, s, c); s += c; n -= c; k += c; u32 whole = k / 3; tx_points(b, whole); tx.nrest = k - whole * 3; memcpy(keep, b + whole * 3, tx.nrest); if (!tx.on) return; } return;
+		const u8 *s = (const u8 *)p; u32 n = qwords * 16; static u8 keep[4]; if (!tx.x && !tx.y) tx.nrest = 0;
+		if (tx.nrest) { while (tx.nrest < 3) { keep[tx.nrest++] = *s++; n--; } tx_points(keep, 1); if (!tx.on) return; }      /* one that lies in two packets */
+		const u32 all = n / 3; tx.nrest = n - all * 3; tx_points(s, all); for (int i = 0; i < tx.nrest; i++) keep[i] = s[all * 3 + i]; return;
 	}
 	tx_points((const u8 *)p, qwords * 128 / tx.bits);
+}
+/* the last change in a rectangle */
+static u32 rect_stamp(const Kind *k, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+	u32 m = 0; const u32 wide = k->px == 7 ? bw >> 1 : bw, x1 = (x + w - 1) >> k->px, y1 = (y + h - 1) >> k->py, more = (bp & 31) != 0;
+	for (u32 j = y >> k->py; j <= y1; j++) for (u32 i = x >> k->px; i <= x1 + more; i++) { const u32 s = page_stamp[((bp >> 5) + j * wide + i) & 511]; if (s > m) m = s; } return m;
+}
+static void rect_sent(const Kind *k, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+	const u32 wide = k->px == 7 ? bw >> 1 : bw; for (u32 j = y >> k->py; j <= (y + h - 1) >> k->py; j++) for (u32 i = x >> k->px; i <= (x + w - 1) >> k->px; i++) page_cpu[((bp >> 5) + j * wide + i) & 511] = 1;
+}
+/* Copies inside of the memory. Some programs make the same one for every picture: as long as nothing has changed on either side there is nothing to do */
+static struct { u64 b, t, r; u32 made; } moves[64]; static int nmoves;
+/* the same for whole pages, in both directions: twin[page] was copied to this page at twin_at[page] */
+static u16 twin[512]; static u32 twin_at[512];
+static inline int twins(u32 a, u32 b) { return twin[b] == a && page_stamp[a] <= twin_at[b] && page_stamp[b] <= twin_at[b]; }
+/* Many programs send their textures again for each picture. When the same comes from the same place, nobody has written there, and here it still
+ * is as it came, then there is nothing to do */
+static struct { const u32 *p; u32 n; u64 b, t, r; u32 state, made; u8 missed; } sends[256];
+static void tx_data(const u32 *p, u32 qwords) {
+	if (!tx.on || !tx.w) return; stats.gif += qwords; const u32 bytes = (tx.w * tx.h * tx.bits + 7) >> 3; if (tx.x || tx.y || bytes > qwords * 16 || bytes < 512) { tx_some(p, qwords); return; }
+	__typeof__(sends[0]) *s = &sends[(((uintptr_t)p >> 4) ^ (uintptr_t)p >> 12) & 255]; const Kind *k = kind_of(tx.psm);
+	if (s->p != p || s->n != bytes || s->b != reg[BITBLTBUF] || s->t != reg[TRXPOS] || s->r != reg[TRXREG]) { s->p = p; s->n = bytes; s->b = reg[BITBLTBUF]; s->t = reg[TRXPOS]; s->r = reg[TRXREG]; s->state = s->missed = 0; }
+	else if (s->state) {
+		if (s->state != mem_state(p, bytes, 0)) s->missed += s->missed < 255;
+		else if (rect_stamp(k, tx.bp, tx.bw, tx.x0, tx.y0, tx.w, tx.h) <= s->made) {
+#ifdef CHECK_KEPT                                   /* was that right? */
+			{ const u32 was = stamp; static u32 right, wrong; tx_some(p, qwords); if (stamp != was) wrong++; else right++; if (!((right + wrong) & 255)) say("kept: %u right, %u wrong", right, wrong); stats.kept += bytes; return; }
+#endif
+			stats.kept += bytes; rect_sent(k, tx.bp, tx.bw, tx.x0, tx.y0, tx.w, tx.h); tx.on = 0; sent(tx.y0, tx.y0 + tx.h); return; }
+	}
+	const u32 before = stamp; tx_some(p, qwords); s->made = stamp; s->state = stamp == before && (s->missed < 8 || !(frames & 63)) ? mem_state(p, bytes, 1) : 0;
 }
 static void tx_start(void) {
 	u64 b = reg[BITBLTBUF], t = reg[TRXPOS], r = reg[TRXREG]; u32 w = BITS(r, 0, 12), h = BITS(r, 32, 12), dir = reg[TRXDIR] & 3;
 	if (dir == 2) {
 		u32 sb = BITS(b, 0, 14), sw = BITS(b, 16, 6), db = BITS(b, 32, 14), dw = BITS(b, 48, 6), sx = BITS(t, 0, 11), sy = BITS(t, 16, 11), dx = BITS(t, 32, 11), dy = BITS(t, 48, 11), d = BITS(t, 59, 2); int sp = BITS(b, 24, 6), dp = BITS(b, 56, 6);
-		const Kind *ks = kind_of(sp), *kd = kind_of(dp);
-		if (sp == dp && ks->bits >= 8 && psm_bits(sp) == ks->bits && (!d || sb != db)) for (u32 i = 0; i < h; i++) {        /* pieces of blocks */
+		const Kind *ks = kind_of(sp), *kd = kind_of(dp); int m_ = 0; if (!w || !h) { tx.on = 0; return; }
+		while (m_ < 64 && !(moves[m_].b == b && moves[m_].t == t && moves[m_].r == r)) m_++; const u32 before = stamp;
+		if (m_ < 64 && moves[m_].made && rect_stamp(ks, sb, sw, sx, sy, w, h) <= moves[m_].made && rect_stamp(kd, db, dw, dx, dy, w, h) <= moves[m_].made) goto moved;
+		const u32 lx = 1u << ks->lx, ly = 1u << ks->ly, rows_s = ((sy + h - 1) >> ks->py) * (ks->px == 7 ? sw >> 1 : sw) + ((sx + w - 1) >> ks->px) + 1, rows_d = ((dy + h - 1) >> kd->py) * (kd->px == 7 ? dw >> 1 : dw) + ((dx + w - 1) >> kd->px) + 1;      /* pages from the first to the last */
+		if (sp == dp && psm_bits(sp) == ks->bits && !d && !((sx | dx | w) & (lx - 1)) && !((sy | dy | h) & (ly - 1)) && (sb + rows_s * 32 <= db || db + rows_d * 32 <= sb) && sb + rows_s * 32 <= 16384 && db + rows_d * 32 <= 16384)      /* whole blocks */
+			for (u32 py = (sb | db) & 31 || (sx | dx) & ((1 << ks->px) - 1) || (sy | dy) & ((1 << ks->py) - 1) ? 0 : 1 << ks->py, px = 1 << ks->px, Y = 0; Y < h; Y += py ? py : h) for (u32 X = 0; X < w; X += py ? px : w) {
+			const u32 high = py ? py : h, wide = py ? px : w, all = py && Y + py <= h && X + px <= w, pa = (sb + ((sy + Y) >> ks->py) * (ks->px == 7 ? sw >> 1 : sw) * 32 + ((sx + X) >> ks->px) * 32) >> 5 & 511, pb = (db + ((dy + Y) >> ks->py) * (ks->px == 7 ? dw >> 1 : dw) * 32 + ((dx + X) >> ks->px) * 32) >> 5 & 511;
+			if (all && (twins(pa, pb) || twins(pb, pa))) { page_cpu[pb] = 1; continue; }
+			for (u32 y = Y; y < h && y < Y + high; y += ly) for (u32 x = X; x < w && x < X + wide; x += lx) {
+				const u32 to = block_at(kd, db, dw, dx + x, dy + y); const u8 *from = block(block_at(ks, sb, sw, sx + x, sy + y), ks->f); page_cpu[to >> 5] = 1; if (whole((u32 *)block(to, kd->f), from, ks->bits << ks->lx >> 3, ks->bits << ks->lx >> 5, ly)) changed(to);
+			}
+			if (all) { twin[pb] = pa; twin_at[pb] = stamp; } }
+		else if (sp == dp && ks->bits >= 8 && psm_bits(sp) == ks->bits && (!d || sb != db)) for (u32 i = 0; i < h; i++) {        /* pieces of blocks */
 			const u32 j = d & 1 ? h - 1 - i : i, m = (1 << ks->lx) - 1, n = (1 << ks->ly) - 1; u32 x = sx, X = dx, left = w, y = sy + j, Y = dy + j; const int b8 = ks->bits >> 3;
 			while (left) {
-				u32 c = m + 1 - (x & m), c2 = m + 1 - (X & m), to = block_at(kd, db, dw, X, Y); if (c > c2) c = c2; if (c > left) c = left;
-				u8 line[64] __attribute__((aligned(4))); memcpy(line, block(block_at(ks, sb, sw, x, y), ks->f) + ((y & n) << ks->lx | (x & m)) * b8, c * b8); u8 *q = block(to, kd->f) + ((Y & n) << kd->lx | (X & m)) * b8;
-				page_cpu[to >> 5] = 1; if (piece(q, line, c * b8)) changed(to); x += c; X += c; left -= c;
+				u32 c = m + 1 - (x & m), c2 = m + 1 - (X & m), to = block_at(kd, db, dw, X, Y), from = block_at(ks, sb, sw, x, y); if (c > c2) c = c2; if (c > left) c = left;
+				u8 line[64] __attribute__((aligned(4))); const u8 *s = block(from, ks->f) + ((y & n) << ks->lx | (x & m)) * b8; if (from == to) { memcpy(line, s, c * b8); s = line; } u8 *q = block(to, kd->f) + ((Y & n) << kd->lx | (X & m)) * b8;
+				page_cpu[to >> 5] = 1; if (piece(q, s, c * b8)) changed(to); x += c; X += c; left -= c;
 			}
 		}
 		else for (u32 i = 0; i < h; i++) for (u32 k = 0; k < w; k++) { u32 x = d & 2 ? w - 1 - k : k, y = d & 1 ? h - 1 - i : i; put_point(dp, db, dw, dx + x, dy + y, get_point(sp, sb, sw, sx + x, sy + y)); }
+		if (m_ == 64) { m_ = nmoves++ & 63; moves[m_].b = b; moves[m_].t = t; moves[m_].r = r; } moves[m_].made = rect_stamp(ks, sb, sw, sx, sy, w, h) <= before ? stamp : 0;      /* not when it has written over what it read */
+moved:
 		tx.on = 0; tx.bp = db; tx.bw = dw; tx.psm = dp; tx.x0 = dx; tx.w = w; sent(dy, dy + h); return;
 	}
 	if (dir > 2) { tx.on = 0; return; }
@@ -577,6 +641,6 @@ void gs_priv_write(u32 a, u64 v) {
 void gs_reset(void) {
 	if (!col32[1]) tables();
 	for (int i = 0; i < ntex; i++) if (tex[i].id >= 0) draw_free(tex[i].id);
-	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
+	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1; memset(moves, 0, sizeof moves); memset(twin, 0, sizeof twin); memset(twin_at, 0, sizeof twin_at); memset(sends, 0, sizeof sends);
 	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; copied = -1; copied_at = 0; fresh = 0; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); small.on = 0; flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
 }

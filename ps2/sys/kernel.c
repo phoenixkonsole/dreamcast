@@ -13,16 +13,18 @@ typedef struct { u8 state, prio, first_prio, wait; u16 sema; s16 next; u32 wakeu
 static Thread th[THREADS]; static int current; static s16 ready[128][2];           /* first and last that could run, by priority; 0: none */
 static struct { int count, most, first; u32 attr, option; s16 q[2]; u8 used; u16 waiting; } sema[SEMAS];
 static struct { u32 f, arg, gp; s16 next; u8 used, off; } hand[HANDLERS]; static s16 intc_list[16], dmac_list[16];
-static struct { u64 when; u32 f, arg, gp, time; } alarms[64];
+static struct { u64 when; u32 f, arg, gp, time; } alarms[64]; static int top_alarm;      /* behind the last one in use */
 static struct { u64 when; void (*f)(u32); u32 x; } later[32]; static int nlater;
 #define TABLE_AT 0x80075000u                        /* the list of the system calls, as programs see it */
 static int in_handler, returned; u32 vsync_flag[2]; static u32 user_call[256], gs_imr = 0xFF00, heap_end;
 
 /* ---- queues of threads */
-static void q_add(s16 *q, int t) { th[t].next = 0; if (q[1]) th[q[1]].next = t; else q[0] = t; q[1] = t; }
-static void q_first(s16 *q, int t) { th[t].next = q[0]; q[0] = t; if (!q[1]) q[1] = t; }
+static u32 some[4];                                 /* priorities at which one could run: bits that best() takes away when there is none */
+static void q_mark(s16 *q) { const u32 p = (u32)(q - ready[0]) / 2; if (p < 128) some[p >> 5] |= 1u << (p & 31); }
+static void q_add(s16 *q, int t) { q_mark(q); th[t].next = 0; if (q[1]) th[q[1]].next = t; else q[0] = t; q[1] = t; }
+static void q_first(s16 *q, int t) { q_mark(q); th[t].next = q[0]; q[0] = t; if (!q[1]) q[1] = t; }
 static void q_out(s16 *q, int t) { s16 p = 0; for (s16 i = q[0]; i; p = i, i = th[i].next) if (i == t) { if (p) th[p].next = th[i].next; else q[0] = th[i].next; if (q[1] == t) q[1] = p; return; } }
-static int best(void) { for (int p = 0; p < 128; p++) if (ready[p][0]) return p; return 128; }
+static int best(void) { for (int k = 0; k < 4; k++) while (some[k]) { const int b = __builtin_ctz(some[k]); if (ready[k * 32 + b][0]) return k * 32 + b; some[k] &= ~(1u << b); } return 128; }
 
 static int switched;
 static void away(void) { if (current) { Cpu *c = th[current].c; memcpy(c, &cpu, sizeof cpu); } }
@@ -93,15 +95,15 @@ void kernel_interrupts(void) {
 
 /* ---- alarms, and what was put off */
 static int alarm_new(u32 lines, u32 f, u32 arg) {
-	for (int i = 0; i < 64; i++) if (!alarms[i].f) { alarms[i].f = f; alarms[i].arg = arg; alarms[i].gp = cpu.lo[gp]; alarms[i].time = lines; alarms[i].when = now() + (u64)(lines & 0xFFFF) * (FRAME_CYCLES / 262); cpu.left = 0; return i; }
+	for (int i = 0; i < 64; i++) if (!alarms[i].f) { if (i >= top_alarm) top_alarm = i + 1; alarms[i].f = f; alarms[i].arg = arg; alarms[i].gp = cpu.lo[gp]; alarms[i].time = lines; alarms[i].when = now() + (u64)(lines & 0xFFFF) * (FRAME_CYCLES / 262); cpu.left = 0; return i; }
 	return -1;
 }
-u64 kernel_alarm(void) { u64 b = ~0ull; for (int i = 0; i < 64; i++) if (alarms[i].f && alarms[i].when < b) b = alarms[i].when; for (int i = 0; i < nlater; i++) if (later[i].when < b) b = later[i].when; return b; }
+u64 kernel_alarm(void) { u64 b = ~0ull; while (top_alarm && !alarms[top_alarm - 1].f) top_alarm--; for (int i = 0; i < top_alarm; i++) if (alarms[i].f && alarms[i].when < b) b = alarms[i].when; for (int i = 0; i < nlater; i++) if (later[i].when < b) b = later[i].when; return b; }
 void kernel_alarms(void) {
 	u64 t = now();
 	for (int i = 0; i < nlater; i++) if (later[i].when <= t) { void (*f)(u32) = later[i].f; u32 x = later[i].x; for (int k = i + 1; k < nlater; k++) later[k - 1] = later[k]; nlater--; f(x); i = -1; }
 	if (in_handler) return;
-	for (int i = 0; i < 64; i++) if (alarms[i].f && alarms[i].when <= t) { u32 f = alarms[i].f; alarms[i].f = 0; guest_call(f, i, alarms[i].time, alarms[i].arg, alarms[i].gp); dispatch(); }
+	for (int i = 0; i < top_alarm; i++) if (alarms[i].f && alarms[i].when <= t) { u32 f = alarms[i].f; alarms[i].f = 0; guest_call(f, i, alarms[i].time, alarms[i].arg, alarms[i].gp); dispatch(); }
 }
 void kernel_after(u32 cycles, void (*f)(u32), u32 x) { if (nlater == 32) { f(x); return; } later[nlater].when = now() + cycles; later[nlater].f = f; later[nlater++].x = x; cpu.left = 0; }
 

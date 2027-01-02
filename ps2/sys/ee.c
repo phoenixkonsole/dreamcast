@@ -285,7 +285,13 @@ static void store(u32 a, u32 v, int size) {
 static u64 load64(u32 a) { u8 *p = at(a); return p ? *(u32 *)p | (u64)*(u32 *)(p + 4) << 32 : io_read64(a); }
 static void store64(u32 a, u64 v) { u8 *p = at(a); if (p) { *(u32 *)p = (u32)v; *(u32 *)(p + 4) = (u32)(v >> 32); } else io_write64(a, v); }
 
+#ifdef PROFILE
+u32 op_count[192];                                  /* how often each comes here: 64 and more are those of SPECIAL, 128 and more the ones with 128 bits */
+#endif
 void ee_op(u32 op) {
+#ifdef PROFILE
+	op_count[op >> 26 ? op >> 26 == 28 ? 128 + (op & 63) : op >> 26 : 64 + (op & 63)]++;
+#endif
 	const int c = op >> 26; u32 a = LO(RS) + IMM;
 	switch (c) {
 	case 0:

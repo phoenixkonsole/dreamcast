@@ -21,7 +21,7 @@ enum { X_RET = 0xFFFF, X_EXIT = 0xFFFE, X_STARTED = 0xFFFD, X_RPC = 0xFFFC, X_RP
 enum { FREE_, DORMANT, READY, WAIT };
 enum { W_NONE, W_SLEEP, W_DELAY, W_SEMA, W_EVENT, W_VBLANK, W_CD, W_TRANS, W_RPC, W_ASK };
 typedef struct { u8 state, prio, first, wait, off, gone, suspended; u16 id; u32 seq, wakeups, func, stack, size, attr, option, gp, bits, mode, res; u64 when; u32 r[32], lo, hi, pc; } Thread;
-static Thread th[THREADS]; static int me, in_irq, off, returned; static u32 seq;                /* me: the thread in the registers; off: interrupts are */
+static Thread th[THREADS]; static int me, in_irq, off, returned; static u32 seq; static int top = 1;                /* me: the thread in the registers; off: interrupts are */
 int iop_mode;
 static struct { u8 used, event; s32 count, first, most; u32 attr, option; } ob[OBJECTS];        /* semaphores and flags of events */
 static struct Irq { u32 f, a, b, g; } irq[64]; static int nirq;
@@ -59,7 +59,7 @@ static u32 room(int all) { u32 end = HEAP_FROM, best = 0, sum = 0; for (int i = 
 static void save(void) { if (!me) return; Thread *t = &th[me]; memcpy(t->r, cpu.lo, 128); t->lo = cpu.mlo[0]; t->hi = cpu.mhi[0]; t->pc = cpu.pc; t->off = off; }
 static void signs(void) { for (int i = 0; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31); cpu.wide = 0; }
 static void load(int k) { const Thread *t = &th[k]; memcpy(cpu.lo, t->r, 128); cpu.mlo[0] = t->lo; cpu.mlo[1] = (s32)t->lo >> 31; cpu.mhi[0] = t->hi; cpu.mhi[1] = (s32)t->hi >> 31; cpu.pc = t->pc; signs(); off = t->off; me = k; }
-static int best(void) { int b = 0; for (int i = 1; i < THREADS; i++) if (th[i].state == READY && !th[i].suspended && (!b || th[i].prio < th[b].prio || (th[i].prio == th[b].prio && (s32)(th[i].seq - th[b].seq) < 0))) b = i; return b; }
+static int best(void) { int b = 0; for (int i = 1; i < top; i++) if (th[i].state == READY && !th[i].suspended && (!b || th[i].prio < th[b].prio || (th[i].prio == th[b].prio && (s32)(th[i].seq - th[b].seq) < 0))) b = i; return b; }
 static void result(int t, s32 v) { if (t == me) set32(v0, v); else th[t].r[v0] = v; }
 static void wake(int t, s32 v) { th[t].state = READY; th[t].wait = W_NONE; th[t].seq = ++seq; result(t, v); }
 static void choose(void) {                          /* after a call: may another one run? */
@@ -70,7 +70,7 @@ static void choose(void) {                          /* after a call: may another
 static int block(int why, u32 id) { if (!me || in_irq) return 0; th[me].state = WAIT; th[me].wait = why; th[me].id = id; th[me].when = ~0ull; return 1; }
 static int good(u32 t) { return t > 0 && t < THREADS && th[t].state != FREE_; }
 static int thread_new(u32 f, u32 size, int prio, u32 attr, u32 option, u32 g) {
-	int t = 1; while (t < THREADS && th[t].state != FREE_) t++; if (t == THREADS) return -400; memset(&th[t], 0, sizeof th[t]);
+	int t = 1; while (t < THREADS && th[t].state != FREE_) t++; if (t == THREADS) return -400; if (t >= top) top = t + 1; memset(&th[t], 0, sizeof th[t]);
 	if (size < 0x400) size = 0x400; size = (size + 255) & ~255u; if (!(th[t].stack = iop_alloc(1, size, 0))) return -400;
 	th[t].state = DORMANT; th[t].size = size; th[t].func = f; th[t].prio = th[t].first = prio; th[t].attr = attr; th[t].option = option; th[t].gp = g; return t;
 }
@@ -84,13 +84,13 @@ static void status_of(int t, u32 p) { const Thread *h = &th[t]; u32 *q = &IW(p);
 /* ---- semaphores, events */
 static int object(int event, u32 attr, u32 option, s32 first, s32 most) { int i = 1; while (i < OBJECTS && ob[i].used) i++; if (i == OBJECTS) return -400; ob[i].used = 1; ob[i].event = event; ob[i].attr = attr; ob[i].option = option; ob[i].count = ob[i].first = first; ob[i].most = most; return i; }
 static int is(u32 i, int event) { return i && i < OBJECTS && ob[i].used && ob[i].event == event; }
-static int waiting(int why, u32 id) { int b = 0; for (int i = 1; i < THREADS; i++) if (th[i].state == WAIT && th[i].wait == why && th[i].id == id && (!b || (s32)(th[i].seq - th[b].seq) < 0)) b = i; return b; }
+static int waiting(int why, u32 id) { int b = 0; for (int i = 1; i < top; i++) if (th[i].state == WAIT && th[i].wait == why && th[i].id == id && (!b || (s32)(th[i].seq - th[b].seq) < 0)) b = i; return b; }
 static int object_end(u32 i, int event) { if (!is(i, event)) return event ? -409 : -408; int t; while ((t = waiting(event ? W_EVENT : W_SEMA, i))) wake(t, -425); ob[i].used = 0; return 0; }
 static int sema_signal(u32 i) { if (!is(i, 0)) return -408; int t = waiting(W_SEMA, i); if (t) wake(t, 0); else if (ob[i].count < ob[i].most) ob[i].count++; else return -420; return 0; }
 static int met(u32 have, u32 bits, u32 mode) { return mode & 1 ? have & bits : (have & bits) == bits; }
 static int event_set(u32 i, u32 bits) {
 	if (!is(i, 1)) return -409; ob[i].count |= bits;
-	for (int t = 1; t < THREADS; t++) if (th[t].state == WAIT && th[t].wait == W_EVENT && th[t].id == i && met(ob[i].count, th[t].bits, th[t].mode)) { if (th[t].res) IW(th[t].res) = ob[i].count; if (th[t].mode & 0x10) ob[i].count = 0; wake(t, 0); }
+	for (int t = 1; t < top; t++) if (th[t].state == WAIT && th[t].wait == W_EVENT && th[t].id == i && met(ob[i].count, th[t].bits, th[t].mode)) { if (th[t].res) IW(th[t].res) = ob[i].count; if (th[t].mode & 0x10) ob[i].count = 0; wake(t, 0); }
 	return 0;
 }
 
@@ -103,7 +103,7 @@ static u32 handler(u32 f, u32 a, u32 b, u32 g) {
 }
 static void times(void) {                           /* what has become due */
 	const u64 t = now();
-	for (int i = 1; i < THREADS; i++) if (th[i].state == WAIT && th[i].when <= t) wake(i, 0);
+	for (int i = 1; i < top; i++) if (th[i].state == WAIT && th[i].when <= t) wake(i, 0);
 	if (cd.busy && cd.until <= t) { cd.busy = 0; int w; while ((w = waiting(W_CD, 0))) wake(w, 0); raise_(cd.f, cd.reason, 0, cd.g); }
 	for (int c = 0; c < 2; c++) {
 		if (tr[c].busy && tr[c].until <= t) { tr[c].busy = 0; int w; while ((w = waiting(W_TRANS, c))) wake(w, 1); raise_(tr[c].f, c, tr[c].arg, tr[c].g); raise_(tr[c].back, 0, 0, tr[c].back_g); }
@@ -113,7 +113,7 @@ static void times(void) {                           /* what has become due */
 static void timer_set(int i, u32 ticks) { static const u32 hz[5] = { HZ, HZ, 13500000, HZ, 15734 }; u64 n = (u64)(ticks ? ticks : 1) * (timer[i].scale ? timer[i].scale : 1) * EE_HZ / hz[timer[i].source & 4 ? 4 : timer[i].source & 3]; if (timer[i].when + EE_HZ / 20 < now()) timer[i].when = now(); timer[i].when += n; }
 static void handlers(void) {
 	times(); if (off && me) return; if (me && th[me].off) return;
-	for (int i = 1; i < THREADS; i++) if (th[i].state == READY && th[i].off) return;       /* one that was interrupted here does not want to be */
+	for (int i = 1; i < top; i++) if (th[i].state == READY && th[i].off) return;       /* one that was interrupted here does not want to be */
 	while (nirq) { struct Irq q = irq[0]; memmove(irq, irq + 1, --nirq * sizeof *irq); handler(q.f, q.a, q.b, q.g); }
 	if (vb_due) { vb_due = 0; for (int i = 0; i < 8; i++) if (vb[i].f && !handler(vb[i].f, vb[i].arg, 0, vb[i].g)) vb[i].f = 0; }
 	for (int i = 0; i < 32; i++) if (alarm_[i].f && alarm_[i].when <= now()) { const u32 f = alarm_[i].f, arg = alarm_[i].arg, g = alarm_[i].g; const u64 w = alarm_[i].when; alarm_[i].f = 0; const u32 r = handler(f, arg, 0, g); if (r) { int k = 0; while (k < 32 && alarm_[k].f) k++; if (k < 32) { alarm_[k].f = f; alarm_[k].arg = arg; alarm_[k].g = g; alarm_[k].when = w + (u64)r * 8; if (alarm_[k].when < now()) alarm_[k].when = now() + 8 * 100; } } }
@@ -123,7 +123,7 @@ int iop_busy(void) { return modules && (nirq || vb_due || best()); }
 u64 iop_due(void) {
 	u64 b = ~0ull; if (!modules) return b; if (iop_busy()) return now();
 #define MIN(x) { const u64 v_ = x; if (v_ < b) b = v_; }
-	for (int i = 1; i < THREADS; i++) if (th[i].state == WAIT) MIN(th[i].when)
+	for (int i = 1; i < top; i++) if (th[i].state == WAIT) MIN(th[i].when)
 	for (int i = 0; i < 32; i++) if (alarm_[i].f) MIN(alarm_[i].when)
 	for (int i = 1; i < 8; i++) if (timer[i].on && timer[i].f) MIN(timer[i].when)
 	if (cd.busy) MIN(cd.until)
@@ -171,7 +171,7 @@ static u32 threads_call(int f) {
 	case 10: case 11: if (!good(a) || th[a].state == DORMANT) return -407; thread_end(a, 0); return 0;
 	case 12: case 13: return 0;
 	case 14: case 15: { const int t = a ? (int)a : me; if (!good(t)) return -407; th[t].prio = b ? b : th[me].prio; return 0; }
-	case 16: case 17: { const int p = a || !me ? (int)a : th[me].prio; int t = me && th[me].prio == p ? me : 0; if (!t) for (int i = 1; i < THREADS; i++) if (th[i].state == READY && th[i].prio == p && (!t || (s32)(th[i].seq - th[t].seq) < 0)) t = i; if (t) th[t].seq = ++seq; if (t == me && !in_irq) { set32(v0, 0); save(); me = 0; const int n = best(); if (n) load(n); return cpu.lo[v0]; } return 0; }
+	case 16: case 17: { const int p = a || !me ? (int)a : th[me].prio; int t = me && th[me].prio == p ? me : 0; if (!t) for (int i = 1; i < top; i++) if (th[i].state == READY && th[i].prio == p && (!t || (s32)(th[i].seq - th[t].seq) < 0)) t = i; if (t) th[t].seq = ++seq; if (t == me && !in_irq) { set32(v0, 0); save(); me = 0; const int n = best(); if (n) load(n); return cpu.lo[v0]; } return 0; }
 	case 18: case 19: if (!good(a) || th[a].state != WAIT) return -416; wake(a, -418); return 0;
 	case 20: return in_irq ? (u32)-100 : (u32)me; case 21: return 0x400; case 46: return 0x400;
 	case 22: case 23: { const int t = a ? (int)a : me; if (!good(t)) return -407; status_of(t, b); return 0; }
@@ -417,5 +417,5 @@ void iopk_reset(void) {
 	me = in_irq = off = returned = nirq = vb_due = nmem = nexports = modules = npending = nservers = mail = 0; seq = 0; iop_mode = 0;
 }
 #ifdef TRACE
-void iopk_stacks(void) { if (!modules) return; for (int i = 1; i < THREADS; i++) if (th[i].state) fprintf(stderr, "iop thread %d state %d wait %d prio %d off %d: %08X ra %08X sp %08X v0 %X a0 %X a1 %X s0 %X\n", i, th[i].state, th[i].wait, th[i].prio, th[i].off, th[i].pc, th[i].r[ra], th[i].r[sp], th[i].r[v0], th[i].r[a0], th[i].r[a1], th[i].r[s0]); }
+void iopk_stacks(void) { if (!modules) return; for (int i = 1; i < top; i++) if (th[i].state) fprintf(stderr, "iop thread %d state %d wait %d prio %d off %d: %08X ra %08X sp %08X v0 %X a0 %X a1 %X s0 %X\n", i, th[i].state, th[i].wait, th[i].prio, th[i].off, th[i].pc, th[i].r[ra], th[i].r[sp], th[i].r[v0], th[i].r[a0], th[i].r[a1], th[i].r[s0]); }
 #endif

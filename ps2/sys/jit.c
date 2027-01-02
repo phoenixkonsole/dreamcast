@@ -305,6 +305,26 @@ static void access(int i, int size, int store, int fp, int n) {        /* one va
 	if (fp) { if (d) { MOVI(d, 0); E(store ? 0xF007 | h << 8 | n << 4 : 0xF006 | n << 8 | h << 4); } else E(store ? 0xF00A | h << 8 | n << 4 : 0xF008 | n << 8 | h << 4); }
 	else if (size == 4) { if (store) STL(n, d, h); else LDL(d, h, n); } else E(store ? 0x2000 | sz | h << 8 | n << 4 : 0x6000 | sz | n << 8 | h << 4);
 }
+/* Two instructions that bring or take a value from anywhere: LWL and LWR, LDL and LDR, SWL and SWR, SDL and SDR. 0: it is no such pair */
+static int anywhere(int i) {
+	const u32 op = ins[i].op, two = i + 1 < nins && !((ins[i].flags | ins[i + 1].flags) & 64) ? ins[i + 1].op : 0, pc = ins[i].pc; const int c = op >> 26, c2 = two >> 26, rs = RS, rt = RT;
+	const int wide = c == 26 || c == 27 || c == 44 || c == 45, store = c >= 42, span = wide ? 8 : 4, left = c == 34 || c == 26 || c == 42 || c == 44;
+	static const u8 mate[47] = { [34] = 38, [38] = 34, [26] = 27, [27] = 26, [42] = 46, [46] = 42, [44] = 45, [45] = 44 };
+	if (!c2 || c2 != mate[c] || (two ^ op) & 0x03FF0000 || (!store && rs == rt) || ins[i + 1].pc != pc + 4 || SLOW(pc + 4) >> ((pc + 4) >> 2 & 7) & 1) return 0;
+	const s32 a = left ? (s32)(s16)two : IMM, b = left ? IMM : (s32)(s16)two; if (b - a != span - 1) return 0;
+	int d, h = 2; ins[i + 1].flags |= 128; if (!store && !rt) return 1;
+	if (store) { if (wide) hi_to(rt, 1); h = use(rt, 2); }
+	const int p = address(i, rs, a, span, 0, &d); if (p != 3) MOV(p, 3); base_reg = -1; MOV(3, 0); T_(); E(0xC803); u16 *odd_ = o; E(0x8B00);      /* tst #3,r0; bf */
+	if (store) {
+		STL(h, 0, 3); if (wide) STL(1, 4, 3); u16 *over = o; E(0xA000); NOP(); *odd_ |= (o - odd_) - 2;
+		for (int w = 0; w <= wide; w++) { MOV(w ? 1 : h, 0); for (int k = 0; k < 4; k++) { E(0x8000 | 3 << 4 | (w * 4 + k)); if (k < 3) E(0x4019); } }
+		*over |= (o - over) - 2; return 1;
+	}
+	LDL(0, 3, 1); if (wide) LDL(4, 3, 2); u16 *over = o; E(0xA000); NOP(); *odd_ |= (o - odd_) - 2;
+	E(0xC903); SUB(0, 3); E(0x4008); ADD(0, 0); NEG(0, 0); LDL(0, 3, 1); SHLD(0, 1); LDL(4, 3, 2); ADDI(32, 0); SHLD(0, 2); OR(2, 1);      /* and #3,r0: words from even places, shifted together */
+	if (wide) { LDL(4, 3, 2); ADDI(-32, 0); SHLD(0, 2); LDL(8, 3, 3); ADDI(32, 0); SHLD(0, 3); OR(3, 2); }
+	*over |= (o - over) - 2; done(rt, 1); if (wide) { MOV(2, 0); hi_done(rt); } return 1;
+}
 static int inline_memory(int i) {
 	u32 op = ins[i].op, pc = ins[i].pc; int c = op >> 26, rs = RS, rt = RT, d;
 	if (SLOW(pc) >> (pc >> 2 & 7) & 1) return 0;
@@ -327,6 +347,7 @@ static int inline_memory(int i) {
 		if (c == 54 && !rt) return 1; constant((u32)(uintptr_t)vu[0].vf[rt], 1);
 		for (int k = 0; k < 4; k++) if (c == 54) { LDL(d + k * 4, b, 0); STL(0, k * 4, 1); } else { LDL(k * 4, 1, 0); STL(0, d + k * 4, b); }
 		return 1; }
+	case 26: case 27: case 34: case 38: case 42: case 44: case 45: case 46: return anywhere(i);
 	}
 	return 0;
 }
@@ -420,6 +441,11 @@ static int special(int i) {
 }
 static int multimedia(int i) {                      /* those with 128 bits that only move words */
 	u32 op = ins[i].op; int f = op & 63, rs = RS, rt = RT, rd = RD, sa = SA;
+	if (f == 24 || f == 25) {                         /* mult1. LO1 and HI1 only when the next one does not come before anybody could look */
+		int seen = 1; if (!(ins[i].flags & 64)) for (int n = i + 1; n < nins && ins[n].k == K_PLAIN && !(ins[n].flags & 64); n++) if (ins[n].op >> 26 == 28) { const int g = ins[n].op & 63; if (g == 24 || g == 25) seen = 0; if (!(g == 40 || g == 8 || g >= 52)) break; }
+		mac_store(); const int a = use(rs, 1), b = use(rt, 2); E((f == 24 ? 0x300D : 0x3005) | a << 8 | b << 4); if (rd) { const int h = def(rd, 2); STS_MACL(h); done(rd, h); }
+		if (seen) { STS_MACL(0); GST(C_MLO + 8); SHLL(0); SUBC(0, 0); GST(C_MLO + 12); STS_MACH(0); GST(C_MHI + 8); SHLL(0); SUBC(0, 0); GST(C_MHI + 12); } return 1;
+	}
 	if (!rd) return 0;
 	if (f == 41 && sa == 18 && (!rs || !rt)) {         /* por: a copy */
 		int r = rs | rt; for (int k = 0; k < 2; k++) { if (r) GLD(C_UP + r * 8 + k * 4); else if (!k) MOVI(0, 0); GST(C_UP + rd * 8 + k * 4); } copy64(r, rd); return 1;
@@ -545,6 +571,10 @@ static void translate(int i) {
 		int w = !narrow(rs), h = use(rs, 2), d = def(rt, 2); if (h == d) { constant(v, 0); if (c == 13) OR(0, d); else XOR(0, d); } else { constant(v, d); if (c == 13) OR(h, d); else XOR(h, d); }
 		done(rt, d); if (w) { GLD(C_HI + rs * 4); hi_done(rt); } return; }
 	case 15: set_const(rt, op << 16); return;
+	case 16: {
+		if (rs == 0) { const int r = RD; if (r == C0_COUNT || r == 25) break; if (rt) { constant((u32)(uintptr_t)&cpu.cop0[r], 1); const int h = def(rt, 2); LDL(0, 1, h); done(rt, h); } return; }
+		if (rs == 16 && (op & 62) == 56) { constant((u32)(uintptr_t)&cpu.cop0[C0_STATUS], 1); LDL(0, 1, 0); constant(op & 1 ? ~0x10000u : 0x10000u, 2); if (op & 1) AND(2, 0); else OR(2, 0); STL(0, 0, 1); return; }
+		break; }
 	case 17: if (fpu(i)) return; break;
 	case 18: if (vector(n)) return; break;
 	case 24: case 25: {
@@ -751,6 +781,7 @@ void jit_fault(Frame *f) {
 	case 0: size = i & 3; st = (i & 15) < 8; a = R(0) + R(st ? n : m); break;
 	case 1: st = 1; a = R(n) + (i & 15) * 4; break; case 5: a = R(m) + (i & 15) * 4; break;
 	case 2: size = i & 3; st = 1; a = R(n); break; case 6: size = i & 3; a = R(m); break;
+	case 8: st = 1; size = i >> 8 & 15; n = m; a = R(n) + ((i & 15) << size); m = 0; break;
 	case 15: fl = 1; st = (i & 15) == 7 || (i & 15) == 10; a = R(st ? n : m) + ((i & 15) < 8 ? R(0) : 0); break;
 	default: fatal("access %04x at %08x", i, (unsigned)pc);
 	}

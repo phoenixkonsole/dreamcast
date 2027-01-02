@@ -35,6 +35,11 @@ static u32 plain(void) {
 		switch (rnd(9)) { case 0: return 49u << 26 | base << 21 | ft << 16 | ((off + 1024) & 0xFFFF); case 1: return 57u << 26 | base << 21 | ft << 16 | ((off + 1024) & 0xFFFF); case 2: return 17u << 26 | 4 << 21 | 20 << 16 | fs << 11; }
 		return 17u << 26 | 16 << 21 | ft << 16 | fs << 11 | fd << 6 | f[rnd(sizeof f)];
 	}
+	if (!rnd(12)) {                                 /* from and to any address, with two instructions */
+		static const u8 a[] = { 34, 26, 42, 44 }, b[] = { 38, 27, 46, 45 }; const int k = rnd(4), first = rnd(2), most = k & 1 ? 7 : 3; off = (off & 0xFFF8) + rnd(8); rs = base;
+		const u32 x = (u32)a[k] << 26 | rs << 21 | rt << 16 | ((off + most) & 0xFFFF), y = (u32)b[k] << 26 | rs << 21 | rt << 16 | (off & 0xFFFF); *c++ = first ? x : y; return first ? y : x;
+	}
+	if (!rnd(20)) { *c++ = 28u << 26 | R3(rnd(2) ? 24 : 25); return 28u << 26 | R3(rnd(2) ? 24 : 18); }
 	switch (rnd(22)) {
 	case 0: case 1: { static const u8 f[] = { 32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 45, 47, 10, 11 }; return R3(f[rnd(sizeof f)]); }
 	case 2: { static const u8 f[] = { 33, 35, 37, 45, 45, 37 }; if (rnd(2)) rt = 0; else rs = 0; return R3(f[rnd(6)]); }

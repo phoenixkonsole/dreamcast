@@ -38,6 +38,7 @@ int mem_init(void) {
 	mem_base = mmap(NULL, 0x80000000u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return mem_base == MAP_FAILED ? -1 : 0;
 #endif
 }
+u32 mem_state(const void *p, u32 n, int arm) { u32 h = n; (void)arm; for (const u8 *b = p; n; n--) h = (h ^ *b++) * 16777619u; return h | 1; }      /* looks at all of it */
 void mem_clear(void) { for (int i = 0; i < 5; i++) { u32 a = parts[i].at, n = parts[i].n;
 #ifdef JIT
 	if (!i) { a = 0x10000; n -= 0x10000; }

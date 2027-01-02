@@ -26,7 +26,7 @@ static u32 *entry(int i) { int k = 6; while (first[k] > i) k--; return &page_tab
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
 #define LEAVE_SOUND (500 << 10)                     /* of the memory of the sound chip: for the voices */
 #define SOUND(b) ((u32)slot[b] < 0xA4000000)
-static struct { s16 slot; u8 age, raw, disc; u32 when, stuck; } pg[PAGES];       /* slot: its first piece. raw: 1 is not packed, 2 by bytes.h. disc: the copy is the same as on the disc. stuck: there was no room for it */
+static struct { s16 slot; u8 age, raw, disc, clean; u32 when, stuck; } pg[PAGES];       /* slot: its first piece. raw: 1 is not packed, 2 by bytes.h. disc: the copy is the same as on the disc. stuck: there was no room for it */
 static u8 *slot[SLOTS]; static s16 owner[SLOTS * PIECES], after[SLOTS * PIECES]; static int slots, pieces_free;      /* owner -1: free, -2: there is no slot; after: the next piece of the page or -1 */
 static u8 *frame[256]; static int places, places_free, dirty; static u32 turn; struct Pages pages_stats;
 #define FRAME(e) ((u8 *)((*(e) & 0x1FFF0000) | 0x80000000))
@@ -43,6 +43,26 @@ static void tlb_off(void) {
 	int irq = irq_disable(), n = 0; void (*anew)(int) = (void (*)(int))(((u32)tlb_anew & 0x1FFFFFFF) | 0xA0000000);
 	for (int i = 0; i < 64; i++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + i * 256); u32 v = *e; if (v & 0x100 && v >= 0x80000000) { others[n].at = (u32)e; others[n].what = v; others[n++].where = e[0x1000000 / 4]; } }
 	anew(n); irq_restore(irq);
+}
+/* Has a program written to its memory? Who wants to know that makes the pages 'clean': then the first write to one raises an exception. Graphics that are
+ * sent again for each picture need not be looked at any more as long as nobody has touched them (gs.c) */
+#define WRITTEN 4                                   /* in the tables and the TLB: writing raises no exception */
+static u32 writes[PAGES];                           /* how often a clean page was written to */
+static u32 given(int i, const u8 *f) { return GIVEN((u32)f & 0x1FFFFFFF) & (pg[i].clean ? ~WRITTEN : ~0u); }
+static void __attribute__((noinline, aligned(32))) tlb_written(u32 what) { *(volatile u32 *)0xF6000080 = what; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }      /* the entry for this address */
+void page_written(u32 a) {
+	static u32 last; u32 *e = &page_top[a >> 24][a >> 16 & 255]; const int i = ix(e); if (!(*e & WRITTEN)) { *e |= WRITTEN; pg[i].clean = 0; writes[i]++; pages_stats.written++; last = 0; }
+	if (last == a) { tlb_off(); last = 0; return; } last = a;
+	((void (*)(u32))(((u32)tlb_written & 0x1FFFFFFF) | 0xA0000000))((a & 0xFFFF0000) | 0x300);
+}
+/* a number that stays the same as long as nobody writes to these n bytes; 0: that is not known. arm: from now on it is */
+u32 mem_state(const void *p, u32 n, int arm) {
+	const u32 a = (u32)p; u32 sum = 1; int off = 0; if (a >= 0x80000000) return 0;
+	for (u32 k = a >> 16; k <= (a + n - 1) >> 16; k++) {
+		u32 *e = &page_top[k >> 8][k & 255]; if (e < page_table || e >= page_table + 7 * 256 || !*e) return 0; const int i = ix(e);
+		if (!pg[i].clean) { if (!arm) return 0; pg[i].clean = 1; if (*e & VALID) { *e &= ~WRITTEN; off = 1; } } sum += writes[i];
+	}
+	if (off) tlb_off(); return sum;
 }
 static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p += 8) if (p[0] | p[1] | p[2] | p[3] | p[4] | p[5] | p[6] | p[7]) return 0; return 1; }
 static void slot_off(int i) { for (int s = pg[i].slot; s >= 0; s = after[s]) { owner[s] = -1; pieces_free++; } pg[i].slot = -1; }
@@ -108,7 +128,7 @@ again: best = most = -1;
 static irq_context_t before __attribute__((aligned(32))); static u32 *coming; static u8 *coming_to;
 static void page_reads(void) {
 	u8 *const to = coming_to; if (!origin_again(ix(coming), to, disc_part)) fatal("The disc cannot be read"); SUM_IN(ix(coming), to, "disc");
-	*coming = GIVEN((u32)to & 0x1FFFFFFF); coming = NULL; pages_stats.disc++; asm volatile("trapa #0x51"); for (;;) ;
+	*coming = given(ix(coming), to); coming = NULL; pages_stats.disc++; asm volatile("trapa #0x51"); for (;;) ;
 }
 static void goes_on(irq_t code, irq_context_t *c, void *data) { (void)code; (void)data; *c = before; }
 int page_comes(u32 *e, irq_context_t *c) {
@@ -117,7 +137,7 @@ int page_comes(u32 *e, irq_context_t *c) {
 	if (!places_free) { dirty = 1; if (!page_goes()) return 0; }
 	u8 *f = frame[--places_free]; if (away) { copy_in(i, (u32 *)f); SUM_IN(i, f, "copy"); pages_stats.in++; } else if (dirty) memset(f, 0, PAGE);
 	pg[i].age = 0; pg[i].when = turn; pg[i].stuck = 0;
-	if (disc) { before = *c; coming = e; coming_to = f; c->pc = (u32)page_reads; c->r[15] = (c->r[15] & ~31u) - 64; c->sr &= ~0xF0; c->fpscr = 0x40000; return 1; } *e = GIVEN((u32)f & 0x1FFFFFFF); return 1;
+	if (disc) { before = *c; coming = e; coming_to = f; c->pc = (u32)page_reads; c->r[15] = (c->r[15] & ~31u) - 64; c->sr &= ~0xF0; c->fpscr = 0x40000; return 1; } *e = given(i, f); return 1;
 }
 /* now and then, when nothing else goes on: a little in advance, so that the program does not wait */
 void pages_watch(int second) {
@@ -145,13 +165,13 @@ u8 *pages_lend(int n) {
 	const int irq = irq_disable(); u8 *const end = all + n * PAGE; int k = 0;
 	for (int i = 0; i < PAGES; i++) {                /* who is in there moves out */
 		u32 *e = entry(i); if (!(*e & VALID) || (u32)FRAME(e) >= (u32)end) continue; while (frame[k] < end) k++;
-		u8 *const f = FRAME(e), *const to = frame[k]; memcpy(to, f, PAGE); *e = GIVEN((u32)to & 0x1FFFFFFF); frame[k] = f;
+		u8 *const f = FRAME(e), *const to = frame[k]; memcpy(to, f, PAGE); *e = given(i, to); frame[k] = f;
 	}
 	int m = 0; for (int i = 0; i < places_free; i++) if (frame[i] >= end) frame[m++] = frame[i]; places_free = m; lent = n; dirty = 1; tlb_off(); irq_restore(irq); return all;
 }
 void pages_returned(void) { const int irq = irq_disable(); while (lent) frame[places_free++] = all + --lent * PAGE; dirty = 1; irq_restore(irq); }
 void pages_back(void) {                             /* for the next program */
-	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e) *e = WAITING; slot_off(i); pg[i].disc = 0; pg[i].stuck = 0; } tlb_off(); dirty = 1;
+	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e) *e = WAITING; slot_off(i); pg[i].disc = 0; pg[i].stuck = 0; if (pg[i].clean) writes[i]++; pg[i].clean = 0; } tlb_off(); dirty = 1;
 }
 void pages_report(void) {                           /* when there was not enough */
 	int n[6] = { 0 }, sl = 0; for (int i = 0; i < PAGES; i++) { const u32 e = *entry(i); if (e & VALID) n[0]++; else if (e == AWAY) n[1]++; else if (e == ONDISC) n[2]++; if (e & VALID && pg[i].stuck) n[3]++; if (e == AWAY && pg[i].raw == 1) n[4]++; if (e == AWAY && i >= first[4]) n[5]++; } for (int b = 0; b < SLOTS; b++) sl += slot[b] && SOUND(b);

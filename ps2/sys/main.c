@@ -55,6 +55,7 @@ extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again, native;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
 void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return p; }
 static void __attribute__((noreturn)) out_of_memory(void) { pages_report(); fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
+static void first_write(irq_t code, irq_context_t *c, void *data) { (void)code; (void)c; (void)data; page_written(*(volatile u32 *)0xFF00000C); }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	const u32 a = *(volatile u32 *)0xFF00000C; u32 *e = &page_top[a >> 24][a >> 16 & 255]; const int jit = jit_is_code(c->pc);
 	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && (*e == WAITING || *e == AWAY || *e == ONDISC)) {
@@ -103,7 +104,7 @@ int mem_init(void) {
 	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
 	sq_windows = 1;
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
-	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
+	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL); irq_set_handler(EXC_INITIAL_PAGE_WRITE, first_write, NULL);
 	/* the short way for pages that are only not in the TLB. Behind a nop KallistiOS has a jump to the routine that saves all registers */
 	u8 *v = irq_vma_table + 0x400; const s16 jump = *(s16 *)(v + 2); const u32 save = (u32)v + 6 + ((s32)(s16)(jump << 4) >> 3); memcpy(v, tlb_code, tlb_end - tlb_code); *(u32 *)(v + (tlb_other - tlb_code)) = save; jit_flush_icache(v, 512);
 	irq_restore(irq); return 0;
@@ -353,14 +354,14 @@ static void menu(void) {
 }
 #ifdef PROFILE
 /* PROFILE=n: where the SH-4 is, 2000 times a second, in the 300 pictures before n. PROFILE=-n: from second n on, for ten seconds. tests/profile.py reads it */
-static u16 hits[0x4000]; static int sampling; u32 jit_where(u32); static u32 in_jit, samples, in_other; static struct { u32 pc, n; } guest[2048];
+extern u32 op_count[192]; static u16 hits[0x4000]; static int sampling; u32 jit_where(u32); static u32 in_jit, samples, in_other; static struct { u32 pc, n; } guest[2048];
 static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_is_code(x->pc)) { in_jit++; const u32 w = jit_where(x->pc); for (u32 h = w * 0x9E3779B1u >> 21, k = 0; k < 8; k++, h = (h + 1) & 2047) if (!guest[h].n || guest[h].pc == w) { guest[h].pc = w; guest[h].n++; break; } } else if (p >= 0x0C010000 && p < 0x0C110000) {
 		const u32 m = (u32)memcpy & 0x1FFFFFFF; if (p >= m && p < m + 0x300) { const u32 w = x->pr | 1u << 30; for (u32 h = w * 0x9E3779B1u >> 21, k = 0; k < 8; k++, h = (h + 1) & 2047) if (!guest[h].n || guest[h].pc == w) { guest[h].pc = w; guest[h].n++; break; } }      /* who copies so much */
 		hits[(p - 0x0C010000) >> 6]++; } else in_other++; }
 static void profile(void) {
 	static u64 born; const u64 t = timer_ms_gettime64(); if (!born) born = t; const int at = PROFILE < 0 ? (int)((t - born) / 1000) : (int)frames, to = PROFILE < 0 ? 10 - (PROFILE) : PROFILE, from = PROFILE < 0 ? -(PROFILE) : PROFILE - 300;
-	if (at >= from && !sampling) { sampling = 1; irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
-	if (at >= to && sampling == 1) { sampling = 2; timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 3000) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); for (int i = 0; i < 2048; i++) if (guest[i].n > samples / 400) printf("PROG %08lx %lu\n", (unsigned long)guest[i].pc, (unsigned long)guest[i].n); }
+	if (at >= from && !sampling) { sampling = 1; memset(op_count, 0, sizeof op_count); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
+	if (at >= to && sampling == 1) { sampling = 2; timer_stop(TMU1); for (int i = 0; i < 192; i++) if (op_count[i] > 2000) printf("PROF op %d %lu\n", i, (unsigned long)op_count[i]); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 3000) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); for (int i = 0; i < 2048; i++) if (guest[i].n > samples / 400) printf("PROG %08lx %lu\n", (unsigned long)guest[i].pc, (unsigned long)guest[i].n); }
 }
 #endif
 #ifdef STATS
@@ -394,9 +395,9 @@ int main(int argc, char **argv) {
 #ifdef STATS
 		still = 0; if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
-			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back, %lu left to the disc, %lu read again), zeros %lu, pc %08lx\n",
+			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu kept %lu K vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back, %lu left to the disc, %lu read again), zeros %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)ms, (unsigned long)(frames - of), (unsigned long)(video_stats.shown - vwas.shown), (unsigned long)(video_stats.us_send - vwas.us_send) / 1000, (unsigned long)(video_stats.us_wait - vwas.us_wait) / 1000, (unsigned long)(video_stats.corners - vwas.corners), (unsigned long)(video_stats.texels - vwas.texels) >> 10, (unsigned long)video_stats.lost,
-			       (unsigned long)(stats.prims - was.prims), (unsigned long)(stats.tex - was.tex), (unsigned long)(stats.vu_runs - was.vu_runs), (unsigned long)(stats.vu_ops - was.vu_ops) / 1000, (unsigned long)(stats.sys - was.sys), (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.again, (unsigned long)jit_stats.flushes,
+			       (unsigned long)(stats.prims - was.prims), (unsigned long)(stats.tex - was.tex), (unsigned long)(stats.kept - was.kept) >> 10, (unsigned long)(stats.vu_runs - was.vu_runs), (unsigned long)(stats.vu_ops - was.vu_ops) / 1000, (unsigned long)(stats.sys - was.sys), (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.again, (unsigned long)jit_stats.flushes,
 			       (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide), (unsigned long)sound_stats.late, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)pages_stats.dropped, (unsigned long)pages_stats.disc, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = frames;
 		}
