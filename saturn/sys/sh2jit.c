@@ -66,9 +66,10 @@ static u8 *arena;                   /* both contexts and the marks of high work 
 u16 *code_base; static u16 *code_end, *o;
 static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes, free_node;
-/* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again.
- * What was translated from them is kept: these are void now but true again when the program is what it was */
-static u16 aside[64]; static u32 aside_pc[64]; static int asides; static int changing;      /* changing: there are words that are written again and again */
+/* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again. Others
+ * load the same program again for each scene, or start anew. What was translated is kept: it is void now but true
+ * again when the program is what it was. By address, the last one first */
+static u16 aside[1024], under[BLOCKS]; static int changing;      /* changing: there are words that are written again and again */
 /* What is written again and again gets blocks that look themselves, when they are entered, whether these words are as they were when
  * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
  * place, and at the end of this chain the program here looks for one, or makes it */
@@ -1176,7 +1177,7 @@ static struct CopySite *copies_off[8]; static int ncopies_off;      /* see jit_c
 static u32 looks[128][2], looks_dsp[16][2];   /* see only_picture() and waits_for_dsp() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
-	o = code_base; nblocks = nnodes = free_node = asides = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
+	o = code_base; nblocks = nnodes = free_node = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(jit_near, 0, sizeof jit_near); memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
@@ -1242,7 +1243,7 @@ static void written(u32 a, u32 size) {
 				if (size <= 4 && REWRITTEN(a)->at != a >> 2) { REWRITTEN(a)->at = a >> 2; REWRITTEN(a)->n = 0; }
 				if (size <= 4 && ++REWRITTEN(a)->n == 3) changing = 1;
 				kill_block(k);
-				if (!(k->flags & GUARDED)) { k->flags |= ASIDE; aside_pc[asides & 63] = k->pc; aside[asides++ & 63] = k - blocks; }
+				if (!(k->flags & GUARDED)) { u16 *top = &aside[k->pc >> 1 & 1023]; k->flags |= ASIDE; under[k - blocks] = *top; *top = k - blocks; }
 			}
 			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
@@ -1827,10 +1828,11 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 }
 
 static Block *translate(SH2_struct *sh, u32 pc) {
-	if (!flush_wanted && nnodes <= NODES - 100) for (int i = 0, n = asides < 64 ? asides : 64; i < n; i++) if (aside_pc[i] == pc && aside[i]) {
-		Block *k = blocks + aside[i];
-		u32 at[GUARDS]; u8 half[GUARDS]; if (k->pc != pc || !(k->flags & ASIDE) || k->sum != sum_of(k) || words_of(k, at, half)) continue;
-		aside[i] = 0; k->flags = 0; enter(k); jit_stats.revived++;
+	int tries = 8;
+	if (!flush_wanted && nnodes <= NODES - 100) for (u16 *link = &aside[pc >> 1 & 1023]; *link && tries; link = &under[*link]) {
+		Block *k = blocks + *link; if (k->pc != pc) continue;
+		u32 at[GUARDS]; u8 half[GUARDS]; tries--; if (k->sum != sum_of(k) || words_of(k, at, half)) continue;
+		*link = under[*link]; k->flags = 0; enter(k); jit_stats.revived++;
 		return k;
 	}
 	return translate_most(sh, pc, MOST);
@@ -2342,7 +2344,7 @@ static void video_pages(void) {                /* writes to video memory stay in
 	video[1] = (__typeof__(*video)){ Vdp2Ram, &video_now, &vdp2_last, vdp2_time, -5, vdp2_page };
 	if (Vdp1Ram && Vdp2Ram) for (int k = 0; k < 0x400; k += 0x200) { jit_pages[k | 0x5C].marks = (u8 *)&video[0]; jit_pages[k | 0x5E].marks = (u8 *)&video[1]; }
 }
-static void reset(SH2_struct *c) { video_pages(); nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
+static void reset(SH2_struct *c) { video_pages(); nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); if (!nblocks) flush_wanted = 1; } }
 
 SH2Interface_struct SH2Jit = {
 	2, "SH-4", init, SH2InterpreterDeInit, reset, jit_exec,

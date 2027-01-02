@@ -437,7 +437,7 @@ static int special(void) {
 	static const s8 whichs[2][6][3] = { { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } }, { { 6, 1, -1 }, { 6, 8, -2 }, { 6, 2, -3 }, { 6, 3, -5 } } };
 	static u16 is[0x1000 / 2], times[0x1000 / 32 + 1]; u16 *const ram = (u16 *)(Vdp2Ram + 0x3000);
 	for (int i = 0; i < 0x800; i++) { is[i] = rnd(); ram[i] = is[i] << 8 | is[i] >> 8; }
-	SH2Jit.Reset(MSH2);                       /* what it knows about these addresses is from other programs */
+	SH2Jit.Reset(MSH2); jit_flush();          /* what it knows about these addresses is from other programs */
 	const int bases = jit_stats.pointers;
 	memset(vdp2_time, 0, sizeof vdp2_time); memset(times, 0, sizeof times); video_now = 5; jit_line[2] = 0;
 	for (int i = 0; i < 8000 && bad < 6; i++) {
@@ -457,6 +457,17 @@ static int special(void) {
 	}
 	if (jit_stats.pointers == bases) { printf("films: no group of words\n"); bad++; }
 	return bad;
+}
+/* A program goes, another one comes to its place, and then the first again: mov #k,r1; mov.w @(k,PC),r3; mov r1,r2; bra */
+static int again_test(void) {
+	int bad = 0; const int revived = jit_stats.revived, blocks = jit_stats.blocks; jit_flush();
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		const int k = in(7); const u16 c[] = { 0xE100 | (k & 3), 0x9302, 0x6213, 0xAFFE, 9, 0x1230 + k };
+		if (!in(20)) { static const u8 none[64]; memcpy(HighWram + (CODE & 0xFFFFF), none, 64); SH2WriteNotify(0x06000000, 0x100000); }
+		code(c, 6); sh2regs_struct r = start(0); r.PC = CODE; SH2_struct *p = in(8) ? MSH2 : SSH2; p->regs = r; p->cycles = 0; SH2Jit.Exec(p, 200);
+		if (p->regs.R[2] != (k & 3) || p->regs.R[3] != 0x1230 + k) { bad++; printf("again %d, %d: %lx %lx\n", i, k, (long)p->regs.R[2], (long)p->regs.R[3]); }
+	}
+	printf("programs that come again: %d wrong, %d new, %d kept\n", bad, (int)(jit_stats.blocks - blocks), (int)(jit_stats.revived - revived)); return bad + (jit_stats.revived - revived < 1000);
 }
 /* Single values from the memories of VDP1, VDP2 and sound, and into that of the sound, which must be told about: mov @r1,r2; mov r3,@r4; bra */
 extern u32 scsp_touch; extern int m68k_flush_wanted; extern u8 scsp_dirty[512], m68k_code[0x8000]; extern struct { int known; u8 looks[4096]; } scsp_rest;
@@ -551,7 +562,7 @@ int main(void) {
 	for (int i = 0; i < 4; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
-	bad += memories_test(); bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
+	bad += again_test(); bad += memories_test(); bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));
