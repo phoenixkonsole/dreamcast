@@ -263,12 +263,12 @@ static u32 main16(u32 a) {
 }
 
 /* a command for SH-2 i after a while without one: loading, which wants the whole clock. But who has just shown a picture and does so again and again is
- * playing (Metal Head, every 20 to 60 pictures; WWF Raw does it once) */
+ * playing (Metal Head, every 20 to 60 pictures). WWF Raw does it once or twice, and gives up after 22 pictures: then it stays black */
 static void rare(int i)
 {
 	enum { PICTURE = 262 * 1464 }; u32 rest = m.now - asked[i];
 	if (rest > 60 * PICTURE || rest > 20 * PICTURE && m.now - swapped > 4 * PICTURE) { again[i] = 0; rush[i] = m.now; }
-	else if (rest > 30 * PICTURE && again[i] < 3) { again[i]++; rush[i] = m.now; }
+	else if (rest > 8 * PICTURE && again[i] < 3) { again[i]++; rush[i] = m.now; }
 }
 static void listen(int r); static u8 fresh;        /* fresh: what the 68000 has written and no SH-2 had time to see yet */
 static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not written */
