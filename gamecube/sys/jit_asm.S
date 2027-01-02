@@ -16,7 +16,7 @@
 	.text
 	.align 5
 	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_back), S(jit_interp), S(jit_retag), S(jit_step1), S(jit_msr)
-	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_time), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_try)
+	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_fifo_row), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_time), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_try)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -385,7 +385,16 @@ fifo_go:                    /* it is full */
 	KEPT
 	rts
 	nop
+row_slow:
+	KEEP
+	mov r0,r4
+	mov r1,r5
+	OUT_IN(c_row)
+	KEPT
+	rts
+	nop
 	.align 2
+c_row:	.long S(jit_row_slow)
 c_port:	.long 0xCC008000
 c_gbr:	.long jit_gbr
 c_base:	.long S(cpu)+G_BASE
@@ -529,6 +538,78 @@ d_fifo:	.long S(fifo)
 d_port:	.long 0xCC008000
 d_most:	.long 65536-64
 d_go:	.long fifo_go
+
+/* A row of numbers, which are in jit_row, to r0, probably the door of the graphics chip; r1: a Row, which begins with its size in bytes */
+	.align 2
+S(jit_fifo_row):
+	mov.l r4,@-r15
+	mov.l i_port,r2
+	mov.l r5,@-r15
+	cmp/eq r2,r0
+	mov.l i_state,r4
+	bf 8f
+	mov.l @(4,r4),r5        /* 0 if it is not linked */
+	mov.l @r4,r0            /* so much is there */
+	mov.l @r1,r2
+	add r0,r2
+	cmp/ge r5,r2
+	bt 7f
+	mov.l r2,@r4
+	mov.l i_fifo,r4
+	mov r0,r5
+	mov.l @r1,r1
+	and #3,r0
+	mov.l i_row,r2
+	sub r0,r5
+	add r5,r4               /* where the word is that is not full */
+	add r2,r1               /* the end of what there is to copy */
+	tst r0,r0
+	bf 2f
+1:	mov.l @r2+,r0
+	cmp/hs r1,r2
+	mov.l r0,@r4
+	bf/s 1b
+	add #4,r4
+	mov.l @r15+,r5
+	rts
+	mov.l @r15+,r4
+2:	shll2 r0                /* not in step: each word is put together of two */
+	mov.l r6,@-r15
+	shll r0
+	mov.l r7,@-r15
+	neg r0,r5               /* right by this */
+	add #-32,r0
+	mov.l @r4,r6
+	shld r0,r6
+	neg r0,r0               /* left by this */
+	shld r0,r6
+3:	mov.l @r2+,r7
+	lds r7,fpul
+	shld r5,r7
+	or r7,r6
+	mov.l r6,@r4
+	sts fpul,r6
+	cmp/hs r1,r2
+	shld r0,r6
+	bf/s 3b
+	add #4,r4
+	mov.l r6,@r4
+	mov.l @r15+,r7
+	mov.l @r15+,r6
+	mov.l @r15+,r5
+	rts
+	mov.l @r15+,r4
+7:	mov.l i_port,r0
+8:	mov.l @r15+,r5
+	mov.l i_go,r2
+	jmp @r2
+	mov.l @r15+,r4
+	.align 2
+i_port:	.long 0xCC008000
+i_state: .long S(fifo_state)
+i_fifo:	.long S(fifo)
+i_row:	.long S(jit_row)
+i_go:	.long row_slow
 
 /* r0 = r0 / r1, by the FPU, which has all 32 bits in a double */
 S(jit_divs):

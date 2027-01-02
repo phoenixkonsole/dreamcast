@@ -23,7 +23,7 @@
 #include "native.h"
 _Static_assert(offsetof(Cpu, f) == C_F && offsetof(Cpu, p1) == C_P1 && offsetof(Cpu, cr) == G_BASE && offsetof(Cpu, lr) == G_BASE + G_LR && offsetof(Cpu, single) == G_BASE + G_SINGLE && offsetof(Cpu, msr) == G_BASE + G_MSR && offsetof(Cpu, pc) == G_BASE + G_PC && offsetof(Cpu, left) == G_BASE + G_LEFT, "jit.h");
 void jit_enter(const void *code); void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n); void *jit_more_space(u32 *n); void jit_more_back(void *p, u32 n);
-extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_time[], jit_sraw[], jit_fit1[], jit_try[];
+extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_fifo_row[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_time[], jit_sraw[], jit_fit1[], jit_try[];
 typedef struct { u32 pc; const void *code; } Place;
 static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_table = tables[0];        /* without and with the FPU */
 #ifndef CODE_SIZE
@@ -958,6 +958,33 @@ static void new_state(u32 v) {                      /* mtmsr. Mostly it only all
 #include <stdio.h>
 static u32 only_show;
 #endif
+/* What goes to the graphics chip comes in rows of numbers. They are put together in memory first and handed over all at once. Instructions
+ * in between may be anything that stays in the block and writes no memory */
+typedef struct { u32 bytes; u8 n, size[31]; } Row;
+u32 jit_row[20]; static Row row_kind[128]; static int row_kinds, row_end, row_to, row_r1; static u8 row_off[MOST + 4]; static const Row *row;
+extern int cp_linked; void jit_row_slow(u32 a, const Row *r) {            /* the door of something else, or it is nearly full */
+	if (a == 0xCC008000 && cp_linked && fifo_n + r->bytes >= FIFO_SIZE - 64) gx_run();
+	for (u32 i = 0, at = 0; i < r->n; at += r->size[i++]) mem_write(a, r->size[i] == 4 ? jit_row[at >> 2] : r->size[i] == 2 ? ((u16 *)jit_row)[at >> 1 ^ 1] : ((u8 *)jit_row)[at ^ 3], r->size[i]);
+}
+static int row_size(int i) { switch (ins[i].op >> 26) { case 36: case 52: return 4; case 38: return 1; case 44: return 2; } return 0; }
+static void row_look(int i) {                       /* does one begin here? */
+	if (!row_size(i)) return; int a = A(ins[i].op), last = i, n = 0, off = 0; s32 disp = (s16)ins[i].op; u32 v; if (!a) return;
+	if (is_const(a) ? q.val[a] + disp != 0xCC008000 : !(slow_kind(ins[i].pc) & AT_FIFO)) return; static Row w; memset(&w, 0, sizeof w); (void)v;
+	for (int k = i; k < nins; k++) {
+		const Info *x = &ins[k].i; int size = row_size(k); if (x->kind != K_PLAIN) break; if (!(x->is & F_STORE)) { if (x->w >> a & 1) break; continue; }
+		if (!size || A(ins[k].op) != a || (s16)ins[k].op != disp || off & (size - 1) || off + size > 64 || n == 31) break;
+		row_off[k] = off; w.size[n++] = size; off += size; last = k;
+	}
+	if (n < 2) return; w.n = n; w.bytes = off; int k = 0; while (k < row_kinds && memcmp(&row_kind[k], &w, sizeof w)) k++; if (k == 128) return; if (k == row_kinds) row_kind[row_kinds++] = w;
+	row = &row_kind[k]; row_end = last; row_to = i; row_r1 = -2;
+}
+static void row_store(int i) {
+	u32 op = ins[i].op; int d = D(op), size = row_size(i), off = row_off[i]; const u16 *was = o; int h = op >> 26 == 52 ? f0_of(d, 2) : use(d, 2); if (op >> 26 == 52) mode(0);
+	if (row_r1 != i - 1 || (o != was && (op >> 26 == 52 || h != 2))) { t1(); constant((u32)(uintptr_t)jit_row, 1); } row_r1 = i;
+	if (op >> 26 == 52) { t0(); MOVI(off, 0); E(0xF007 | 1 << 8 | h << 4); } else if (size == 4) STL(h, off, 1); else { t0(); MOVI(off ^ (size == 2 ? 2 : 3), 0); E((size == 2 ? 0x0005 : 0x0004) | 1 << 8 | h << 4); }
+	if (i != row_end) return;
+	ea(A(op), -1, (s16)op); z0 = -1; t1(); constant((u32)(uintptr_t)row, 1); call(jit_fifo_row); row_end = -1;
+}
 static int room_for(int i) { const Info *x = &ins[i].i; int c = ins[i].op >> 26; return x->kind == K_STEP || (c == 31 && X10(ins[i].op) == 144) ? 110 : c == 46 || c == 47 ? 14 + 3 * (32 - D(ins[i].op)) : c == 56 || c == 60 || c == 57 || c == 61 || c == 4 ? 90 : x->kind == K_COND && target_of(ins[i].op, ins[i].pc) == start_pc ? 120 : x->is & F_FPU ? 60 : 44; }
 static int translate_(u32 pc, int most, int loops) {
 	int fpu = cpu.msr >> 13 & 1, end = scan(pc, most, fpu); long_way = !loops; if (!nins) return 0;
@@ -976,10 +1003,12 @@ static int translate_(u32 pc, int most, int loops) {
 		u64 fr = 0; for (int k = 0; k < nins; k++) fr |= ins[k].i.fr; for (int v = 0; v < 64; v++) if (fhost[v] >= 0 && fr >> v & 1 && (v < 32 ? is_s(v) : is_p(v - 32))) fuse(v, 1);
 		q.dirty = q.in & written; q.fdirty = q.fin & fwritten; loop_s = q; loop_at = o;
 	}
+	row_end = -1;
 	for (now_at = 0; now_at < nins; now_at++) {
 		u32 op = ins[now_at].op, at = ins[now_at].pc; const Info *x = &ins[now_at].i; q.cycles++;
 		if (nouts && o - outs[0].at > 124 - room_for(now_at) - nouts * 2) island(1); else if (nlit && o - lit[0].at > 380) island(1); else if (nouts > 20 || nlit > 120) island(1);
 		if (!(x->is & F_FPU)) mode(0);
+		if (row_end < 0) row_look(now_at); if (row_end >= 0 && x->is & F_STORE) { row_store(now_at); continue; }
 		switch (x->kind) {
 		case K_PLAIN: plain(op); break;
 		case K_STEP: step(at); break;

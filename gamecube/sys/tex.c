@@ -110,10 +110,11 @@ static void drop(int i) {
 }
 static int oldest(int also) { int b = 0; for (int i = 1; i < count; i++) if (known[i].w.w && (also || known[i].used != frame) && (!b || known[i].used < known[b].used)) b = i; return b; }
 int tex_less(void) { const int i = oldest(0); if (!i || frame - known[i].used < 4) return 0; drop(i); return 1; }        /* the program needs the memory: one that no picture of late has shown. 0: there is none */
+static int tight;                                   /* a texture had to go that the picture before this one showed: there are more than fit, so large ones get half the size from now on */
 static int make(Entry *e, const void *bake) {
-	const TexWanted *w = &e->w; int half = (u32)w->w * w->h > 512 * 512 || w->w > 512 && w->h > 512, mw = half ? w->w >> 1 : w->w, mh = half ? w->h >> 1 : w->h, pw = pow2(mw), ph = pow2(mh); if (!mw || !mh) return -1;
+	const TexWanted *w = &e->w; int half = (u32)w->w * w->h > 512 * 512 || w->w > 512 && w->h > 512 || tight && (u32)w->w * w->h >= 128 * 128 && !((w->w | w->h) & 3), mw = half ? w->w >> 1 : w->w, mh = half ? w->h >> 1 : w->h, pw = pow2(mw), ph = pow2(mh); if (!mw || !mh) return -1;
 	if (pw > 1024) return -1; int f = convert(w, bake, pw, ph, half, 0, 1, 0), t; stats.textures++; stats.texels += pw * ph;
-	while ((t = draw_texture(e->tex, pw, ph, f)) < 0) { e->tex = -1; int i = oldest(0); if (!i) break; drop(i); }
+	while ((t = draw_texture(e->tex, pw, ph, f)) < 0) { e->tex = -1; int i = oldest(0); if (!i) break; if (!tight && frame - known[i].used < 3) tight = 1; drop(i); }
 	if (t >= 0) for (int y = 0; y < ph; y += STRIP) { convert(w, bake, pw, ph, half, y, 0, f); draw_rows(t, y, ph < STRIP ? ph : STRIP, strip); }
 	e->tex = t; e->su = (float)mw / pw; e->sv = (float)mh / ph; e->alpha = f == T_4444 ? 2 : f == T_1555; return t < 0 ? -1 : 0;
 }
@@ -146,4 +147,4 @@ void tex_target(u32 at, int w, int h, int tex, int tw, int th) {
 	if (target[b].tex >= 0 && target[b].at) draw_free(target[b].tex); if (at >= RAM_SIZE) { draw_free(tex); return; }
 	target[b].at = at; target[b].w = w; target[b].h = h; target[b].tex = tex; target[b].su = (float)w / tw; target[b].sv = (float)h / th; target[b].when = frame + 1; target[b].sign = sign_of(at, 4096 < RAM_SIZE - at ? 4096 : 4);
 }
-void tex_forget(void) { for (int i = 1; i < count; i++) if (known[i].w.w) drop(i); count = 1; for (int i = 0; i < 8; i++) { if (target[i].at && target[i].tex >= 0) draw_free(target[i].tex); target[i].at = 0; target[i].tex = -1; target[i].when = 0; } }
+void tex_forget(void) { tight = 0; for (int i = 1; i < count; i++) if (known[i].w.w) drop(i); count = 1; for (int i = 0; i < 8; i++) { if (target[i].at && target[i].tex >= 0) draw_free(target[i].tex); target[i].at = 0; target[i].tex = -1; target[i].when = 0; } }

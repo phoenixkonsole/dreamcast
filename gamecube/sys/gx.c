@@ -48,31 +48,51 @@ static void layout(int v) {
 #define MOST 252                                    /* can be divided by 2, 3 and 4 */
 static float pos[MOST + 4][4], nrm[MOST + 4][4], tc[2][MOST + 4][2], eye[MOST + 4][4]; static u32 col[2][MOST + 4]; static u8 pmi[MOST + 4];
 typedef struct { float x, y, z, w; } Clip; static Clip clip[MOST + 4];
+static u32 src[MOST + 4];                           /* where each corner is in the commands */
 static inline const u8 *where(const Attr *t, const u8 *m, u32 a, u32 base, u32 stride, u32 *at) {
 	if (t->how == 1) { *at = a; return m; }
 	u32 i = t->how == 2 ? g8(m, a) : g16(m, a); *at = PHYS(base + i * stride); if (*at >= RAM_SIZE - 64) *at = 0; return ram;
 }
-static void numbers(const Attr *t, int k, const u8 *m, u32 a, int size, int n, float *to, int step, int want) {
-	u32 base = cp[0xA0 + k], stride = cp[0xB0 + k] & 255; int c = t->count > want ? want : t->count; float s = 1.f / (1u << t->shift); a += t->off;
+static void numbers(const Attr *t, int k, const u8 *m, int n, float *to, int step, int want) {
+	const u32 base = cp[0xA0 + k], stride = cp[0xB0 + k] & 255, off = t->off; const int c = t->count > want ? want : t->count; float s = 1.f / (1u << t->shift); const u32 *a = src, *const e = src + n;
 	if (k == 1) s = t->format == 1 ? 1 / 64.f : 1 / 16384.f;
-	for (; n; n--, a += size, to += step) {
-		u32 p; const u8 *q = where(t, m, a, base, stride, &p);
-		switch (t->format) {
-		case 0: for (int i = 0; i < c; i++) to[i] = (float)(int)g8(q, p + i) * s; break;
-		case 1: for (int i = 0; i < c; i++) to[i] = (float)(s8)g8(q, p + i) * s; break;
-		case 2: for (int i = 0; i < c; i++) to[i] = (float)(int)g16(q, p + i * 2) * s; break;
-		case 3: for (int i = 0; i < c; i++) to[i] = (float)(s16)g16(q, p + i * 2) * s; break;
-		default:
+	if (c < want) for (int i = 0; i < n; i++) for (int j = c; j < want; j++) to[i * step + j] = 0;
+#define EACH(...) for (; a < e; a++, to += step) { u32 p; const u8 *q = where(t, m, *a + off, base, stride, &p); __VA_ARGS__ } break
+#define ALL(x) to[0] = x(0) * s; if (c > 1) to[1] = x(1) * s; if (c > 2) to[2] = x(2) * s;
+	switch (t->format) {
+	case 0:
+#define N(i) (float)(int)g8(q, p + i)
+		EACH(ALL(N));
+#undef N
+	case 1:
+#define N(i) (float)(s8)g8(q, p + i)
+		EACH(ALL(N));
+#undef N
+	case 2:
+#define N(i) (float)(int)g16(q, p + i * 2)
+		EACH(ALL(N));
+#undef N
+	case 3:
+#define N(i) (float)*(const s16 *)(q + (p + i * 2 ^ 2))
+#define M(i) (float)(s16)g16(q, p + i * 2)
+		EACH(if (!(p & 1)) { ALL(N) } else { ALL(M) });
+#undef N
+#undef M
+	default:
+		EACH(
 			if (!(p & 3)) { const float *f = (const float *)(q + p); to[0] = f[0]; if (c > 1) to[1] = f[1]; if (c > 2) to[2] = f[2]; }
-			else for (int i = 0; i < c; i++) to[i] = fl(g32(q, p + i * 4));
-		}
-		for (int i = c; i < want; i++) to[i] = 0;
+			else {                          /* straight from the commands they are hardly ever in a good place */
+				const u32 *w = (const u32 *)(q + (p & ~3u)); const int l = (p & 3) * 8, h = 32 - l; u32 x = *w++, y = *w++; to[0] = fl(x << l | y >> h);
+				if (c > 1) { x = *w++; to[1] = fl(y << l | x >> h); if (c > 2) to[2] = fl(x << l | *w >> h); }
+			}
+		);
 	}
+#undef ALL
 }
-static void colours(const Attr *t, int k, const u8 *m, u32 a, int size, int n, u32 *to) {      /* ARGB */
-	u32 base = cp[0xA0 + k], stride = cp[0xB0 + k] & 255; a += t->off;
-	for (; n; n--, a += size) {
-		u32 p, v; const u8 *q = where(t, m, a, base, stride, &p);
+static void colours(const Attr *t, int k, const u8 *m, int n, u32 *to) {      /* ARGB */
+	const u32 base = cp[0xA0 + k], stride = cp[0xB0 + k] & 255, off = t->off; const u32 *a = src;
+	for (; n; n--) {
+		u32 p, v; const u8 *q = where(t, m, *a++ + off, base, stride, &p);
 		switch (t->format) {
 		case 0: v = g16(q, p); *to++ = 0xFF000000 | (v >> 11) * 0x21 >> 2 << 16 | (v >> 5 & 63) * 0x41 >> 4 << 8 | (v & 31) * 0x21 >> 2; break;
 		case 1: case 2: v = g32(q, p); *to++ = v >> 8 | 0xFF000000; break;
@@ -124,10 +144,17 @@ static void transform(int n, int many) {
 		mat_do(pos[i][0], pos[i][1], pos[i][2], 1, &clip[i].x);
 	}
 }
+static void rows(const float *r, int w, int line, Mat *m) { for (int c = 0; c < 4; c++) { int in = c < w; m->c[c][0] = in ? r[c] : 0; m->c[c][1] = in ? r[line + c] : 0; m->c[c][2] = in ? r[line * 2 + c] : 0; m->c[c][3] = c == 3; } }
 static void to_eye(int n, int many) {
+	if (!many) { static Mat m; rows(xf + (cp[0x30] & 63) * 4, 4, 4, &m); mat_use(&m); for (int i = 0; i < n; i++) mat_do(pos[i][0], pos[i][1], pos[i][2], 1, eye[i]); return; }
 	for (int i = 0; i < n; i++) { const float *r = xf + ((many ? pmi[i] : cp[0x30] & 63) & 63) * 4, *p = pos[i]; for (int k = 0; k < 3; k++, r += 4) eye[i][k] = r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]; }
 }
 static void normals(int n, int many) {
+	if (!many) {
+		static Mat m; rows(xf + 0x400 + (cp[0x30] & 31) * 3, 3, 3, &m); mat_use(&m);
+		for (int i = 0; i < n; i++) { float *v = nrm[i]; mat_do(v[0], v[1], v[2], 0, v); float l = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; if (l > 0) { l = root(l); v[0] *= l; v[1] *= l; v[2] *= l; } }
+		return;
+	}
 	for (int i = 0; i < n; i++) {
 		const float *r = xf + 0x400 + ((many ? pmi[i] : cp[0x30] & 63) & 31) * 3; float x = nrm[i][0], y = nrm[i][1], z = nrm[i][2];
 		float a = r[0] * x + r[1] * y + r[2] * z, b = r[3] * x + r[4] * y + r[5] * z, c = r[6] * x + r[7] * y + r[8] * z, l = a * a + b * b + c * c;
@@ -141,6 +168,14 @@ static void light_sum(int n, u32 ctl, float (*sum)[4], int alpha) {       /* add
 	u32 set = (ctl >> 2 & 15) | (ctl >> 11 & 15) << 4; int diff = ctl >> 7 & 3, attn = ctl >> 9 & 1, spot = ctl >> 10 & 1;
 	for (int l = 0; l < 8; l++) if (set >> l & 1) {
 		const float *L = xf + 0x600 + l * 16; u32 c = XFU(0x603 + l * 16); float r = c >> 24, g = c >> 16 & 255, b = c >> 8 & 255, al = c & 255;
+		if (spot && !alpha && diff && (!attn || (L[5] == 0 && L[6] == 0 && L[8] == 0 && L[9] == 0 && L[7] != 0))) {        /* the usual one: only the direction counts */
+			const float x = L[10], y = L[11], z = L[12]; float k = attn ? (L[4] > 0 ? L[4] : 0) / L[7] : 1; r *= k; g *= k; b *= k;
+			for (int i = 0; i < n; i++) {
+				const float *e = eye[i], *v = nrm[i]; float dx = x - e[0], dy = y - e[1], dz = z - e[2], q = (v[0] * dx + v[1] * dy + v[2] * dz) * root(dx * dx + dy * dy + dz * dz + 1e-20f), *t = sum[i]; if (diff == 2 && q < 0) continue;
+				t[0] += r * q; t[1] += g * q; t[2] += b * q;
+			}
+			continue;
+		}
 		for (int i = 0; i < n; i++) {
 			float dx = L[10] - eye[i][0], dy = L[11] - eye[i][1], dz = L[12] - eye[i][2], d2 = dx * dx + dy * dy + dz * dz, k = 1;
 			if (attn && !spot) {
@@ -176,18 +211,26 @@ static void channel(int c, int n, u32 *v) {         /* v: the colours of the cor
 
 /* ---- places in textures */
 static int identity(const float *r) { return r[0] == 1 && r[1] == 0 && r[2] == 0 && r[3] == 0 && r[4] == 0 && r[5] == 1 && r[6] == 0 && r[7] == 0; }
-static void places(int g, int k, int n, const Attr *t, const u8 *m, u32 a, int size) {       /* generator g into column k */
+static u8 post_same[64];                            /* second matrices: 0 not looked at, 1 changes nothing, 2 does */
+static int plain_post(int row) { const float *p = xf + 0x500 + row * 4; if (row > 61) return 0; if (!post_same[row]) post_same[row] = identity(p) && p[8] == 0 && p[9] == 0 && p[10] == 1 && p[11] == 0 ? 1 : 2; return post_same[row] == 1; }
+static void places(int g, int k, int n, const Attr *t, const u8 *m) {       /* generator g into column k */
 	u32 how = xr[0x40 + g]; int row = how >> 7 & 31, kind = how >> 4 & 7, three = how >> 1 & 1;
 	float (*to)[2] = tc[k]; int mi = (g < 4 ? cp[0x30] >> (6 + g * 6) : cp[0x40] >> ((g - 4) * 6)) & 63; const float *r = xf + mi * 4;
 	if (kind >= 2) { u32 *c = col[kind - 2]; for (int i = 0; i < n; i++) { to[i][0] = (c[i] >> 16 & 255) / 255.f; to[i][1] = (c[i] >> 8 & 255) / 255.f; } return; }
 	if (kind == 1) { memset(to, 0, n * sizeof *to); return; }
+	u32 post = xr[0x50 + g]; const float *p = xf + 0x500 + (post & 63) * 4; const int dual = xr[0x12] & 1 && (post >> 8 & 1 || !plain_post(post & 63));
 	static float in[MOST + 4][4]; int from = row >= 5 ? A_T0 + row - 5 : 0;
 	if (row >= 5) {
 		if (from >= ATTRS || !t[from].how) { memset(to, 0, n * sizeof *to); return; }
-		if (identity(r) && !three && !(xr[0x12] & 1)) { numbers(&t[from], from - A_POS, m, a, size, n, &to[0][0], 2, 2); return; }
-		numbers(&t[from], from - A_POS, m, a, size, n, &in[0][0], 4, 2); for (int i = 0; i < n; i++) in[i][2] = 1;
+		if (!three && !dual && identity(r)) { numbers(&t[from], from - A_POS, m, n, &to[0][0], 2, 2); return; }
+		numbers(&t[from], from - A_POS, m, n, &in[0][0], 4, 2); for (int i = 0; i < n; i++) in[i][2] = 1;
 	} else { const float (*s)[4] = (const float (*)[4])(row == 1 ? nrm : pos); memcpy(in, s, n * sizeof *in); if (row == 1) for (int i = 0; i < n; i++) (void)0; }
-	u32 post = xr[0x50 + g]; const float *p = xf + 0x500 + (post & 63) * 4; int dual = xr[0x12] & 1;
+	if (dual ? !(post >> 8 & 1) : n > 12) {         /* all in one matrix */
+		static Mat x, y; for (int c = 0; c < 4; c++) { x.c[c][0] = r[c]; x.c[c][1] = r[4 + c]; x.c[c][2] = three ? r[8 + c] : c == 3; x.c[c][3] = c == 3; }
+		if (dual) { for (int c = 0; c < 4; c++) { for (int l = 0; l < 3; l++) y.c[c][l] = p[l * 4] * x.c[c][0] + p[l * 4 + 1] * x.c[c][1] + p[l * 4 + 2] * x.c[c][2] + (c == 3 ? p[l * 4 + 3] : 0); y.c[c][3] = c == 3; if (!three) y.c[c][2] = c == 3; } mat_use(&y); } else mat_use(&x);
+		float o[4]; for (int i = 0; i < n; i++) { const float *s = in[i]; mat_do(s[0], s[1], s[2], 1, o); float q = o[2]; if (three && q != 0) { q = over(q); o[0] *= q; o[1] *= q; } to[i][0] = o[0]; to[i][1] = o[1]; }
+		return;
+	}
 	for (int i = 0; i < n; i++) {
 		const float *s = in[i]; float u = r[0] * s[0] + r[1] * s[1] + r[2] * s[2] + r[3], v = r[4] * s[0] + r[5] * s[1] + r[6] * s[2] + r[7], q = three ? r[8] * s[0] + r[9] * s[1] + r[10] * s[2] + r[11] : 1;
 		if (dual) {
@@ -392,12 +435,12 @@ static void settings(u32 first) {
 
 /* ---- strips */
 static u32 c_argb[MOST + 4], c_off[MOST + 4], c2[MOST + 4];
-typedef struct { Corner c; float w, near; } Full;
+typedef struct { Corner c; float w, near; } Full; static Corner ready[MOST + 4] __attribute__((aligned(32))); static u8 code[MOST + 4];       /* code: on which sides it is out of the picture */
 static inline void screen(Corner *c, int i) {
 	const Clip *p = &clip[i]; float z;
 	if (ortho) { c->x = p->x; c->y = p->y; z = p->z; z = (1 - z) ; /* depth 0 near .. 1 far is turned into what 1/w would be there */
 		float d = near_b != 0 && near_a != -1 ? (-(1 - z) + 1 + near_a) / -near_b : 0; (void)d; c->z = .00001f + (z > 0 ? z : 0) * .999f; }
-	else { z = over(p->w); c->x = p->x * z; c->y = p->y * z; c->z = z; }
+	else { z = p->w > 0 ? root(p->w * p->w) : over(p->w); c->x = p->x * z; c->y = p->y * z; c->z = z; }
 }
 static void corner(Corner *c, int i, int k, const float *s) { screen(c, i); c->u = tc[k][i][0] * s[0]; c->v = tc[k][i][1] * s[1]; c->argb = k ? c2[i] : c_argb[i]; c->oargb = k ? 0 : c_off[i]; }
 static u32 blend4(u32 a, u32 b, float t) { u32 r = 0; for (int s = 0; s < 32; s += 8) { int x = a >> s & 255, y = b >> s & 255; r |= (u32)(x + (int)((y - x) * t)) << s; } return r; }
@@ -415,34 +458,64 @@ static void clipped(const int v[3], int k, const float *s) {        /* a triangl
 	if (n < 3) return; static const u8 order[2][4] = { { 0, 1, 2 }, { 0, 1, 3, 2 } }; Corner *c = draw_room(n); for (int i = 0; i < n; i++) { c[i] = out[order[n == 4][i]].c; c[i].flags = i == n - 1 ? END : VERTEX; } draw_done(n);
 }
 static inline int outside(int i) { return clip[i].z < 0; }
-static void tri(int a, int b, int c, int k, const float *s) {
-	int o = outside(a) + outside(b) + outside(c); if (o == 3) return; if (o) { int v[3] = { a, b, c }; clipped(v, k, s); return; }
-	Corner *p = draw_room(3); corner(p, a, k, s); corner(p + 1, b, k, s); corner(p + 2, c, k, s); p[0].flags = p[1].flags = VERTEX; p[2].flags = END; draw_done(3);
-}
-static void line(int a, int b, float w, int k, const float *s) {
-	if (outside(a) || outside(b)) return; Corner x, y; corner(&x, a, k, s); corner(&y, b, k, s); float dx = y.x - x.x, dy = y.y - x.y, l = dx * dx + dy * dy; if (l < 1e-6f) return; l = root(l) * w * .5f;
+static void line(int a, int b, float w) {
+	if (outside(a) || outside(b)) return; Corner x = ready[a], y = ready[b]; float dx = y.x - x.x, dy = y.y - x.y, l = dx * dx + dy * dy; if (l < 1e-6f) return; l = root(l) * w * .5f;
 	float nx = -dy * l, ny = dx * l; Corner *p = draw_room(4); p[0] = p[1] = x; p[2] = p[3] = y; p[0].x += nx; p[0].y += ny; p[1].x -= nx; p[1].y -= ny; p[2].x += nx; p[2].y += ny; p[3].x -= nx; p[3].y -= ny;
-	p[0].flags = p[1].flags = p[2].flags = VERTEX; p[3].flags = END; draw_done(4);
+	p[3].flags = END; draw_done(4);
 }
-static void shapes(int kind, int n, int k, const float *s, int odd) {
-	int any = 0; if (!ortho) for (int i = 0; i < n; i++) any |= clip[i].z < 0;
+/* The triangles of a piece, as numbers of corners: those that are seen, in strips as long as they happen to be one after the other. So
+ * there is much less to light, to store and to send than what the program gives */
+static u8 three_[MOST * 3 + 8], near_[MOST * 3 + 8], seq[MOST * 3 + 8], last_[MOST * 3 + 8]; static int threes, nears, seqs;        /* last_: a strip ends here */
+static inline void add(int a, int b, int c) {
+	int x = code[a], y = code[b], z = code[c]; if (x & y & z) return; if (a == b || b == c || a == c) return;
+	if ((x | y | z) & 16) { u8 *q = near_ + nears; nears += 3; q[0] = a; q[1] = b; q[2] = c; return; }
+	const int cull = look.cull; if (cull) { const Corner *p = &ready[a], *q = &ready[b], *r = &ready[c]; float s = (q->x - p->x) * (r->y - p->y) - (q->y - p->y) * (r->x - p->x); if (cull == 2 ? s <= 0 : s >= 0) return; }
+	u8 *q = three_ + threes; threes += 3; q[0] = a; q[1] = b; q[2] = c;
+}
+static inline int third(const u8 *t, int a, int b) { return t[0] == a && t[1] == b ? t[2] : t[1] == a && t[2] == b ? t[0] : t[2] == a && t[0] == b ? t[1] : -1; }        /* of a triangle with this edge in this direction */
+static void strips(void) {
+	const u8 *t = three_, *const e = three_ + threes; int n = 0;
+	while (t < e) {
+		int a = t[0], b = t[1], c = t[2], d = -1; const u8 *u = t + 3;
+		if (u < e && (d = third(u, c, b)) < 0) { if ((d = third(u, a, c)) >= 0) { int x = a; a = b; b = c; c = x; } else if ((d = third(u, b, a)) >= 0) { int x = a; a = c; c = b; b = x; } }
+		u8 *s = seq + n; s[0] = a; s[1] = b; s[2] = c; last_[n] = last_[n + 1] = last_[n + 2] = 0; n += 3; t = u; int odd = 1;
+		while (d >= 0) { seq[n] = d; last_[n++] = 0; t += 3; odd ^= 1; if (t >= e) break; d = odd ? third(t, seq[n - 1], seq[n - 2]) : third(t, seq[n - 2], seq[n - 1]); }
+		last_[n - 1] = 1;
+	}
+	seqs = n;
+}
+static void triangles(int kind, int n, const u8 *v, int odd, int near) {        /* v: which corner; NULL: as they come */
+#define V(i) (v ? v[i] : (i))
+	threes = nears = seqs = 0;
 	switch (kind) {
 	case 0: case 1:
-		for (int i = 0; i + 3 < n; i += 4) {
-			if (any && (outside(i) || outside(i + 1) || outside(i + 2) || outside(i + 3))) { tri(i, i + 1, i + 2, k, s); tri(i, i + 2, i + 3, k, s); continue; }
-			Corner *p = draw_room(4); corner(p, i, k, s); corner(p + 1, i + 1, k, s); corner(p + 2, i + 3, k, s); corner(p + 3, i + 2, k, s); p[0].flags = p[1].flags = p[2].flags = VERTEX; p[3].flags = END; draw_done(4);
+		if (!look.cull) {
+			if (!near) { int k = 0; for (int i = 0; i + 3 < n; i += 4) { int a = V(i), b = V(i + 1), c = V(i + 2), d = V(i + 3); if (code[a] & code[b] & code[c] & code[d]) continue; u8 *q = seq + k, *l = last_ + k; q[0] = b; q[1] = c; q[2] = a; q[3] = d; l[0] = l[1] = l[2] = 0; l[3] = 1; k += 4; } seqs = k; return; }
 		}
-		stats.tris += n / 2; break;
-	case 2: for (int i = 0; i + 2 < n; i += 3) tri(i, i + 1, i + 2, k, s); stats.tris += n / 3; break;
-	case 3:
-		if (any || odd) { for (int i = 0; i + 2 < n; i++) if ((i ^ odd) & 1) tri(i + 1, i, i + 2, k, s); else tri(i, i + 1, i + 2, k, s); }
-		else if (n > 2) { Corner *p = draw_room(n); for (int i = 0; i < n; i++) { corner(p + i, i, k, s); p[i].flags = VERTEX; } p[n - 1].flags = END; draw_done(n); }
-		stats.tris += n - 2; break;
-	case 4: for (int i = 1; i + 1 < n; i++) tri(0, i, i + 1, k, s); stats.tris += n - 2; break;
-	case 5: case 6: { float w = (bp[0x22] & 255) / 6.f * show_sx; if (w < 1) w = 1; for (int i = 0; i + 1 < n; i += kind == 5 ? 2 : 1) line(i, i + 1, w, k, s); break; }
+		for (int i = 0; i + 3 < n; i += 4) { int a = V(i), c = V(i + 2); add(a, V(i + 1), c); add(a, c, V(i + 3)); } break;
+	case 2: for (int i = 0; i + 2 < n; i += 3) add(V(i), V(i + 1), V(i + 2)); break;
+	case 3: for (int i = 0; i + 2 < n; i++) if ((i ^ odd) & 1) add(V(i + 1), V(i), V(i + 2)); else add(V(i), V(i + 1), V(i + 2)); break;
+	case 4: for (int i = 1; i + 1 < n; i++) add(V(0), V(i), V(i + 1)); break;
+	}
+	strips();
+}
+static inline void put_corner(Corner *to, const Corner *from) { u32 *d = (u32 *)to; const u32 *s = (const u32 *)from; u32 a = s[0], b = s[1], c = s[2], e = s[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = e; a = s[4]; b = s[5]; c = s[6]; e = s[7]; d[4] = a; d[5] = b; d[6] = c; d[7] = e; }
+static int direct;                                  /* each corner is sent once: no need to put it together before */
+static void send(int k, const float *s) {
+	for (int i = 0; i < nears; i += 3) { const int v[3] = { near_[i], near_[i + 1], near_[i + 2] }; clipped(v, k, s); }
+	for (int i = 0; i < seqs; ) {                    /* whole strips, some at a time: the room comes in pieces */
+		int e = i; while (e < seqs) { int f = e; while (!last_[f]) f++; f++; if (e > i && f - i > 48) break; e = f; }
+		Corner *p = draw_room(e - i), *q = p; if (direct) for (int j = i; j < e; j++, q++) { corner(q, seq[j], k, s); q->flags = last_[j] ? END : VERTEX; } else for (int j = i; j < e; j++, q++) { put_corner(q, &ready[seq[j]]); if (last_[j]) q->flags = END; } draw_done(e - i); i = e;
+	}
+}
+static void shapes(int kind, int n, int whole, int k, const float *s) {
+	if (kind < 5 && !whole) { send(k, s); return; }
+	switch (kind) {
+	case 3: { Corner *p = draw_room(n); for (int i = 0; i < n; i++) { corner(p + i, i, k, s); p[i].flags = VERTEX; } p[n - 1].flags = END; draw_done(n); break; }
+	case 5: case 6: { float w = (bp[0x22] & 255) / 6.f * show_sx; if (w < 1) w = 1; for (int i = 0; i + 1 < n; i += kind == 5 ? 2 : 1) line(i, i + 1, w); break; }
 	case 7: {
 		float w = (bp[0x22] >> 8 & 255) / 6.f; if (w < 1) w = 1;
-		for (int i = 0; i < n; i++) if (!outside(i)) { Corner c, *p; corner(&c, i, k, s); p = draw_room(4); for (int j = 0; j < 4; j++) { p[j] = c; p[j].x += (j & 1 ? w : -w) * .5f * show_sx; p[j].y += (j & 2 ? w : -w) * .5f * show_sy; p[j].flags = j == 3 ? END : VERTEX; } draw_done(4); }
+		for (int i = 0; i < n; i++) if (!outside(i)) { Corner c = ready[i], *p = draw_room(4); for (int j = 0; j < 4; j++) { p[j] = c; p[j].x += (j & 1 ? w : -w) * .5f * show_sx; p[j].y += (j & 2 ? w : -w) * .5f * show_sy; p[j].flags = j == 3 ? END : VERTEX; } draw_done(4); }
 		break;
 	}
 	}
@@ -467,44 +540,90 @@ static void tint(const Line *l, int ch, const u32 *in, u32 *out, int n) {
 		out[i] = b255(at_line(l, r, a)) << 16 | b255(at_line(l + 1, g, a)) << 8 | b255(at_line(l + 2, b, a)) | (ch == 4 ? b255(at_line(l + 3, 1, a)) << 24 : 0);
 	}
 }
-static void piece(int kind, const Attr *t, int size, const u8 *m, u32 a, int n, int odd) {
-	int many = t[A_PM].how != 0; if (many) for (int i = 0; i < n; i++) pmi[i] = g8(m, a + i * size) & 63;
-	numbers(&t[A_POS], 0, m, a, size, n, &pos[0][0], 4, 3);
-	int nc = xr[9] & 3; u32 need = plan.chan; if (need >= 2) need = 0;
+/* Corners that are the same are worked out once. Gives how many are left; which[] says which one it is now */
+static u8 which[MOST + 4];
+static int unique(const u8 *m, int size, int n) {
+	static struct { u32 h; u16 when; u8 i; } seen[256]; static u16 when; if (!++when) { memset(seen, 0, sizeof seen); when = 1; } int u = 0;
+	for (int i = 0; i < n; i++) {
+		const u32 a = src[i]; u32 h = 0, g = 0; int k = 0; for (; k + 4 <= size; k += 4) { u32 w = g32(m, a + k); h = (h << 5 | h >> 27) + w; g += h; } if (k < size) { u32 w = g32(m, a + k) >> (32 - (size - k) * 8); h = (h << 5 | h >> 27) + w; g += h; }
+		g ^= g >> 16; g ^= g >> 8; typeof(&seen[0]) s = &seen[g & 255];
+		if (s->when == when && s->h == h) { u32 b = src[s->i]; int j = 0; while (j + 4 <= size && g32(m, a + j) == g32(m, b + j)) j += 4; if (j + 4 > size) { while (j < size && g8(m, a + j) == g8(m, b + j)) j++; if (j == size) { which[i] = s->i; continue; } } }
+		s->when = when; s->h = h; s->i = u; src[u] = a; which[i] = u++;
+	}
+	return u;
+}
+static void piece(int kind, const Attr *t, int size, const u8 *m, int n, int odd) {        /* src[] says where they are */
+	stats.tris += kind < 2 ? n / 2 : kind == 2 ? n / 3 : kind < 5 ? n - 2 : 0; stats.batches++;
+	int nc = xr[9] & 3, many = t[A_PM].how != 0, lit = nc && ((xr[0x0E] | xr[0x10]) & 2 || (nc > 1 && (xr[0x0F] | xr[0x11]) & 2)), all = n; const u8 *v = NULL;
+	if (kind < 3 && n > 5 && (lit ? size <= 48 : kind == 2 && size <= 16)) {
+		static u8 rest;                             /* where they are all different it is not tried again for a while */
+		if (rest) rest--; else { n = unique(m, size, n); v = which; if (n * 4 > all * 3) rest = 31; }
+	}
+	if (many) for (int i = 0; i < n; i++) pmi[i] = g8(m, src[i]) & 63;
+	numbers(&t[A_POS], 0, m, n, &pos[0][0], 4, 3); transform(n, many);
+	int out = 31, any = 0;
+	for (int i = 0; i < n; i++) { const Clip *p = &clip[i]; int c = 0; if (p->x < 0) c = 1; if (p->x > p->w * 640) c |= 2; if (p->y < 0) c |= 4; if (p->y > p->w * 480) c |= 8; if (p->z < 0 && !ortho) c |= 16; code[i] = c; out &= c; any |= c; }
+	if (out && kind < 5) return;                    /* nothing of it is in the picture */
+	int whole = kind > 4 || (kind == 3 && !(any & 16) && !odd); if (kind < 5 && all < 3) return;
+	direct = (whole && kind == 3) || (kind < 2 && !v && !look.cull && !(any & 16));
+	if (!direct) for (int i = 0; i < n; i++) { ready[i].flags = VERTEX; if (!(code[i] & 16)) screen(&ready[i], i); }
+	if (!whole) {
+		triangles(kind, all, v, odd, any & 16); if (!(seqs | nears)) return;
+		if (n > 8) {                                /* corners that only belonged to what is not seen: away with them */
+			static u8 to[MOST + 4]; memset(to, 255, n); for (int i = 0; i < seqs; i++) to[seq[i]] = 0; for (int i = 0; i < nears; i++) to[near_[i]] = 0; int k = 0; for (int i = 0; i < n; i++) if (!to[i]) to[i] = k++;
+			if (k < n - (n >> 3) && !direct) {
+				for (int i = 0; i < n; i++) if (to[i] != 255 && to[i] != i) { int j = to[i]; src[j] = src[i]; pmi[j] = pmi[i]; for (int c = 0; c < 3; c++) pos[j][c] = pos[i][c]; clip[j] = clip[i]; ready[j] = ready[i]; }
+				for (int i = 0; i < seqs; i++) seq[i] = to[seq[i]]; for (int i = 0; i < nears; i++) near_[i] = to[near_[i]]; n = k;
+			}
+		}
+	}
+	u32 need = plan.chan; if (need >= 2) need = 0; int gen_n = 0;
 	for (int c = 0; c < 2; c++) {
 		if (c != (int)need && !(nc > 1 && c)) continue;
-		if (t[A_C0 + c].how) colours(&t[A_C0 + c], 2 + c, m, a, size, n, col[c]); else if (c == 1 && t[A_C0].how && 0) {} else for (int i = 0; i < n; i++) col[c][i] = 0xFFFFFFFF;
+		if (t[A_C0 + c].how) colours(&t[A_C0 + c], 2 + c, m, n, col[c]); else for (int i = 0; i < n; i++) col[c][i] = 0xFFFFFFFF;
 	}
-	int lit = nc && ((xr[0x0E] | xr[0x10]) & 2 || (nc > 1 && (xr[0x0F] | xr[0x11]) & 2)), gen_n = 0;
 	for (int k = 0; k < plan.used; k++) if ((xr[0x40 + plan.gen[k]] >> 7 & 31) == 1) gen_n = 1;
-	if ((lit || gen_n) && t[A_NRM].how) numbers(&t[A_NRM], 1, m, a, size, n, &nrm[0][0], 4, 3);
-	for (int k = 0; k < plan.used; k++) places(plan.gen[k], k, n, t, m, a, size);
+	if ((lit || gen_n) && t[A_NRM].how) numbers(&t[A_NRM], 1, m, n, &nrm[0][0], 4, 3);
+	for (int k = 0; k < plan.used; k++) places(plan.gen[k], k, n, t, m);
 	if (lit) { to_eye(n, many); normals(n, many); }
 	for (int c = 0; c < nc && c < 2; c++) if (c == (int)need) channel(c, n, col[c]);
-	transform(n, many);
 	const float s1[2] = { su, sv }, s2[2] = { su2, sv2 };
 	tint(plan.v, 4, col[need], c_argb, n); if (!plan.plain) tint(plan.o, 3, col[need], c_off, n);
-	draw_look(&look); shapes(kind, n, 0, s1, odd);
-	if (plan.used == 2 && look2.tex >= 0) { tint(plan.v2, 4, col[need], c2, n); draw_look(&look2); shapes(kind, n, 1, s2, odd); }
-	stats.batches++;
+	if (!direct) for (int i = 0; i < n; i++) { Corner *c = &ready[i]; c->u = tc[0][i][0] * su; c->v = tc[0][i][1] * sv; c->argb = c_argb[i]; c->oargb = c_off[i]; }
+	draw_look(&look); shapes(kind, n, whole, 0, s1);
+	if (plan.used == 2 && look2.tex >= 0) {
+		tint(plan.v2, 4, col[need], c2, n); if (!direct) for (int i = 0; i < n; i++) { Corner *c = &ready[i]; c->u = tc[1][i][0] * su2; c->v = tc[1][i][1] * sv2; c->argb = c2[i]; c->oargb = 0; }
+		draw_look(&look2); shapes(kind, n, whole, 1, s2);
+	}
 }
 static void prepare(const u8 *m, u32 a, int v) {
 	if (dirty & D_MATRIX) { projection(); matrix(cp[0x30] & 63, &full); }
 	u32 first = 0xFFFFFFFF; const Attr *t = lay[v].a;
-	if (dirty & D_LOOK || plan.bake == 1) { int c = plan.chan & 1; if (t[A_C0 + c].how) colours(&t[A_C0 + c], 2 + c, m, a, lay[v].size, 1, &first); if (!(xr[0x0E + c] & 2)) channel(c, 1, &first); settings(first); }
+	if (dirty & D_LOOK || plan.bake == 1) { int c = plan.chan & 1; if (t[A_C0 + c].how) { src[0] = a; colours(&t[A_C0 + c], 2 + c, m, 1, &first); } if (!(xr[0x0E + c] & 2)) channel(c, 1, &first); settings(first); }
 	dirty = 0; if (clear_next) { clear_ground(); draw_look(&look); }
 }
+static void piece_at(int kind, const Attr *t, int size, const u8 *m, u32 a, int n) { for (int i = 0; i < n; i++, a += size) src[i] = a; piece(kind, t, size, m, n, 0); }
 static void draw(int kind, int v, int n, const u8 *m, u32 a) {
 	const Attr *t = lay[v].a; int size = lay[v].size; if (size < 1 || !t[A_POS].how || n < 1) return;
 	prepare(m, a, v); if (!visible) return;
-	if (n <= MOST) { piece(kind, t, size, m, a, n, 0); return; }
+	if (n <= MOST) { piece_at(kind, t, size, m, a, n); return; }
 	if (kind == 4) {                                /* a fan: its first corner belongs to each part */
 		static u32 copy[MOST * 40]; if (size > 150) return;
-		for (int i = 1; i + 1 < n; i += MOST - 2) { int k = n - i; if (k > MOST - 1) k = MOST - 1; u8 *d = (u8 *)copy; for (int b = 0; b < size; b++) d[b ^ 3] = g8(m, a + b); for (int b = 0; b < k * size; b++) d[(size + b) ^ 3] = g8(m, a + i * size + b); piece(4, t, size, d, 0, k + 1, 0); }
+		for (int i = 1; i + 1 < n; i += MOST - 2) { int k = n - i; if (k > MOST - 1) k = MOST - 1; u8 *d = (u8 *)copy; for (int b = 0; b < size; b++) d[b ^ 3] = g8(m, a + b); for (int b = 0; b < k * size; b++) d[(size + b) ^ 3] = g8(m, a + i * size + b); piece_at(4, t, size, d, 0, k + 1); }
 		return;
 	}
 	int lap = kind == 3 ? 2 : kind == 6 ? 1 : 0;
-	for (int i = 0; i < n - lap; i += MOST - lap) { int k = n - i; if (k > MOST) k = MOST; piece(kind, t, size, m, a + i * size, k, 0); }
+	for (int i = 0; i < n - lap; i += MOST - lap) { int k = n - i; if (k > MOST) k = MOST; piece_at(kind, t, size, m, a + i * size, k); }
+}
+/* Many programs give each square, be it a strip or a fan, a command of its own: as long as nothing else is in between they are one piece. Gives where it goes on */
+static u32 draw_many(int kind, int v, int n, const u8 *m, u32 a, u32 end) {
+	const int size = lay[v].size, strip = kind == 3, four = kind > 2, per = kind == 2 ? 3 : 4; if (four) kind = 0;        /* four: n is 4, and has to stay so */ const u32 c = g8(m, a); if (size < 1 || n < 1 || n > MOST / 2 || n % per || !lay[v].a[A_POS].how) { draw(kind, v, n, m, a + 3); return a + 3 + (size > 0 ? n * size : 0); }
+	prepare(m, a + 3, v); int all = 0;
+	do {
+		a += 3; if (strip) { u32 *q = src + all; q[1] = a; q[2] = a + size; q[0] = a + size * 2; q[3] = a + size * 3; a += size * 4; all += 4; } else for (int i = 0; i < n; i++, a += size) src[all++] = a; if (plan.bake == 1 && visible) break;
+		while (a < end && !g8(m, a)) a++; if (a + 3 > end || g8(m, a) != c) break; n = g16(m, a + 1);
+	} while (n && (four ? n == 4 : n % per == 0) && all + n <= MOST && a + 3 + n * size <= end);
+	if (visible) piece(kind, lay[v].a, size, m, all, 0); return a;
 }
 
 /* ---- pictures leave the chip */
@@ -540,7 +659,9 @@ static void bp_write(u32 w) {
 }
 static void cp_write(int r, u32 v) { if (cp[r] == v) return; cp[r] = v; if (r == 0x30 || r == 0x40) dirty |= D_MATRIX; }
 static void xf_write(u32 at, u32 v) {
-	if (at < 0x680) { XFU(at) = v; if (at < 0x100) dirty |= D_MATRIX; return; }
+	if (at < 0x680) {
+		if (XFU(at) == v) return; XFU(at) = v; if (at < 0x100) dirty |= D_MATRIX; else if (at >= 0x500 && at < 0x600) { int row = at - 0x500 >> 2; post_same[row] = 0; if (row > 0) post_same[row - 1] = 0; if (row > 1) post_same[row - 2] = 0; } return;
+	}
 	if (at >= 0x1000 && at < 0x1060) {
 		at -= 0x1000; if (xr[at] == v) return; xr[at] = v; if (at >= 0x1A && at < 0x27) dirty |= D_MATRIX; else if (at == 0x18) cp_write(0x30, v); else if (at == 0x19) cp_write(0x40, v); else dirty |= D_LOOK;
 	}
@@ -569,6 +690,7 @@ static u32 work(const u8 *m, u32 a, u32 end, int top) {
 				if (m != (const u8 *)fifo || 3 + k < FIFO_SIZE - 256 || t < 24 || end < FIFO_SIZE / 2 || kind == 4) return a;
 				draw(kind, v, t, m, a + 3); int go = t - over_[kind]; if (kind == 3) go = t - 2; a += go * size; n -= go; u8 *f = (u8 *)fifo; f[a ^ 3] = c; f[(a + 1) ^ 3] = n >> 8; f[(a + 2) ^ 3] = n; return a;
 			}
+			if ((c >> 3 & 7) < 3 || (n == 4 && (c >> 3 & 7) < 5)) { a = draw_many(c >> 3 & 7, v, n, m, a, end); continue; }
 			draw(c >> 3 & 7, v, n, m, a + 3); a += 3 + k; continue;
 		}
 		a++;                                        /* nothing we know */
@@ -590,5 +712,5 @@ void gx_flushed(u32 a, u32 n) { if (a < RAM_SIZE) tex_flushed(a, n); }
 void gx_forget(void) { tex_forget(); dirty = 15; }
 void gx_frame(void) { tex_frame(); dirty |= D_LOOK; }
 void gx_reset(void) {
-	memset(bp, 0, sizeof bp); memset(cp, 0, sizeof cp); memset(xr, 0, sizeof xr); memset(xf, 0, sizeof xf); memset(lay, 0, sizeof lay); fifo_n = 0; dirty = 15; clear_next = 1; clear_argb = 0xFF000000; show_sx = show_sy = 1; show_x = show_y = 0; tex_forget();
+	memset(bp, 0, sizeof bp); memset(cp, 0, sizeof cp); memset(xr, 0, sizeof xr); memset(xf, 0, sizeof xf); memset(post_same, 0, sizeof post_same); memset(lay, 0, sizeof lay); fifo_n = 0; dirty = 15; clear_next = 1; clear_argb = 0xFF000000; show_sx = show_sy = 1; show_x = show_y = 0; tex_forget();
 }
