@@ -323,6 +323,23 @@ static int special(void) {
 		waited += jit_stats.copied - before_;
 	}
 	printf("loops that wait: %d rounds at once\n", waited); if (!waited) bad++;
+	/* the stack holds where to, from where and how often; one register for the value and the counter; within the memory of the VDPs, over each other, odd to even */
+	waited = 0;
+	for (int i = 0; i < 4000 && bad < 6; i++) {
+		static const u16 forms[3][16] = { { 0xA006, 9, 0x53F2, 0x33EC, 0x52F1, 0x32EC, 0x6120, 0x2310, 0x7E01, 0x63F2, 0x3E32, 0x8BF5, 0xAFFE, 9 }, { 0x6174, 0x2610, 0x7601, 0x6133, 0x2118, 0x8FF9, 0x73FF, 0xAFFE, 9 }, { 0x6175, 0x2611, 0x7602, 0x6133, 0x2118, 0x8FF9, 0x73FF, 0xAFFE, 9 } };
+		static const u8 lens[] = { 14, 9, 9 }; static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25C00000, 0x05E00000, 0x25A00000 };
+		const int kind = i / 8 % 3, unit = kind == 2 ? 2 : 1, before_ = jit_stats.copied; if (!(i % 8)) { code(forms[kind], lens[kind]); jit_flush(); }
+		r = start(0); r.PC = CODE; const int near_ = in(3) == 0; u32 a = where[in(6)] + 0x400 + in(0x400) * unit, t = near_ ? a + (in(40) - (in(4) ? 0 : 20)) * unit : where[in(7)] + 0x400 + in(0x400) * unit; const u32 rounds = in(4) ? 1 + in(60) : 1 + in(1500 / unit);
+		if (!kind) {
+			const u32 sp = (in(9) ? 0x06021C00 : (t & ~3) - 8) & 0x0FFFFFFF, e = in(20) ? rounds : 0; r.R[15] = sp; r.R[14] = in(3) ? 0 : in(rounds);
+			if (!in(9) || (sp >> 20) != 0x60) { r.R[15] = 0x06021C00; }
+			const u32 b = r.R[15]; MappedMemoryWriteLongNocache(MSH2, b, e); MappedMemoryWriteLongNocache(MSH2, b + 4, a); MappedMemoryWriteLongNocache(MSH2, b + 8, t);
+		} else { r.R[7] = a; r.R[6] = t; r.R[3] = rounds - 1; }
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("form %d, %d: from %08lx to %08lx, %ld rounds, stack %08lx\n", kind, i, (long)a, (long)t, (long)rounds, (long)r.R[15]); differs(r, 1); }
+		waited += jit_stats.copied - before_;
+	}
+	printf("loops of other forms: %d rounds at once\n", waited);
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
 	for (int i = 0; i < 4000 && bad < 6; i++) {
