@@ -40,6 +40,7 @@ void sh2_take_irq(Sh2 *s);
 void sh2_irq(Sh2 *s);                     /* looks again who wants something */
 void sh2_map(Sh2 *s, u32 at, void *mem, u32 size, int mode);   /* 1: read, 2: write */
 static inline u32 sh2_now(Sh2 *s) { return s->done + (s->slice - s->left - s->hold); }
+static inline void sh2_back(Sh2 *s, int k) { s->done -= k; s->frt_at -= k; s->wdt_at -= k; }      /* the last k cycles were for nothing: they come once more, and its clocks do not see it */
 u32 sh2_r8(Sh2 *s, u32 a), sh2_r16(Sh2 *s, u32 a), sh2_r32(Sh2 *s, u32 a);
 void sh2_w8(Sh2 *s, u32 a, u32 v), sh2_w16(Sh2 *s, u32 a, u32 v), sh2_w32(Sh2 *s, u32 a, u32 v);
 void sh2_dma(Sh2 *s, int c);              /* goes on with it if it can */
@@ -48,4 +49,5 @@ void sh2_touch(u32 at, u32 n);            /* somebody else has written to the SD
 void sh2_flush(void); int sh2_marked(Sh2 *s, u32 a, u32 v, int size);
 /* mars.c */
 u32 mars_sh_read(Sh2 *s, u32 a, int size); void mars_sh_write(Sh2 *s, u32 a, u32 v, int size);
+int mars_beam(Sh2 *s, int left);          /* with so many cycles left: how many until the picture's state is another one */
 int mars_dreq(Sh2 *s, int c);             /* what waits for this DMA channel, in units */

@@ -158,6 +158,13 @@ static u32 fifo_get(void) { u32 v = m.fifo[0]; if (!m.fifo_n) return 0; for (int
 /* ---- the picture's own registers */
 static int in_line(void) { return (int)(m.now - frame_at) % 1464; }
 static u32 beam;                                  /* the time of who is asking */
+/* An SH-2 below its clock does less in the same time, and the beam goes on meanwhile. Who waits for one place of the line (Cyber Brawl: 70 cycles of it) has to come by there */
+static int clocks[2] = { 256, 256 };
+static u32 beam_at(Sh2 *s, int left) { return s->done + (s->slice - left) * 256 / clocks[s->id]; }
+int mars_beam(Sh2 *s, int left) {
+	int h = (int)(beam_at(s, left) - frame_at) % 1464, n; if (h < 0) h += 1464;
+	n = (h < 1171 ? 1171 : h < 1240 ? 1240 : 1464) - h; n = (n * clocks[s->id] + 255) >> 8; return n < 4 ? 4 : n;
+}
 static u32 vdp_reg(u32 a) {
 	switch (a & 14) {
 	case 0: return m.mode | (md.pal ? 0 : 0x8000); case 2: return m.shift; case 4: return m.fill_len; case 6: return m.fill_at; case 8: return m.fill_val;
@@ -283,7 +290,10 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
-	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { rare(i); asked[i] = m.now; } m.cmd = v & 3; irls(); break;
+	case 2:
+		/* taken back before the SH-2 came to it? On the real thing it had all the time since then for it (Toughman Contest: two lines) */
+		for (int i = 0; i < 2; i++) if (m.booted && m.cmd >> i & ~v >> i & 1 && m.mask[i] & W_CMD) for (int left = main_time() - asked[i]; left > 0 && m.cmd >> i & 1; left -= 60) sh2_run(&sh2[i], 60);
+		for (int i = 0; i < 2; i++) if (v >> i & 1) { rare(i); asked[i] = m.now; } m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
 	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
@@ -312,7 +322,7 @@ int mars_main_write(u32 a, u32 v, int size) {
 /* ---- and the SH-2 */
 static u32 sh16(Sh2 *s, u32 a) {
 	if (a >= 0x4200) return m.cram[a >> 1 & 255];
-	if (a >= 0x4100) { beam = sh2_now(s); return vdp_reg(a); }
+	if (a >= 0x4100) { beam = beam_at(s, s->left + s->hold); return vdp_reg(a); }
 	switch (a & 0x3E) {
 	case 0: return s->ctl; case 4: return m.hcount;
 	case 6: return (m.dreq & 7) | (m.fifo_n == 8 ? 0x8000 : m.fifo_n ? 0 : 0x4000); case 8: case 10: return m.src[a >> 1 & 1]; case 12: case 14: return m.dst[a >> 1 & 1];
@@ -342,12 +352,13 @@ u32 mars_sh_read(Sh2 *s, u32 a, int size) {
 	if (a < 0x4000) {                             /* the boot ROM: only its vectors are of use, and a loop at each */
 		return a < 0x200 ? (a & 2 ? 0x400 : 0) : 0xAFFE;
 	}
+	if (a >> 25 == 2) { u32 v = 0; for (int i = 0; i < size; i++) v = v << 8 | ((u8 *)dram[!m.fs])[(a + i & 0x1FFFF) ^ 1]; return v; }
 	if (a >= 0x4400) return size == 1 ? 0xFF : ~0u;
 	if (size == 4) return sh16(s, a) << 16 | sh16(s, a + 2);
 	u32 v = sh16(s, a & ~1); return size == 2 ? v : a & 1 ? v & 255 : v >> 8;
 }
 void mars_sh_write(Sh2 *s, u32 a, u32 v, int size) {
-	if (a >= 0x04020000 && a < 0x04040000) { over(a, v, size); return; }
+	if (a >> 25 == 2) { if (a & 0x20000) over(a, v, size); else { u8 *d = (u8 *)dram[!m.fs]; a &= 0x1FFFF; for (int i = 0; i < size; i++) d[(a + i & 0x1FFFF) ^ 1] = v >> (size - 1 - i) * 8; } return; }      /* again and again in all of the 32 MB (Toughman Contest counts on it) */
 	if (a < 0x4000 || a >= 0x4400) return;
 	if (size == 4) { sh16w(s, a, v >> 16, 0); sh16w(s, a + 2, v & 0xFFFF, 0); }
 	else if (size == 2) sh16w(s, a, v, 0); else sh16w(s, a & ~1, a & 1 ? v : v << 8, a & 1 ? 0xFF00 : 0xFF);
@@ -372,6 +383,7 @@ static void answered(int r, u32 v) {
 		int ran = 0; answers &= ~b;
 		if (m.booted && mars_clock < 256) for (int left = ((past < 262 * 1464 ? past : 262 * 1464) >> 8) * (256 - mars_clock); left > 0 && mars_comm[r] == mine[r] && !(still(&sh2[0]) & still(&sh2[1])); left -= 400, ran = 1)
 			for (int i = 0; i < 2; i++) if (!still(&sh2[i])) sh2_run(&sh2[i], 400);
+		for (int i = 0; i < 2; i++) { int k = (int)(sh2[i].done - m.now); if (k > 0) sh2_back(&sh2[i], k); }      /* that was not in advance */
 		if (mars_comm[r] != mine[r]) { answers |= b; vain[r] = 0; } else vain[r] += ran;
 	}
 	mine[r] = v; when[r] = now;
@@ -385,7 +397,7 @@ static void run_until(u32 t) {
 	 * their whole clock, for five seconds at the most */
 	int quiet = (int)(m.now - swapped), clock = quiet > 50 * 262 * 1464 && quiet < 350 * 262 * 1464 ? 256 : mars_clock;
 	/* The same after the first command for a while: the 68000 may not ask if the work is done but count the pictures (WWF Raw) */
-	int clocks[2]; for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 || m.now - rush[0] < 24 * 262 * 1464 ? 256 : clock;      /* it also waits for the second SH-2 then */
+	for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 || m.now - rush[0] < 24 * 262 * 1464 ? 256 : clock;      /* it also waits for the second SH-2 then */
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]), least = STEP / 2;
 		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= mars_clock < 64 && !(a | b) ? 4 : 2;      /* who is slow does the same in a longer step */

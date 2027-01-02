@@ -338,7 +338,7 @@ static void leave_to(u32 to, int n, int live) {
 	*mova |= FAR(mova, r); *get_ |= FAR(get_, r); *t |= FAR(t, o - 4); *mov2 |= FAR(mov2, r); *l |= FAR(l, o - 2);
 }
 static void leave_why(u32 pc, int n, int why) {
-	if (why == JS_IDLE) MOVI(0, 13); else { if (n > 127) { ADDI(-127, 13); n -= 127; } if (n) ADDI(-n, 13); }
+	{ if (n > 127) { ADDI(-127, 13); n -= 127; } if (n) ADDI(-n, 13); }
 	literal(pc, 0); literal((u32)(uintptr_t)sh2_leave, 1); E(0x412B); MOVI(why, 1);
 }
 static void put_stubs(void) {
@@ -618,11 +618,11 @@ int sh2_run(Sh2 *s, int cycles) {
 		}
 		else if (why == JS_INTERP) { if (s->level <= (int)SH2_LEVEL(s) && s->left > 0) { sh2_step(s); sh2_stats.stepped++; } }
 		else if (why == JS_IDLE) {
-			sh2_stats.idle++; int left = s->left; s->left = left > 200 ? left - 200 : 0;      /* unknown: again and again, at other places of the line */
+			sh2_stats.idle++; int left = s->left; s->left = 0;
 			for (int i = look[s->pc >> 1 & (LOOK - 1)]; i; i = blocks[i].next) if (blocks[i].pc == s->pc && !blocks[i].dead && (s->pc >> 29 != 6 || blocks[i].cpu == s->id)) {
 				Block *b = blocks + i; if (b->w_base < 0 || b->w_size == 4) break;
 				u32 a = (b->w_base == 18 ? 0 : (&s->r[0])[b->w_base]) + b->w_at; uintptr_t d = s->map[a >> 16].rd; if ((a >> 24 & 31) == 4 || !d && !(a >> 29 < 2 && (a & 0x1FFFFFFF) >= 0x4000 && (a & 0x1FFFFFFF) < 0x4200 && (a & 0x3E) != 0x12 || (a & ~1) == 0xFFFFFE04)) break;
-				a &= ~1; if (!d && (a & 0x1FFFFFFF) == 0x410A) { s->left = left > 40 ? left - 40 : 0; break; }      /* changes within each line: sh2spin.c knows which bits matter */
+				a &= ~1; if (!d && (a & 0x1FFFFFFF) == 0x410A) { int n = mars_beam(s, left); s->left = left > n ? left - n : 0; break; }      /* changes within each line: on to where it does. sh2spin.c knows which bits matter */
 				s->left = 0; if (!d && comm(a, 2)) { s->wait = (u16 *)(uintptr_t)comm(a, 2); s->waits = 1; s->wait_value = *s->wait; break; }
 				s->waits = d ? 1 : 2; s->wait = (u16 *)(d + a); s->wait_at = a; s->wait_value = d ? *s->wait : sh2_r16(s, a); break;
 			}
