@@ -25,8 +25,9 @@ NAME = "PS2"
 FOLDER = os.path.join(RESOURCES, "ps2")
 NOTE = b"PS2 homebrew for Dreamcast. Do not distribute programs without permission of their authors.\r\n"
 MOST = 200                                      # programs in the menu, see ps2/sys/main.c
-LARGEST = 1 << 30
+LARGEST = 9 << 30                               # an image: two layers of a DVD. What is empty or a film need not go on the disc
 SECTOR = 2048
+ROOM = (image.GD_END - image.GD_START - 4096) * SECTOR
 SOURCES = {".c", ".h", ".o", ".a", ".s", ".cpp", ".ps2sdk", ".git", ".bak"}    # what programs never read
 
 
@@ -170,10 +171,15 @@ def collect(program: Program, work: str, alone: bool = False, films: str = "own"
         if films != "original":
             short, table = os.path.join(work, "DISC.ISO"), os.path.join(work, "DISC.MAP")
             n, before, after = ps2films.shrink(program.path, short, table, step, films == "own")
+            if films == "own" and n and after > ROOM:
+                line(tr("{}: no room for the films, so they are cut", program.title))
+                films = "short"
+                n, before, after = ps2films.shrink(program.path, short, table, step)
             if films == "own":
-                if not n:
+                if not n and before - after < 32 << 20:
                     return {"DISC.ISO": program.path}, program.member
-                line(tr("{}: {} films for the player of the emulator", program.title, n))
+                if n:
+                    line(tr("{}: {} films for the player of the emulator", program.title, n))
             else:
                 line(tr("{}: {} films cut, {} MB instead of {} MB", program.title, n, -(-after >> 20), -(-before >> 20)))
             return {"DISC.ISO": short, "DISC.MAP": table}, program.member
@@ -278,9 +284,11 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
             except ValueError as e:
                 if "too much data" not in str(e):
                     raise
+                large = tr("These programs are too large for a Dreamcast disc. Choose fewer, or leave out the films.") if fmt == "gdi" \
+                    else tr("These programs are too large for a CD-R. A GDI image has room for more, or choose fewer.")
                 if fmt == formats[-1] and not made:
-                    raise DataError(tr("These programs are too large for a CD-R. A GDI image has room for more, or choose fewer."))
-                line(tr("These programs are too large for a CD-R. A GDI image has room for more, or choose fewer."))
+                    raise DataError(large)
+                line(large)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     progress(1, tr("Done"))

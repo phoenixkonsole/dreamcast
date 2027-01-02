@@ -76,6 +76,9 @@ GERMAN = {
     "Leave everything as it is": "Alles lassen, wie es ist",
     "The program decodes its films itself. That is slow.": "Das Programm entpackt seine Filme selbst. Das ist langsam.",
     "Leave out films": "Filme weglassen",
+    "{}: no room for the films, so they are cut": "{}: kein Platz für die Filme, sie werden gekürzt",
+    "These programs are too large for a Dreamcast disc. Choose fewer, or leave out the films.":
+        "Diese Programme sind zu groß für eine Disc der Dreamcast. Wähle weniger aus oder lass die Filme weg.",
     "ISO images become smaller: each film ends after half a second.": "ISO-Images werden kleiner: Jeder Film endet nach einer halben Sekunde.",
     "PS2 program: {}, {} files": "PS2-Programm: {}, {} Dateien",
     "Only the program itself is taken. If it needs the files beside it, choose its folder.":

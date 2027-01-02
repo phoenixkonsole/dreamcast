@@ -48,6 +48,19 @@ static int try_(int k, int rounds) {
 	}
 	return did;
 }
+/* what unpacks: the same, with random pieces. kind: where it has its registers */
+static u64 *bw; static u32 bn, bi; static void bits(u32 v, u32 n) { const u32 s = 64 - bn; if (n <= s) { bw[bi] |= (u64)v << bn; bn += n; return; } const u32 r = n - s; if (s) bw[bi] |= (u64)(v >> r) << bn; bw[++bi] = v & ((1u << r) - 1); bn = r; }
+static void till_end(void) { for (int i = 0; i < 3000000 && cpu.pc != CODE + 124; i++) { cpu.left = 1; ee_run(); } }
+static int try_unpack(int k, int second) {
+	static const u8 reg[2][9] = { { t3, t5, t4, t8, t9, a1, a2, t2, t6 }, { s4, s3, t0, s7, s6, s1, s5, t2, t1 } }; const u8 *r = reg[second]; const u32 near = 4 + rnd(9), more = 2 + rnd(6), want = 2 + rnd(3000); u8 *d = at(DATA);
+	memset(first, 0, SIZE); bw = (u64 *)(first + 0x20000); bn = bi = 0; u32 made = 0; const u32 start = DATA + 0x100 + rnd(16);
+	while (made < want) { if (!made || rnd(2)) { bits(1, 1); bits(rnd(256), 8); made++; } else { u32 m = 2 + rnd(1u << more), b = 1 + rnd(made < 1u << near ? made : 1u << near); if (m > want - made) { m = want - made; if (m < 2) continue; } bits(0, 1); bits(b - 1, near); bits(m - 2, more); made += m; } }
+	memset(&cpu, 0, sizeof cpu); for (int i = 1; i < 32; i++) set32(i, rnd(1 << 20)); cpu.wide = 1; set32(r[0], start); set32(r[1], want); set32(r[2], more << 8 | near); set32(r[3], 0); set32(r[4], 0); set32(r[5], bi + 9); set32(r[6], DATA + 0x20000); set32(r[7], start); set32(r[8], 64);
+	cpu.pc = CODE; begin = cpu; memcpy(d, first, SIZE); till_end(); end = cpu; memcpy(other, d, SIZE); int did = 0;
+	memcpy(d, first, SIZE); cpu = begin; for (int i = 0; i < 40; i++) { cpu.left = 1 + rnd(4000); const s32 was = cpu.left; native_run(k); did += was - cpu.left; for (int j = 0; j < 20 && cpu.pc < CODE + 124; j++) { cpu.left = 1; ee_run(); } while (cpu.pc != CODE && cpu.pc != CODE + 124) { cpu.left = 1; ee_run(); } if (cpu.pc != CODE) break; } till_end();
+	cpu.left = end.left; cpu.wide = end.wide; cpu.cop0[C0_COUNT] = end.cop0[C0_COUNT]; if (memcmp(&cpu, &end, sizeof cpu) || memcmp(other, d, SIZE) || cpu.lo[r[1]]) { printf("unpacking: wrong, %u bytes, left %d %d\n", want, cpu.lo[r[1]], end.lo[r[1]]); return -1; }
+	return did;
+}
 int main(int n, char **v) {
 #ifdef JIT
 	mmap((void *)CODE, 0x200000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
@@ -58,7 +71,13 @@ int main(int n, char **v) {
 	for (int i = 1; i < n; i++) {
 		FILE *f = fopen(v[i], "rb"); if (!f) continue; static u32 code[0x80000]; const int words = (int)fread(code, 4, 0x80000, f); fclose(f);
 		for (int p = 0; p + 64 < words; p++) {
-			u32 *c = (u32 *)at(CODE); memcpy(c, code + p, 4); if (!code[p]) continue; memcpy(c, code + p, 256); const int k = native_loop(CODE); if (!k || seen[k]) continue; seen[k] = 1; kinds++;
+			u32 *c = (u32 *)at(CODE);
+			if (code[p] >> 26 == 3 && p + 300 < words && code[p + 2] == 0x10400007) for (int g = p + 32; g < p + 300; g++) {      /* the function is not far behind it */
+				memcpy(c, code + p, 31 * 4); c[30] = 0; memcpy(c + 64, code + g, 24 * 4); for (int i = 0; i < 30; i++) if (c[i] >> 26 == 3) c[i] = 3u << 26 | (CODE + 256) >> 2;
+				c[30] = code[p + 30]; const int k = native_unpack(CODE); if (!k || seen[40 + k % 10]) continue; seen[40 + k % 10] = 1; kinds++; int wrong = 0; long did = 0; for (int t = 0; t < 400 && wrong < 2; t++) { const int r = try_unpack(k, k % 10 - 1); if (r < 0) { wrong++; bad++; } else did += r; }
+				printf("unpacking %d: %s, %ld\n", k, wrong ? "WRONG" : "right", did); break;
+			}
+			memcpy(c, code + p, 4); if (!code[p]) continue; memcpy(c, code + p, 256); const int k = native_loop(CODE); if (!k || seen[k]) continue; seen[k] = 1; kinds++;
 			long did = 0, could = 0; int wrong = 0; for (int t = 0; t < 400 && wrong < 2; t++) { const int rounds = 1 + rnd(20), r = try_(k, rounds); if (r < 0) { wrong++; bad++; } else { did += r; could += rounds - 1; } }
 			printf("loop %2d (%2d instructions): %s, %ld of %ld rounds here\n", k, native_length(k), wrong ? "WRONG" : "right", did, could);
 		}

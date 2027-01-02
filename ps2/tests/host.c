@@ -96,9 +96,14 @@ int snd_stream(int hz, int bits, int ch) { s_hz = hz; s_bits = bits; s_ch = ch; 
 int snd_queued(void) { s_play(); return s_queued; } int snd_room(void) { if (film_on) return 20480; s_play(); return s_hz ? 20480 - s_queued : 20480; }
 int snd_write(const void *s, int n) { int r = snd_room(); if (n > r) n = r; if (!wav) { char p[600]; snprintf(p, sizeof p, "%s/sound.raw", outdir); wav = fopen(p, "wb"); } if (wav) fwrite(s, 1, n, wav); s_queued += n; s_bytes += n; return n; }
 void snd_stop(void) { s_hz = 0; } void snd_volume(int p) { (void)p; }
-static u64 v_end[48]; static int v_count;
-void voice_play(int v, const Voice *p) { v_count++; v_end[v] = p->hz ? now() + (u64)(p->size / 16 * 28) * EE_HZ / p->hz : 0; if (p->loop != ~0u) v_end[v] = ~0ull; if (talk) say("voice %d: %05X, %d bytes, %d Hz", v, p->addr, p->size, p->hz); }
-void voice_set(int v, const Voice *p) { (void)v; (void)p; } void voice_off(int v) { v_end[v] = 0; } int voice_busy(int v) { return now() < v_end[v]; } u32 voice_at(int v) { (void)v; return 0; }
+static struct { Voice v; u64 from, end; } voice[48]; static int v_count;       /* as sys/sound.c does it, but silent */
+int voice_busy(int v) { return now() < voice[v].end; } void voice_off(int v) { voice[v].end = 0; }
+void voice_play(int v, const Voice *p) {
+	v_count++; voice[v].v = *p; voice[v].from = now(); voice[v].end = !p->hz || p->loop != ~0u ? ~0ull : now() + (u64)(p->size / 16 * 28) * EE_HZ / p->hz;
+	if (talk) say("voice %d: %05X, %d bytes, %d Hz", v, p->addr, p->size, p->hz);
+}
+void voice_set(int v, const Voice *p) { if (!voice_busy(v) || p->hz <= 0) return; if (!voice[v].v.hz) { Voice n = voice[v].v; n.hz = p->hz; voice_play(v, &n); } else voice[v].v.hz = p->hz; }
+u32 voice_at(int v) { const Voice *p = &voice[v].v; if (!voice_busy(v)) return p->addr + p->size; return p->addr + (u32)((now() - voice[v].from) * p->hz / EE_HZ / 28 * 16 % p->size); }
 
 /* ---- the picture: the rules of the PowerVR, point by point */
 #define TEX_MAX 2048

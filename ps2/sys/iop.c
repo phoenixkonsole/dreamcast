@@ -189,7 +189,7 @@ static void srv_pad(u32 fn, u32 *d, u32 size) {
 	case 9: d[3] = 0x3FFFF; break; case 0xA: pad[i].press = (want & 0xFFF) == 0xFFF; pad_write(i); d[3] = d[4] = 1; break; case 0xB: d[3] = 1; break;
 	case 0xC: d[3] = 2; break; case 0xD: d[3] = 1; break;
 	case 0xE: pad[i].area = 0; d[3] = 1; break; case 0xF: pad[0].area = pad[1].area = 0; d[3] = 1; break;
-	case 0x10: pad_stat = d[4]; { u32 o[32] = { 1, 1, 1 }; ee_copy(pad_stat, o, 128); ee_copy(pad_stat + 128, o, 128); } d[3] = 1; break;
+	case 0x10: pad_stat = d[4]; if (pad_stat) { u32 o[32] = { 1, 1, 1 }; ee_copy(pad_stat, o, 128); ee_copy(pad_stat + 128, o, 128); } d[3] = 1; break;
 	case 0x12: d[3] = 0x400; break;
 	case 0x80: case 0x81: d[5] = 0; break;
 	case 0x82: { static const u16 table[2] = { 4, 7 }; u32 what = want, k = d[4]; d[5] = !pads[i].there ? 0 : what == 1 ? pad[i].mode : what == 2 ? pad[i].mode : what == 3 ? (pad[i].mode == 7) : k == ~0u ? 2 : k < 2 ? table[k] : 0; } break;

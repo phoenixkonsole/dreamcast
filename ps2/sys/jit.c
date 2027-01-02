@@ -155,8 +155,9 @@ static void jump_code(u32 pc) {                     /* a jump that can be joined
 }
 /* pc -1: the address is in C_PC, which nobody else uses within a block */
 int jit_exact;                                      /* for random programs: they do not care about the rules of compilers */
+static u32 odd;                                     /* but these are used otherwise: see expects() */
 static void settle(u32 pc, u32 dead) {
-	if (jit_exact) dead = 0;
+	if (jit_exact) dead = 0; dead &= ~odd;
 	write_back(~0u); f_back(~0u); acc_back(); mac_store(); base_reg = -1;
 	if (wide_mode) { hi_sign(~q.wide); return; }
 	const u32 m = q.wide & ~dead & ~1u; if (!m) return;
@@ -266,24 +267,36 @@ static void look(Ins *i) {
 }
 static const u32 *code_of(u32 pc) { return pc & 3 || pc < 0x1000 || (pc >= RAM_SIZE * 2 && pc - IOP_AT >= 0x200000) ? NULL : (const u32 *)at(pc); }
 
+/* code that no compiler has made hands things over in registers that nobody should look at, and back in them */
+static void expects(u32 pc) {
+	u32 set = 0; const u32 may = DEAD_CALL & 0x0300C000;
+	for (int k = 0; k < 20; k++, pc += 4) {
+		Ins i; const u8 *p = at(pc); if (!p) return; i.op = *(const u32 *)p; look(&i); const int c = i.op >> 26;
+		if (c != 31 && c != 63 && c != 43) odd |= i.r & ~set & may; set |= i.w; if (i.k == K_END || i.k == K_REG || i.k == K_JUMP) return;
+	}
+}
 /* ---- memory */
 static u32 watch_pc; static const u16 *watch;       /* jit_fault() looks for the instruction at this place */
 static int soon_again(int i, int rs) { for (int n = i + 1; n < i + 3 && n < nins; n++) if (ins[n].flags & I_MEM && (ins[n].op >> 21 & 31) == (u32)rs) return 1; return 0; }
+/* The second processor's programs also use addresses from 0x80000000 on, which are the same memory without the cache. Here those are the
+ * hardware of the Dreamcast, and nothing fails when they are read: so the top bits have to go. The stack is never there */
+static int far_too(int i, int rs) { return ins[i].pc - IOP_AT < 0x200000 && rs && rs != 29 && !is_const(rs); }
 /* the address for 'span' bytes from rs + k on: a register, and what has to be added (0 to 60) */
 static int address(int i, int rs, s32 k, int span, int any, int *d) {
-	(void)i; if (is_const(rs)) { k += value(rs); rs = 0; }
+	const int bare = far_too(i, rs); if (is_const(rs)) { k += value(rs); rs = 0; if ((u32)k >> 30 == 2) k &= 0x1FFFFFFF; }
 	u32 more = (u32)(k - base_k); if (base_reg == rs && more <= (any ? 64u - span : 0) && !(more & 3)) { *d = more; return 3; }
 	if (rs) {
-		int h = host[rs]; if (h >= 0) { use(rs, h); if (k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { *d = k; return h; } }
-		if (h < 0) { lo_load(rs, 3); if (k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { base_reg = rs; base_k = 0; *d = k; return 3; } h = 3; }
+		int h = host[rs]; if (h >= 0) { use(rs, h); if (!bare && k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { *d = k; return h; } }
+		if (h < 0) { lo_load(rs, 3); if (!bare && k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { base_reg = rs; base_k = 0; *d = k; return 3; } h = 3; }
 		if (k >= -128 && k < 128) { if (h != 3) MOV(h, 3); ADDI(k, 3); } else if (h == 3) { constant(k, 0); ADD(0, 3); } else { constant(k, 3); ADD(h, 3); }
+		if (bare) { constant(0x1FFFFFFF, 0); AND(0, 3); }
 	} else constant(k, 3);
 	base_reg = rs; base_k = k; *d = 0; return 3;
 }
 static void access(int i, int size, int store, int fp, int n) {        /* one value. n: the host register */
 	u32 op = ins[i].op; int rs = RS, d; s32 k = IMM, ready = is_const(rs) ? base_reg == 0 && (u32)(k + value(rs) - base_k) <= 60 : base_reg == rs && (u32)(k - base_k) <= 60;
 	const int sz = size == 4 ? 2 : size == 2 ? 1 : 0;
-	if (!is_const(rs) && host[rs] >= 0 && k >= -128 && k < 128 && k && !ready && (size < 4 || fp || k < 0 || k > 60) && !(size == 4 && !fp && soon_again(i, rs))) {
+	if (!is_const(rs) && !far_too(i, rs) && host[rs] >= 0 && k >= -128 && k < 128 && k && !ready && (size < 4 || fp || k < 0 || k > 60) && !(size == 4 && !fp && soon_again(i, rs))) {
 		int h = use(rs, 3); MOVI(k, 0);               /* with r0 */
 		if (fp) E(store ? 0xF007 | h << 8 | n << 4 : 0xF006 | n << 8 | h << 4); else E(store ? 0x0004 | sz | h << 8 | n << 4 : 0x000C | sz | n << 8 | h << 4);
 		return;
@@ -604,7 +617,7 @@ static void loop_back(void) {                       /* from the end of a loop to
 }
 static void const_out(void) { EACH(r, q.konst & q.dirty & ~1u) if (host[r] < 0) { constant(q.val[r], 2); lo_store(2, r); q.dirty &= ~BIT(r); } }        /* what has no place must be in memory in a loop */
 static u16 *build(u32 pc, int most) {
-	scan(pc, most); allocate(); memset(&q, 0, sizeof q); nlit = nouts = 0; base_reg = -1; T_(); const int known = loop_pc && !jit_plain ? native_loop(pc) : 0; if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
+	scan(pc, most); allocate(); memset(&q, 0, sizeof q); nlit = nouts = 0; base_reg = -1; T_(); int known = loop_pc && !jit_plain ? native_loop(pc) : 0; if (!known && !jit_plain) known = native_unpack(pc); if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	while ((uintptr_t)o & 31) NOP();
 	u16 *begin = o; CMPPL(12); out(0, pc, X_ENTRY, -1);
 	if (known) { constant(known, 4); call_c(native_run); jit_stats.native++; }        /* everything is in memory here */
@@ -629,7 +642,7 @@ static u16 *build(u32 pc, int most) {
 		}
 		if (n->k == K_JUMP) {
 			q.cycles += 2; if (c == 3) set_const(31, back); translate(i + 1); i++; if (i + 1 < nins || fall_pc != 1) continue;
-			room(110); if (to == loop_pc && loop_pc && !(q.wide & ~1u)) { const_out(); loop_back(); } else leave(to, c == 3 ? DEAD_CALL : 0); ended = 1; break;
+			room(110); if (to == loop_pc && loop_pc && !(q.wide & ~1u)) { const_out(); loop_back(); } else { if (c == 3 && q.wide & ~1u) expects(to); leave(to, c == 3 ? DEAD_CALL : 0); } ended = 1; break;
 		}
 		/* a condition. What lies behind the jump is done before it, where that makes no difference */
 		const int maybe = (c >= 20 && c < 24) || ((c == 1 || c == 17) && op >> 17 & 1), link = c == 1 && op >> 20 & 1; const int free_ = !maybe && !(s->w & n->r & ~1u) && !(c == 17 && s->op >> 26 == 17 && (s->op >> 21 & 31) >= 6); int want;

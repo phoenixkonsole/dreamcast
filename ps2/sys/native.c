@@ -88,6 +88,37 @@ static int f_sound(const Loop *l) {
 	set32(a0, cpu.lo[a0] - n * 16); set32(a1, cpu.lo[a1] + n * 64); set32(a2, cpu.lo[a2] + n * 32); return n;
 }
 
+/* ---- what was packed for the disc: bits, the lowest first, say whether a byte follows or a piece of what is there already. A game of Namco has it
+ * twice, in front and for the time that is left, so the registers differ. Until the last of it all is done here */
+typedef struct Pack { u32 sum; u8 out, left, param, bits, count, words, in, base, from; } Pack;
+#define PACK 30                                     /* instructions of the loop, and of the function that gets the bits */
+#define BITS 20
+static u64 bits_; static u32 count_, words_; static const u32 *in_;
+static inline u32 some(u32 n) {
+	if (likely(n <= count_)) { const u32 v = (u32)bits_ & ((1u << n) - 1); bits_ >>= n; count_ -= n; return v; }
+	const u32 more = n - count_, v = (u32)bits_ << more; bits_ = in_[0] | (u64)in_[1] << 32; in_ += 2; words_--; count_ = 64 - more; const u32 w = (u32)bits_ & ((1u << more) - 1); bits_ >>= more; return v | w;
+}
+static void unpack(const Pack *p) {
+	u32 out = cpu.lo[p->out]; s32 left = cpu.lo[p->left]; const u32 first = out, base = cpu.lo[p->base], near = cpu.lo[p->param] & 255, more = cpu.lo[p->param] >> 8; words_ = cpu.lo[p->words]; count_ = cpu.lo[p->count];
+	const u32 in = cpu.lo[p->in]; if (!cpu.wide || left <= 0 || left > (s32)RAM_SIZE || words_ < 4 || words_ > RAM_SIZE / 8 || count_ > 64 || !near || !more || near > 20 || more > 20 || in & 7 || base < 0x10000 || out < base || out + left > RAM_SIZE || in < 0x10000 || in + words_ * 8 > RAM_SIZE) return;
+	bits_ = cpu.lo[p->bits] | (u64)cpu.hi[p->bits] << 32; in_ = (const u32 *)at(in); u8 *o = at(out); const u32 *from = in_;
+	u32 last = 0, last_out = 0;
+	while (words_ >= 4 && cpu.left > 0) {
+		const u64 b = bits_; const u32 c = count_, w = words_; const u32 *const i = in_;
+		if (some(1)) { if (left < 2) { bits_ = b; count_ = c; words_ = w; in_ = i; break; } *o++ = some(8); left--; cpu.left -= 24; continue; }
+		const u32 back = some(near) + 1; s32 n = some(more) + 2; if (n >= left || back > out + (u32)(o - (u8 *)at(out)) - base) { bits_ = b; count_ = c; words_ = w; in_ = i; break; }
+		left -= n; cpu.left -= 32 + n; const u8 *q = o - back; do *o++ = *q++; while (--n); last = back; last_out = o - (u8 *)at(first);
+	}
+	out += o - (u8 *)at(out); if (out == first) return; if (last) { set32(t7, last); set32(p->from, first + last_out - last); } set32(p->out, out); set32(p->left, left); set32(p->count, count_); set32(p->words, words_); set32(p->in, in + (u32)((const u8 *)in_ - (const u8 *)from)); cpu.lo[p->bits] = (u32)bits_; cpu.hi[p->bits] = bits_ >> 32;
+}
+static const Pack packs[] = { { 0x8BBE4314, t3, t5, t4, t8, t9, a1, a2, t2, a0 }, { 0x66A7C824, s4, s3, t0, s7, s6, s1, s5, t2, t4 } };
+#define PACKS 100                                   /* their numbers begin behind this */
+int native_unpack(u32 pc) {
+	const u32 *p = (const u32 *)at(pc), *g; if (!p || *p >> 26 != 3 || !at(pc + PACK * 4) || p[2] != 0x10400007 || !(g = (const u32 *)at((*p & 0x3FFFFFF) << 2))) return 0; u32 h = 2166136261u;
+	for (int k = 0; k < PACK + BITS; k++) { u32 x = k < PACK ? p[k] : g[k - PACK]; if (k < PACK && x >> 26 == 3) { if (x != *p) return 0; x = 3u << 26; } h = (h ^ x) * 16777619u; h ^= h >> 15; }
+	for (u32 i = 0; i < sizeof packs / sizeof *packs; i++) if (packs[i].sum == h) return PACKS + 1 + i; return 0;
+}
+
 static const Loop loops[] = {
 	{ 0x78A80000, 17, 0xC072CC83, f_clip, 1 }, { 0x78A80000, 12, 0x3687BB47, f_clip, 0 },
 	{ 0x78A80000, 12, 0xBD094D4A, f_move, WIDE, t4, t3, 1 }, { 0xDCA80000, 11, 0xA9D1CC49, f_move, 0, t4, t3, 1 },
@@ -108,4 +139,4 @@ int native_loop(u32 pc) {
 	return 0;
 }
 int native_length(int i) { return loops[i - 1].n; }
-void native_run(u32 i) { const Loop *l = &loops[i - 1]; cpu.left -= l->f(l) * (s32)l->n; }
+void native_run(u32 i) { if (i > PACKS) { unpack(&packs[i - PACKS - 1]); return; } const Loop *l = &loops[i - 1]; cpu.left -= l->f(l) * (s32)l->n; }

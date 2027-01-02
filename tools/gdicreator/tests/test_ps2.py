@@ -213,7 +213,29 @@ def test_films(tmp_path, keep):
         assert ps2films.cut_pss(bad) is None and ps2films.cut_ea(bad) is None
 
 
-def test_film_modes(tmp_path):
+@pytest.mark.parametrize("whole, table, lines", [(1, 0, 8), (0, 1, 0)])
+def test_black(whole, table, lines):
+    """pictures of 32 x 32 points, of every kind"""
+    def picture(kind, size, structure=3):
+        flags = structure << 16 | whole << 14 | table << 11
+        return b"\0\0\1\0" + bytes([0, kind << 3 | 7, 255, 248]) + b"\0\0\1\xb5\x8f\xff" + flags.to_bytes(3, "big") + b"\0\0\1\1" + b"xx" * size + b"\0\0\1\2" + b"yy" * size
+    begin = b"\0\0\1\xb3\x02\x00\x20\x13\xff\xff\xe0\x18" + b"\0\0\1\xb5\x14" + bytes([0x42 | lines, 0, 1, 0, 0])
+    film = begin + picture(1, 90) + picture(2, 90) + picture(3, 2) + picture(2, 90) + b"\0\0\1\xb7"
+    out = bytearray(b"--" + film[:50] + b"--" + film[50:] + b"--")
+    ps2films._blacken(out, [(2, 52), (54, len(out) - 2)])
+    got = bytes(out[2:52] + out[54:-2])
+    assert len(got) == len(film) and out[52:54] == out[:2] == out[-2:] == b"--" and b"xx" not in got and b"yy" not in got
+    assert got.startswith(begin) and got.count(b"\0\0\1\0") == 4 and got.count(b"\0\0\1\1") == got.count(b"\0\0\1\2") == 4 and b"\0\0\1\xb7" in got
+    i = got.index(b"\0\0\1\1") + 4
+    want = "000100" + ("11" if whole else "110") + "11111" + "0" + "0001111" + ("0110" if table else "10")
+    assert format(int.from_bytes(got[i:i + 4], "big"), "032b").startswith(want)
+    for other in (begin + picture(1, 90, 1) + b"\0\0\1\xb7", begin + picture(1, 1) + b"\0\0\1\xb7", picture(1, 90)):      # fields, no room, no size
+        out = bytearray(other)
+        ps2films._blacken(out, [(0, len(out))])
+        assert out == other
+
+
+def test_film_modes(tmp_path, monkeypatch):
     film, rest = pss(200), {"SYSTEM.CNF;1": WHOLE["SYSTEM.CNF;1"], "SLES_000.01;1": elf(5)}
     (tmp_path / "Game.iso").write_bytes(iso({**rest, "A.PSS;1": film}))
     (tmp_path / "Plain.iso").write_bytes(iso(rest))
@@ -230,5 +252,9 @@ def test_film_modes(tmp_path):
     assert "Game: 1 films cut, 1 MB instead of 1 MB" in said and not unfold(image_, table)[1] and len(image_) < len(film) // 4
     image_, table, said = made("Game.iso", "--films", "original")
     assert image_ == (tmp_path / "Game.iso").read_bytes() and not table
+    monkeypatch.setattr(ps2, "ROOM", len(film))
+    said = []
+    made_, = ps2.build(str(tmp_path / "Game.iso"), str(tmp_path / "small"), ["gdi"], line=said.append)
+    assert any("no room for the films" in s for s in said) and len(disc(made_)["P001/DISC.ISO"][1]) < len(film) // 4
     image_, table, said = made("Plain.iso")     # nothing for the player in it
     assert image_ == (tmp_path / "Plain.iso").read_bytes() and not table

@@ -64,8 +64,29 @@ static struct Kept { u32 addr, size, aica; int n, step; u32 used; } kept[KEPT]; 
 static struct { int chan; u64 from, until; Voice v; int k; } voice[VOICES];
 u8 *spu_mem(void) { return (u8 *)0x50000000; }       /* pages that are there when they are touched, see main.c */
 static void forget(int i) { if (kept[i].aica) { snd_mem_free(kept[i].aica); kept[i].aica = 0; } }
-void spu_written(u32 from, u32 n) { for (int i = 0; i < KEPT; i++) if (kept[i].aica && kept[i].addr < from + n && kept[i].addr + kept[i].size > from) forget(i); }
 static int playing(int k) { const u64 t = timer_us_gettime64(); for (int v = 0; v < VOICES; v++) if (voice[v].k == k && t < voice[v].until) return 1; return 0; }
+/* unpacks the blocks first to last, which begin at a multiple of 4 * step, so that what comes out begins at 32 bytes; before them some that
+ * are only needed for what the filter remembers */
+static void unpack(u32 addr, u32 to, int step, int first, int last, int before) {
+	static s16 out[1024] __attribute__((aligned(32))); static const s8 f0[5] = { 0, 60, 115, 98, 122 }, f1[5] = { 0, 0, -52, -55, -60 }; s32 a = 0, b = 0; int n = 0, skip = 0;
+	const u8 *s = spu_mem() + addr + (first - before) * 16; to += first * 28 / step * 2;
+	for (int i = -before; i < last - first; i++, s += 16) {
+		const int sh = s[0] & 15, k = s[0] >> 4 > 4 ? 0 : s[0] >> 4, x = f0[k], y = f1[k];
+		for (int j = 0; j < 28; j++) {
+			s32 v = (s32)(s16)((s[2 + j / 2] >> (j & 1) * 4) << 12) >> sh; v += (a * x + b * y) >> 6; v = v > 32767 ? 32767 : v < -32768 ? -32768 : v; b = a; a = v;
+			if (i < 0 || ++skip < step) continue; skip = 0; out[n++] = v; if (n == 1024) { to_aica(to, out, 64); to += 2048; n = 0; }
+		}
+	}
+	if (n) { memset(out + n, 0, 32); to_aica(to, out, (n + 15) / 16); }
+}
+/* the program has written there. What is playing goes on with the new sound: music comes in this way, half a ring at a time */
+void spu_written(u32 from, u32 n) {
+	for (int i = 0; i < KEPT; i++) {
+		struct Kept *k = &kept[i]; if (!k->aica || k->addr >= from + n || k->addr + k->size <= from) continue; if (!playing(i)) { forget(i); continue; }
+		const int group = 4 * k->step, blocks = k->size / 16; int first = from > k->addr ? (from - k->addr) / 16 : 0, last = (from + n - k->addr + 15) / 16; first -= first % group; last += group - 1; last -= last % group; if (last > blocks) last = blocks;
+		unpack(k->addr, k->aica, k->step, first, last, first > 8 ? 8 : first);
+	}
+}
 static int sample(u32 addr, u32 size) {
 	int free_ = -1; for (int i = 0; i < KEPT; i++) { if (kept[i].aica && kept[i].addr == addr && kept[i].size == size) { kept[i].used = ++turn; return i; } if (!kept[i].aica) free_ = i; }
 	const int blocks = size / 16, all = blocks * 28; int step = (all + 65533) / 65534; if (step < 1) step = 1; u32 m;
@@ -74,22 +95,15 @@ static int sample(u32 addr, u32 size) {
 		int old = -1; for (int i = 0; i < KEPT; i++) if (kept[i].aica && !playing(i) && (old < 0 || kept[i].used < kept[old].used)) old = i;
 		if (old >= 0) { forget(old); free_ = old; } else if (free_ >= 0 && step < 8) step *= 2; else return -1;
 	}
-	static s16 out[1024] __attribute__((aligned(32))); static const s8 f0[5] = { 0, 60, 115, 98, 122 }, f1[5] = { 0, 0, -52, -55, -60 }; const u8 *s = spu_mem() + addr; s32 a = 0, b = 0; int n = 0, skip = 0; u32 to = m;
-	for (int i = 0; i < blocks; i++, s += 16) {
-		const int sh = s[0] & 15, k = s[0] >> 4 > 4 ? 0 : s[0] >> 4, x = f0[k], y = f1[k];
-		for (int j = 0; j < 28; j++) {
-			s32 v = (s32)(s16)((s[2 + j / 2] >> (j & 1) * 4) << 12) >> sh; v += (a * x + b * y) >> 6; v = v > 32767 ? 32767 : v < -32768 ? -32768 : v; b = a; a = v;
-			if (++skip < step) continue; skip = 0; out[n++] = v; if (n == 1024) { to_aica(to, out, 64); to += 2048; n = 0; }
-		}
-	}
-	memset(out + n, 0, 32); to_aica(to, out, (n + 31) / 16);
+	unpack(addr, m, step, 0, blocks, 0);
 	kept[free_] = (struct Kept){ addr, size, m, all / step, step, ++turn }; sound_stats.voices++; return free_;
 }
 static int loud(const Voice *p, int *pan) { int l = abs(p->left), r = abs(p->right), m = l > r ? l : r; *pan = l + r ? r * 255 / (l + r) : 128; m = m * 255 / 0x3FFF; return m > 255 ? 255 : m; }
 void voice_off(int v) { if (voice[v].chan >= 0 && timer_us_gettime64() < voice[v].until) command(voice[v].chan, 0, AICA_CH_CMD_STOP, AICA_SM_16BIT, 0, 0, 0, 44100, 0, 0); voice[v].until = 0; voice[v].k = -1; }
 void voice_play(int v, const Voice *p) {
-	if ((unsigned)v >= VOICES || p->hz <= 0 || p->size < 16 || p->addr + p->size > 0x200000) return;
+	if ((unsigned)v >= VOICES || p->hz < 0 || p->size < 16 || p->addr + p->size > 0x200000) return;
 	if (voice[v].chan < 0 && (voice[v].chan = snd_sfx_chn_alloc()) < 0) return; voice_off(v);
+	if (!p->hz) { voice[v].v = *p; voice[v].until = ~0ull; return; }        /* stands at its beginning until it gets a pitch, see voice_set() */
 	int k = sample(p->addr, p->size), pan; if (k < 0) return; const int vol = loud(p, &pan), loop = p->loop != ~0u;
 	u32 from = loop ? (p->loop >= p->addr ? p->loop - p->addr : p->loop) / 16 * 28 / kept[k].step : 0; if (from >= (u32)kept[k].n) from = 0;
 	voice[v].k = k; voice[v].v = *p; voice[v].from = timer_us_gettime64(); voice[v].until = loop ? ~0ull : voice[v].from + (u64)(p->size / 16 * 28) * 1000000 / p->hz;
@@ -97,6 +111,7 @@ void voice_play(int v, const Voice *p) {
 }
 void voice_set(int v, const Voice *p) {
 	if ((unsigned)v >= VOICES || !voice_busy(v)) return; Voice *o = &voice[v].v; if (o->hz == p->hz && o->left == p->left && o->right == p->right) return; int pan, vol = loud(p, &pan); if (p->hz > 0) o->hz = p->hz; o->left = p->left; o->right = p->right;
+	if (voice[v].k < 0) { if (o->hz) { const Voice now_ = *o; voice_play(v, &now_); } return; }
 	command(voice[v].chan, 0, AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_VOL | AICA_CH_UPDATE_SET_PAN | AICA_CH_UPDATE_SET_FREQ, AICA_SM_16BIT, 0, 0, 0, o->hz / kept[voice[v].k].step, vol, pan);
 }
 int voice_busy(int v) { return timer_us_gettime64() < voice[v].until; }

@@ -113,7 +113,7 @@ void kernel_after(u32 cycles, void (*f)(u32), u32 x);    /* later */
 int elf_load(const char *name, u32 *entry, u32 *gp); int elf_load_mem(const u8 *p, u32 n, u32 *entry, u32 *gp);
 
 /* ---- loops of well known libraries, as finished code: native.c */
-int native_loop(u32 pc); int native_length(int i); void native_run(u32 i);
+int native_loop(u32 pc); int native_unpack(u32 pc); int native_length(int i); void native_run(u32 i);
 
 /* ---- the second processor: iop.c, sound.c (platform) */
 void iop_reset(void); u32 iop_dma(u32 list, int n); u32 iop_reg(int r); void iop_reg_set(int r, u32 v); void iop_frame(void);

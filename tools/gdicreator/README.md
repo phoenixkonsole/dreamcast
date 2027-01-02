@@ -490,15 +490,19 @@ After changes: `make -C nintendont creator`.
 
 ### PlayStation 2
 
-An emulator for small homebrew and demos of the PS2, without a BIOS. Give it a program (`.elf`), a ZIP, an image of a disc (`.iso`, up to 1 GB) or a
+An emulator for small homebrew and demos of the PS2, without a BIOS. Give it a program (`.elf`), a ZIP, an image of a disc (`.iso`) or a
 folder with them. Files beside a program come along. With more than one the disc starts with a list.
 
 Games from the shop do not run: the Dreamcast has half the memory and far less power. Memory that is not in use waits packed in the video memory, so
 that programs with more than 12 MB can run. What was measured, in Flycast only, is in [ps2/README.md](../../ps2/README.md) (German). Only pass on
 discs with programs that you may pass on.
 
+Films of Sony and Electronic Arts in an image: `--films own` (the default) lets the emulator play them itself at full speed, `short` leaves them out, which
+makes the disc much smaller, and `original` leaves the image as it is.
+
 ```sh
 python tools/gdicreator/gdicreator.py FOLDER_OR_FILE --ps2 OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py DISC.iso --ps2 OUTPUT --gdi --films short
 python tools/gdicreator/gdicreator.py FOLDER --ps2 OUTPUT --cdi --maps "Title 1,Title 2"
 ```
 
@@ -1176,15 +1180,19 @@ Nach Änderungen: `make -C nintendont creator`.
 
 ### PlayStation 2
 
-Ein Emulator für kleine Homebrew und Demos der PS2, ohne BIOS. Gib ihm ein Programm (`.elf`), eine ZIP-Datei, das Image einer Disc (`.iso`, bis 1 GB)
+Ein Emulator für kleine Homebrew und Demos der PS2, ohne BIOS. Gib ihm ein Programm (`.elf`), eine ZIP-Datei, das Image einer Disc (`.iso`)
 oder einen Ordner damit. Dateien neben einem Programm kommen mit. Bei mehreren beginnt die Disc mit einer Liste.
 
 Spiele aus dem Laden laufen nicht: Die Dreamcast hat halb so viel Speicher und viel weniger Leistung. Speicher, den gerade niemand braucht, liegt
 gepackt im Videospeicher, damit auch Programme mit mehr als 12 MB laufen können. Was gemessen wurde, nur in Flycast, steht in
 [ps2/README.md](../../ps2/README.md). Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
 
+Filme von Sony und Electronic Arts in einem Image: Mit `--films own` (Vorgabe) spielt der Emulator sie selbst in vollem Tempo, `short` lässt sie weg, das macht
+die Disc viel kleiner, und `original` lässt das Image, wie es ist.
+
 ```sh
 python tools/gdicreator/gdicreator.py ORDNER_ODER_DATEI --ps2 ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py DISC.iso --ps2 ZIEL --gdi --films short
 python tools/gdicreator/gdicreator.py ORDNER --ps2 ZIEL --cdi --maps "Titel 1,Titel 2"
 ```
 

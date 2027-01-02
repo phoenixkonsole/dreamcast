@@ -7,7 +7,7 @@ what nobody needs is not stored. DISC.MAP says where the rest is, all in words o
 sectors of the whole image, how many films, for each part its first sector, its length and its place in DISC.ISO, and for
 each film the same with its length in bytes. What is in no part is full of zeros. The emulator reads it in ps2/sys/origin.c.
 
-A film is not taken away but cut: its first pictures stay, with a proper end. A game that plays it goes on at once. Known
+A film is not taken away but cut: its first pictures stay, but black, with a proper end. A game that plays it goes on at once. Known
 are films of Sony (PSS: MPEG-2 with sound) and of Electronic Arts (MPC). Others stay as they are. Either that is all, or the
 whole film lies behind the image: then the emulator plays it, at full speed, when the game begins to read it (ps2/sys/film.c).
 """
@@ -43,11 +43,69 @@ def _packets(data: bytes):
             i += 4
 
 
+def _bits(text: str) -> bytes:
+    return int(text.ljust(-(-len(text) // 8) * 8, "0"), 2).to_bytes(-(-len(text) // 8), "big")
+
+
+def _black(wide: int, high: int, kind: int, ext: bytes) -> list[bytes] | None:
+    """the slices of a black picture. kind 1 stands for itself, 2 and 3 are the same as the picture before. ext: what its header says"""
+    flags = int.from_bytes(ext[2:5], "big")
+    precision, structure, whole, hidden, table = flags >> 18 & 3, flags >> 16 & 3, flags >> 14 & 1, flags >> 13 & 1, flags >> 11 & 1
+    if kind not in (1, 2, 3) or structure != 3 or hidden or precision == 3:
+        return None
+    if kind == 1:
+        end, size = "0110" if table else "10", 7 + precision
+        rest = ("11" if whole else "110"), ("100" + end) * 3 + ("00" + end) * 2      # no other brightness than the block before, no colour
+        first = "1" * (size - 2) + "0" + format((1 << size) - 1 - (112 << precision), "0%db" % size) + end
+        line = rest[0] + first + rest[1] + (rest[0] + "100" + end + rest[1]) * (wide - 1)
+    else:
+        line = ("1" + ("001" if kind == 2 else "0010") + ("" if whole else "10") + "11") * wide      # it has not moved
+    line = _bits("000100" + line)
+    return [b"\0\0\1" + bytes([row + 1]) + line for row in range(high)]
+
+
+def _blacken(out: bytearray, places: list[tuple[int, int]]) -> None:
+    """Makes the pictures black that are there, in MPEG-2 at the places (begin, end) in out: a game shows the last one until it has
+    something else, and when the emulator has played the film nobody wants to see its beginning again. Or leaves all as it was"""
+    film = b"".join(out[a:b] for a, b in places)
+    new, wide, high, done = bytearray(), 0, 0, 0
+    marks = [(m.start(), film[m.start() + 3]) for m in re.finditer(b"\0\0\1[\0-\xff]", film, re.S)]
+    kind, ext, slices = 0, None, None
+    for at, code in marks + [(len(film), 0xB7)]:
+        if 1 <= code <= 0xAF:
+            if slices is None:
+                slices = at
+            continue
+        if slices is not None:                  # the end of a picture
+            black = _black(wide, high, kind, ext) if ext and wide else None
+            if black is None:
+                return
+            new += film[done:slices] + b"".join(black[:-1])
+            new += bytes(max(at - len(new) - len(black[-1]), 0)) + black[-1]       # behind the last line some games wait for more
+            done, slices, ext = at, None, None
+        if code == 0xB3 and at + 7 <= len(film):
+            size = int.from_bytes(film[at + 4:at + 7], "big")
+            wide, high = (size >> 12) + 15 >> 4, (size & 4095) + 15 >> 4
+        elif code == 0xB5 and at + 9 <= len(film):
+            if film[at + 4] >> 4 == 1 and not film[at + 5] & 8:                     # with lines in between: always an even number
+                high += high & 1
+            elif film[at + 4] >> 4 == 8:
+                ext = film[at + 4:at + 9]
+        elif code == 0 and at + 6 <= len(film):
+            kind = film[at + 5] >> 3 & 7
+    new += film[done:]
+    if len(new.rstrip(b"\0")) > len(film):
+        return                                  # no room
+    new = new[:len(film)]
+    for a, b in places:
+        out[a:b], new = new[:b - a], new[b - a:]
+
+
 def cut_pss(data: bytes) -> bytes | None:
     """the first pictures of a film of Sony. data: its beginning"""
     if data[:5] != b"\0\0\1\xba\x44":
         return None
-    out, pictures, sound, place = bytearray(), 0, 0, None
+    out, pictures, sound, place, films = bytearray(), 0, 0, None, []
     for i, kind, n in _packets(data):
         if kind == 0xB9:
             return None                         # it is that short already
@@ -63,10 +121,13 @@ def cut_pss(data: bytes) -> bytes | None:
                     if at + 4 > n:
                         return None
                     part[at:] = b"\0\0\1\xb7".ljust(n - at, b"\0")
+                    films.append((len(out) + start, len(out) + n))
                     out += part + b"\0\0\1\xb9"
+                    _blacken(out, films)
                     if place is not None:       # the sound says how long it is
                         struct.pack_into("<I", out, place, sound)
                     return bytes(out)
+            films.append((len(out) + start, len(out) + n))
         elif kind == 0xBD:
             start += 4                          # the number of the track
             if place is None and part[start:start + 4] == b"SShd":
@@ -83,7 +144,7 @@ def cut_ea(data: bytes) -> bytes | None:
     """the same of Electronic Arts: pieces with a name and a length"""
     if data[:4] != b"SCHl":
         return None
-    out, pictures, pieces, samples, count, film = bytearray(), 0, 0, 0, None, False
+    out, pictures, pieces, samples, count, films = bytearray(), 0, 0, 0, None, []
     i = 0
     while i + 12 <= len(data):
         name, n = data[i:i + 4], struct.unpack_from("<I", data, i + 4)[0]
@@ -91,10 +152,10 @@ def cut_ea(data: bytes) -> bytes | None:
             return None
         part = data[i:i + n]
         if name == b"MPCh":
-            film = True
             pictures += part.count(b"\0\0\1\0")
             if pictures > STAY:
                 break
+            films.append((len(out) + 8, len(out) + n))
         elif name == b"SCCl":
             count = len(out) + 8
         elif name == b"SCDl":
@@ -104,8 +165,9 @@ def cut_ea(data: bytes) -> bytes | None:
         i += n
     else:
         return None
-    if not film:
+    if not films:
         return None
+    _blacken(out, films)
     if count is not None:
         struct.pack_into("<I", out, count, pieces)
     at = out.find(b"\x85\x03", 8, 128)          # how many samples there are, in three bytes
