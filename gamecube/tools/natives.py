@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 FIRST = (0x28050003, 0x28050000, 0x2c050000, 0x70690003, 0x7c032040, 0x7c041840, 0x7c692378, 0x7c6a1b78, 0x2c040000)
+MATRIX = 0x9421FFC0                                      # two matrices
 CACHE = {0x7c0018ac: 1, 0x7c00186c: 1, 0x7c001bac: 1, 0x7c001fac: 2}            # dcbf, dcbst, dcbi, icbi r0,r3
 ENDS = (b"\x4e\x80\0\x20", b"\0\0\0\0", b"\x60\0\0\0")
 
@@ -71,6 +72,7 @@ def main():
         here = set()
         for t in texts(d):
             starts = {(p, 0) for w in FIRST for p in places(t, w) if not p or t[p - 4:p] in ENDS or t[p - 4] >> 2 == 18}
+            starts |= {(p, 3) for p in places(t, MATRIX) if t[p + 4:p + 8] == b"\xe0\x03\0\0"}
             for w, kind in CACHE.items():
                 for p in places(t, w):
                     q = p
@@ -81,9 +83,12 @@ def main():
         found.update(here)
     data = b"".join(struct.pack("<II", len(b) // 4, k) + struct.pack("<%dI" % (len(b) // 4), *struct.unpack(">%dI" % (len(b) // 4), b)) for (b, k), _ in found.most_common())
     out = subprocess.run([sys.argv[1]], input=data, capture_output=True, check=True).stdout.decode().splitlines()
+    sums = collections.Counter()
     for line, (_, n) in zip(out, found.most_common()):
         if line[0] != "-":
-            print("%s, in %d programs */" % (line, n))
+            sums[line] += n
+    for line, n in sums.most_common():
+        print("%s, in %d programs */" % (line, n))
 
 
 main()

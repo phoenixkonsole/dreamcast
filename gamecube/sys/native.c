@@ -67,13 +67,35 @@ static int lines(u32 *at, u32 *n) { u32 a = R3, k = R4; if (!in_ram(a, k)) retur
 static int n_flush(void) { u32 a, n; if (!lines(&a, &n)) return 0; if (R4) gx_flushed(a, n); return 1; }
 static int n_forget(void) { u32 a, n; if (!lines(&a, &n)) return 0; if (R4) cpu_forget(a, n); return 1; }
 
-const Native natives[] = { { n_memmove, "memmove" }, { n_memmove, "memcpy" }, { n_memset, "memset" }, { n_strlen, "strlen" }, { n_strcmp, "strcmp" }, { n_memcmp, "memcmp" }, { n_flush, "flush" }, { n_forget, "forget" } };
+/* c = a * b, each three rows of four. A row of c is the row of a times b, and the rows of b lie in memory as the matrix of the SH-4 wants its columns */
+static int n_concat(void) {
+	if (!in_ram(R3, 48) || !in_ram(R4, 48) || !in_ram(R5, 48) || (R3 | R4 | R5) & 3) return 0; const float *a = (const float *)&RAM32(PHYS(R3)), *b = (const float *)&RAM32(PHYS(R4)); float *c = (float *)&RAM32(PHYS(R5)); cpu.left -= 50;
+#if defined __sh__ && !defined __linux__
+	__asm__ volatile("frchg\n\tfmov.s @%0+,fr0\n\tfmov.s @%0+,fr1\n\tfmov.s @%0+,fr2\n\tfmov.s @%0+,fr3\n\tfmov.s @%0+,fr4\n\tfmov.s @%0+,fr5\n\tfmov.s @%0+,fr6\n\tfmov.s @%0+,fr7\n\tfmov.s @%0+,fr8\n\tfmov.s @%0+,fr9\n\tfmov.s @%0+,fr10\n\tfmov.s @%0+,fr11\n\t"
+		"fldi0 fr12\n\tfldi0 fr13\n\tfldi0 fr14\n\tfldi1 fr15\n\tfrchg" : "+r"(b) : : "memory");
+	for (int i = 0; i < 3; i++, a += 4, c += 4) {
+		register float x __asm__("fr0") = a[0], y __asm__("fr1") = a[1], z __asm__("fr2") = a[2], w __asm__("fr3") = a[3];
+		__asm__("ftrv xmtrx,fv0" : "+f"(x), "+f"(y), "+f"(z), "+f"(w)); c[0] = x; c[1] = y; c[2] = z; c[3] = w;
+	}
+#else
+	float r[12]; for (int i = 0; i < 3; i++) for (int k = 0; k < 4; k++) r[i * 4 + k] = a[i * 4] * b[k] + a[i * 4 + 1] * b[4 + k] + a[i * 4 + 2] * b[8 + k] + (k == 3 ? a[i * 4 + 3] : 0);
+	for (int i = 0; i < 12; i++) c[i] = r[i];
+#endif
+	return 1;
+}
+
+const Native natives[] = { { n_memmove, "memmove" }, { n_memmove, "memcpy" }, { n_memset, "memset" }, { n_strlen, "strlen" }, { n_strcmp, "strcmp" }, { n_memcmp, "memcmp" }, { n_flush, "flush" }, { n_forget, "forget" }, { n_concat, "concat" } };
 const int native_count = sizeof natives / sizeof *natives;
 
 static const struct { u32 first, sum; u16 words; u8 what; } table[] = {
 #include "native_table.h"
 };
-u32 native_sum(u32 at, int words) { u32 h = words; for (int i = 0; i < words; i++) { h = (h ^ RAM32(at + i * 4)) * 0x9E3779B1u; h ^= h >> 15; } return h; }
+u32 native_sum(u32 at, int words) {                 /* for matrices: where the linker put the constants does not count */
+	u32 h = words, far = 1u << 13; const int matrix = RAM32(at) == 0x9421FFC0; for (int i = 0; i < words; i++) {
+		u32 w = RAM32(at + i * 4); const u32 o = w >> 26, d = w >> 21 & 31, a = w >> 16 & 31; if (!matrix) {} else if (o == 15 && !a) { far |= 1u << d; w &= ~0xFFFFu; } else if (o == 14 && a == d && a != 13 && far >> a & 1) w &= ~0xFFFFu; else if (a && far >> a & 1 && o == 56) w &= ~0xFFFu;
+		h = (h ^ w) * 0x9E3779B1u; h ^= h >> 15;
+	} return h;
+}
 int native_at(u32 at) {                             /* physical; the number of the function that begins there, or -1 */
 	static u32 maybe[2]; if (!maybe[0] && !maybe[1]) for (unsigned i = 0; i < sizeof table / sizeof *table; i++) { int k = (table[i].first ^ table[i].first >> 16) * 7 & 63; maybe[k >> 5] |= 1u << (k & 31); }
 	u32 w = RAM32(at); int k = (w ^ w >> 16) * 7 & 63; if (!(maybe[k >> 5] >> (k & 31) & 1)) return -1;

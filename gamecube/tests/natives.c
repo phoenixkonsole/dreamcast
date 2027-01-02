@@ -33,11 +33,20 @@ static int once(int f, int kind) {                  /* 1: the same */
 	memcpy(cpu.r, keep, sizeof keep); int done = natives[f].run(); cpu.r[1] = keep[1]; if (!done) return 0; if (memcmp(after, ram + DATA, ROOM)) return 0;
 	return kind || cpu.r[3] == result;
 }
+static float much(void) { return (float)(s32)rnd() / 268435456.f; }
+static int matrices(int f, int words) {             /* the same but for the last bits? */
+	for (u32 i = 0; i < ROOM; i += 4) RAM32(DATA + i) = 0; u32 at[3]; for (int k = 0; k < 3; k++) { at[k] = DATA + (rnd() % 3 ? k : rnd() % 3) * 64; } for (u32 i = 0; i < 192; i += 4) { float x = much(); memcpy(&RAM32(DATA + i), &x, 4); }
+	memcpy(before, ram + DATA, ROOM); cpu_reset(AT); cpu.msr = MSR_DR | MSR_FP; u32 far[32] = { 0 }; cpu.r[1] = 0x80180000; far[13] = cpu.r[13] = 0x80190000; for (int k = 0; k < 3; k++) cpu.r[3 + k] = at[k] | 0x80000000; cpu.lr = 0x80000F00; cpu.left = 1 << 30;
+	for (int i = 0; i < words; i++) { u32 w = RAM32((AT & 0xFFFFFF) + i * 4), o = w >> 26, d = w >> 21 & 31, a = w >> 16 & 31; if (o == 15 && !a) far[d] = w << 16; else if (o == 14 && a == d && far[a]) far[a] += (s16)w; else if (o == 56 && a > 5 && far[a]) { u32 p = PHYS(far[a] + ((s32)(w << 20) >> 20)); if (p > RAM_SIZE - 8 || (p + 8 > (AT & 0xFFFFFF) && p < (AT & 0xFFFFFF) + words * 4) || (p + 8 > DATA && p < DATA + ROOM)) return 0; RAM32(p) = 0; RAM32(p + 4) = 0x3F800000; } }
+	u32 keep[32]; memcpy(keep, cpu.r, sizeof keep); for (int i = 0; cpu.pc != 0x80000F00; i++) { u32 p = PHYS(cpu.pc); if (i > 1000 || p < 0x100000 || p > 0x110000) return 0; cpu_step(RAM32(p)); cpu.pc = cpu.npc; }
+	memcpy(after, ram + DATA, ROOM); memcpy(ram + DATA, before, ROOM); memcpy(cpu.r, keep, sizeof keep); if (!natives[f].run()) return 0;
+	for (u32 i = 0; i < ROOM; i += 4) { float x, y; memcpy(&x, after + i, 4); memcpy(&y, ram + DATA + i, 4); float d = x - y; if (!(d < 1e-3f && d > -1e-3f)) return 0; } return 1;
+}
 int main(void) {
 	u32 h[2]; static u32 code[4096]; ram = malloc(RAM_SIZE + 64);  memset(ram, 0, RAM_SIZE);
 	while (fread(h, 4, 2, stdin) == 2) {
 		if (h[0] > 4096 || fread(code, 4, h[0], stdin) != h[0]) return 1; memcpy(ram + (AT & 0xFFFFFF), code, h[0] * 4); int is = -1;
-		for (int f = 0; f < native_count && is < 0; f++) { if (h[1] != (f >= FLUSH ? (u32)f - FLUSH + 1 : 0)) continue; int ok = 1; memcpy(ram + (AT & 0xFFFFFF), code, h[0] * 4); seed = 12345 + f; for (int k = 0; k < 3000 && ok; k++) ok = once(f, h[1]); if (ok) is = f; }
+		for (int f = 0; f < native_count && is < 0; f++) { if (h[1] != (f >= FLUSH ? (u32)f - FLUSH + 1 : 0)) continue; int ok = 1; memcpy(ram + (AT & 0xFFFFFF), code, h[0] * 4); seed = 12345 + f; for (int k = 0; k < 3000 && ok; k++) ok = h[1] == 3 ? matrices(f, h[0]) : once(f, h[1]); if (ok) is = f; }
 		if (is < 0) printf("-- %u bytes, %08x %08x: unknown\n", h[0] * 4, code[0], code[1]); else printf("{ 0x%08X, 0x%08X, %u, %d }, /* %s\n", code[0], native_sum(AT & 0xFFFFFF, h[0]), h[0], is, natives[is].name);
 	}
 	return 0;
