@@ -43,7 +43,7 @@ static void surface(int drawing) {
 
 /* ---- textures: into 16 bits, no larger than 512 points a side, 1024 for pictures that lie in lines; while space is short 256 */
 #define TEXTURES 512
-static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha; u32 used; int w, h; } tex[TEXTURES]; static int tex_n;
+static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha, laps, wide; u32 used; int w, h; } tex[TEXTURES]; static int tex_n;
 /* Did a picture change? 256 words of it are looked at. What the Dreamcast packed meanwhile (mem_stamp) stays packed if it was seen before */
 static u32 part(u32 a, u32 n, u32 step) {
 	static struct { u32 a, n, step, stamp, sum; } seen[1024]; u32 st = mem_stamp(a), h = (a >> 7 ^ a >> 16 ^ n >> 5) & 1023, s = 0; if (st && seen[h].stamp == st && seen[h].a == a && seen[h].n == n && seen[h].step == step) return seen[h].sum;
@@ -108,19 +108,24 @@ static struct Tex *texture(int s) {
 	t->sum = sum; t->w = w; t->h = h; t->alpha = alpha_of(f); int al = t->alpha; if (f == 0x0C) { al = t->alpha = 0; for (u32 k = 0; k < n; k += 8) if (G16(at + k) <= G16(at + k + 2)) { u32 v = G32(at + k + 4); if (v & v >> 1 & 0x55555555) { al = t->alpha = 1; break; } } }
 	/* a smaller copy for the distance is there often: taken when this one is too large */
 	int levels = fm >> 16 & 15, most = lin && limit > 256 ? 1024 : limit; u32 from = at; if (!lin) while (levels > 1 && (w > most || h > most) && w >= 8 && h >= 8) { from += dxt ? (u32)(w / 4) * (h / 4) * (f == 0x0C ? 8 : 16) : (u32)w * h * by; w >>= 1; h >>= 1; lw--; lh--; levels--; }
+	/* Letters often lie in one long row, 2048 points and more: too wide for the PowerVR. Such a strip comes in several rows of 1024 one below the other, each half a row further than the
+	 * one before, so that each letter is whole in one of them (laps; see polygon). And while there is enough space, pictures keep their 1024 points */
+	t->laps = 0; if (limit == 256) t->wide = 0; else if (!lin && !dxt && w > 512) { if (!t->wide) t->wide = draw_space() > 2560 << 10; if (t->wide && w > 1024 && (w / 512 - 1) * h <= 512) { t->laps = w / 512 - 1; most = 1024; } else if (t->wide && w == 1024 && h <= 512) most = 1024; }
+	int laps = t->laps, full = h; if (laps) h *= laps;
 	int ow = 8, oh = 8; while (ow < w && ow < most) ow <<= 1; while (oh < h && oh < most) oh <<= 1; int order = 0, kind = al == 2 ? T_4444 : al == 1 ? T_1555 : T_565;
 	int fits = ow * oh <= 65536, rows = fits ? oh : 65536 / ow & ~3, id = t->id;
 	if (!fits) { id = draw_texture(id, ow, oh, kind, NULL, 0); if (id < 0) id = room_for(t, ow, oh, kind, NULL, 0); if (id < 0) { limit = 256; t->sum = ~sum; t->used = 0; t->id = -1; return tries_ ? NULL : (tries_ = 1, t = texture(s), tries_ = 0, t); } }
 	for (int top = 0; top < oh; top += rows) {
 		int end = top + rows; u16 *o = buf;
-		if (dxt && ow == w && oh == h && w >= 8 && h >= 8) { for (int y = top; y < end; y += 4) for (int x = 0; x < w; x += 4, from += f == 0x0C ? 8 : 16) block(from, f, buf + (y - top) * w + x, w, al); }
+		if (laps) { memset(buf, 0, (end - top) * ow * 2); for (int y = top; y < end && y < h; y++) for (int x = 0; x < ow; x++) { u32 c = point(from + swizzle(y / full * 512 + x, y % full, lw, lh) * by, f, pal); buf[(y - top) * ow + x] = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); } }
+		else if (dxt && ow == w && oh == h && w >= 8 && h >= 8) { for (int y = top; y < end; y += 4) for (int x = 0; x < w; x += 4, from += f == 0x0C ? 8 : 16) block(from, f, buf + (y - top) * w + x, w, al); }
 		else if (dxt) { static u16 b4[16]; static u32 was; was = ~0u; for (int y = top; y < end; y++) for (int x = 0; x < ow; x++) { int xx = x * w / ow, yy = y * h / oh; u32 q = from + ((yy >> 2) * ((w + 3) / 4) + (xx >> 2)) * (f == 0x0C ? 8 : 16); if (q != was) block(was = q, f, b4, 4, al); *o++ = b4[(yy & 3) * 4 + (xx & 3)]; } }
 		else if (fits && !lin && by == 2 && f >= 2 && f <= 5 && f != 3 && ow == w && oh == h) { order = 1; kind = f == 2 ? T_1555 : f == 4 ? T_4444 : T_565; memcpy(buf, GP(from), w * h * 2); }
 		else if (fits && !lin && ow == w && oh == h) { order = 1; if (f == 6 || f == 7) { const u32 *s = GP(from); if (al) for (int k = 0; k < w * h; k++) buf[k] = to4444(s[k]); else for (int k = 0; k < w * h; k++) buf[k] = to565(s[k]); } else for (int k = 0; k < w * h; k++) { u32 c = point(from + k * by, f, pal); buf[k] = al ? to4444(c) : to565(c); } }
 		else for (int y = top; y < end; y++) for (int x = 0; x < ow; x++) { int xx = (x * 2 + 1) * w / (ow * 2), yy = (y * 2 + 1) * h / (oh * 2); u32 c = point(from + (lin ? (u32)yy * pitch + xx * by : swizzle(xx, yy, lw, lh) * by), f, pal); *o++ = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); }
 		if (!fits) draw_rows(id, top, rows, buf);
 	}
-	nv_stats.textures++; nv_stats.texels += ow * oh;
+	if (laps) h = full; nv_stats.textures++; nv_stats.texels += ow * oh;
 	if (fits) { id = draw_texture(id, ow, oh, kind, buf, order); if (id < 0) id = room_for(t, ow, oh, kind, buf, order); }
 	t->id = id; return id < 0 ? NULL : t;
 }
@@ -369,6 +374,7 @@ static void mix(Vert *o, const Vert *a, const Vert *b, float t) {     /* between
 	LC(argb) LC(oargb) o->out = 0;
 }
 static float near_of(const Vert *v) { float d = v->z * v->w - F(0x394) * v->w, e = v->w - 1e-3f; return d < e || v->w < 0 ? d < e ? d : e : d; }
+static int lapped;                                  /* a picture of this draw lies in rows, see texture() */
 static void polygon(Vert *const *v, int n, int same) { /* a fan */
 	Vert tmp[12]; Vert *p[12]; int m = 0, some = 0; for (int i = 0; i < n; i++) some |= v[i]->out;
 	if (some) {
@@ -376,6 +382,12 @@ static void polygon(Vert *const *v, int n, int same) { /* a fan */
 		if (m < 3) return;
 	} else { m = n; for (int i = 0; i < n; i++) p[i] = v[i]; }
 	float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f; for (int i = 0; i < m; i++) { if (!(fabsf(p[i]->x) < 1e6f && fabsf(p[i]->y) < 1e6f)) return; x0 = fminf(x0, p[i]->x); x1 = fmaxf(x1, p[i]->x); y0 = fminf(y0, p[i]->y); y1 = fmaxf(y1, p[i]->y); } if (x1 < 0 || y1 < 0 || x0 > tw || y0 > th) return;
+	Vert moved[12]; if (lapped) for (int i = 0; i < m; i++) { moved[i] = *p[i]; p[i] = &moved[i]; }
+	for (int s = 0; lapped && s < 2; s++) if (bound[s] && bound[s]->laps) {       /* which row of the strip has it all? */
+		float lo = 1e9f, w = bound[s]->w, h = bound[s]->h; int rows = bound[s]->laps, high = 8; while (high < rows * (int)h) high <<= 1; for (int i = 0; i < m; i++) lo = fminf(lo, moved[i].uv[s][0]); if (!(fabsf(lo) < 1e4f)) continue;
+		float whole = floorf(lo); int l = (int)((lo - whole) * w / 512); if (l >= rows) l = rows - 1;
+		for (int i = 0; i < m; i++) { float *q = moved[i].uv[s], y = q[1] * h; y = y < .5f ? .5f : y > h - .5f ? h - .5f : y; q[0] = ((q[0] - whole) * w - l * 512) / 1024; q[1] = (y + l * h) / high; }
+	}
 	for (int s = 0; s < passes; s++) { draw_look(&look[s]); Corner *c = draw_room(m); int a = 0, b = m - 1, k = 0; /* zigzag: the strip turns like the polygon when it begins with 0, 1 */
 		emit(c + k++, p[0], s, m == 1); a = 1; while (a <= b) { emit(c + k, p[a++], s, k == m - 1); k++; if (a <= b) { emit(c + k, p[b--], s, k == m - 1); k++; } } draw_done(m); }
 	nv_stats.tris += m - 2;
@@ -391,8 +403,8 @@ static int prim;
 static void strip(Vert *const *v, int n) {          /* all of it in front of the eye: as it is */
 	int i = 0;
 	while (i + 2 < n) {
-		int k = i, some = 0; while (k < n && k - i < 120) { some |= v[k]->out; if (some) break; k++; }
-		if (k - i >= 3) {
+		int k = i, some = 0; if (lapped) k = n + 1; while (k < n && k - i < 120) { some |= v[k]->out; if (some) break; k++; }
+		if (!lapped && k - i >= 3) {
 			int same = 1; for (int j = i + 1; j < k; j++) if (v[j]->w != v[i]->w) { same = 0; break; } same = same && (v[i]->w == 1 || !z_known); if (!same) learn(v[i], v[i + 1]); for (int j = i; j < k; j++) place(v[j], same);
 			/* it must begin with an even triangle, or it turns the other way */
 			for (int s = 0; s < passes; s++) { draw_look(&look[s]); Corner *c = draw_room(k - i + 1), *q = c; if (i & 1) emit(q++, v[i], s, 0); for (int j = i; j < k; j++) emit(q++, v[j], s, j == k - 1); draw_done(q - c); }
@@ -451,10 +463,10 @@ static void triangles(const u32 *at, int n) {
 static Vert *by_index(int i);
 static void draw(int n, Vert *(*at)(int)) {
 	if (!screenlike || copying || n < 1 || look[0].cull == 4) return;
-	nv_stats.draws++; scene_used = 1; prepare(); remember(target); Vert *v[8];
+	nv_stats.draws++; scene_used = 1; prepare(); remember(target); Vert *v[8]; lapped = (bound[0] && bound[0]->laps) || (bound[1] && bound[1]->laps);
 	switch (prim) {
 	case 1: for (int i = 0; i < n; i++) spot(at(i)); break; case 2: for (int i = 0; i + 1 < n; i += 2) { Vert a = *at(i); line(&a, at(i + 1)); } break; case 3: case 4: { Vert f = *at(0), a = f; for (int i = 1; i < n; i++) { Vert b = *at(i); line(&a, &b); a = b; } if (prim == 3) line(&a, &f); break; }
-	case 5: if (at == by_index) { shape_find(indices, n); lazy = !vprog && arr_on & 1; triangles(indices, n); lazy = 0; now_shape = NULL; break; } for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
+	case 5: if (at == by_index && !lapped) { shape_find(indices, n); lazy = !vprog && arr_on & 1; triangles(indices, n); lazy = 0; now_shape = NULL; break; } for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
 	case 6: case 9: { static Vert c[122]; static Vert *p[122]; for (int i = 0; i < n; i += 118) { int k = n - i < 120 ? n - i : 120; if (k < 3) break; for (int j = 0; j < k; j++) { c[j] = *at(i + j); p[j] = &c[j]; } strip(p, k); } break; }
 	case 7: case 10: { static Vert c[3]; c[0] = *at(0); if (n > 1) c[1] = *at(1); for (int i = 2; i < n; i++) { c[2] = *at(i); v[0] = &c[0]; v[1] = &c[1]; v[2] = &c[2]; piece(v, 3); c[1] = c[2]; } break; }
 	case 8: for (int i = 0; i + 3 < n; i += 4) { static Vert c[4]; for (int k = 0; k < 4; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 4); } break;

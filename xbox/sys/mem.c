@@ -92,11 +92,18 @@ static PART void again(u32 i, u32 *to) {             /* the parts of piece i tha
 		while (n) { u32 o = at & 2047, k = 32768 - o; if (k > n) k = n; disc_read(at - o, buffer, (o + k + 2047) & ~2047u); memcpy(d, (u8 *)buffer + o, k); d += k; at += k; n -= k; }
 	}
 }
+/* A program that goes round through a little more than there is space for would find each piece gone just before it wants it, if always the oldest one went. heat: how many of those that
+ * went came back at once (up to 256). If it is most of them, it is left to chance who goes, and so most of the round stays */
+#ifndef CHANCE
+#define CHANCE 7
+#endif
+static u32 heat; static inline int lucky(void) { static u32 dice = 1; dice = dice * 1103515245 + 12345; return dice >> 20 & CHANCE; }
 static PART int squeeze(void) {                          /* makes room: the first piece that was not used since the last time we came along */
-	for (int k = 0; k < 3 * chunks; k++) {
+	heat -= heat >> 4; int mixed = heat > 120;
+	for (int k = 0; k < 8 * chunks; k++) {
 		hand = (hand + 1) % chunks; int o = owner[hand]; if (o < 0) continue;
 		if (table[o]) { asleep[o] = table[o]; table[o] = 0; drop(o); continue; }
-		if (tough[o]) { tough[o]--; continue; }
+		if (tough[o]) { tough[o]--; continue; } if (mixed && lucky()) continue;
 		/* what is on the disc as well goes first. There are programs that change what they said they would not */
 		if (covered(o) && (guard ? !(asleep[o] & 32) : sum((u32 *)real(hand)) == loaded[o])) { release(o); mem_stats.evicted++; return 1; }
 		u32 *m = (u32 *)real(hand), known = 0; for (int q = 0; q < PARTS; q++) { struct Part_ *e = &file_[o].e[q]; if (e->hi && parts(m, e->lo, e->hi) != e->sum) e->hi = e->lo = 0; known += e->hi - e->lo; }
@@ -120,7 +127,7 @@ static PART void fill(u32 i, u32 from, u32 to) {
 	for (int k = 0; k < roms; k++) { u32 b = rom[k].a > from ? rom[k].a : from, e = rom[k].a + rom[k].n < to ? rom[k].a + rom[k].n : to; if (b < e) disc_read(rom[k].at + (b - rom[k].a), real(at_[i]) + (b - a), e - b); }
 }
 static void bring(u32 i) {
-	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
+	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i); if (packed_[i].n) heat += 16;
 	if (packed_[i].n && packed_[i].c < 0 && sound_[~packed_[i].c]) { spu_memread(real(c), sound_[~packed_[i].c], CHUNK); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; tough[i] = 8 << level[i]; if (level[i] < 4) level[i]++; return; }
 	if (packed_[i].n && packed_[i].c < 0) { const volatile u32 *s = (volatile u32 *)away[~packed_[i].c]; u32 *to = (u32 *)real(c); for (u32 j = 0; j < CHUNK / 4; j++) to[j] = s[j]; unstore(i); table[i] = phys(to) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
 	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); if (gone[i]) { gone[i] = 0; again(i, (u32 *)real(c)); mem_stats.loads++; tough[i] = 4 << level[i]; if (level[i] < 4) level[i]++; } table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }

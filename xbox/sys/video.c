@@ -56,6 +56,7 @@ int draw_texture(int old, int w, int h, int format, const u16 *s, int order) {
 	else if (s) upload(tex[i].p, s, w, h);
 	return i;
 }
+u32 draw_space(void) { return pvr_mem_available(); }
 void draw_rows(int t, int y, int n, const u16 *s) { int w = 1 << tex[t].lw; if (t < 0) return; sq_fast_cpy(sq_open((u32)tex[t].p + y * w * 2), s, n * w / 16); sq_close(); video_stats.texels += n * w; }
 void draw_free(int t) {
 	if (t < 0 || !tex[t].used) return;

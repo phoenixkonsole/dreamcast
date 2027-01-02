@@ -33,6 +33,7 @@ Corner *draw_room(int n) { __typeof__(&list[0]) q = &list[now_list]; if (q->n + 
 void draw_done(int n) { __typeof__(&list[0]) q = &list[now_list]; q->n += n; q->r[q->runs - 1].n += n; }
 int draw_any(void) { return list[0].n + list[1].n + list[2].n; }
 static u32 colour(int f, u32 v) { return f == T_1555 ? (v >> 15) * 0xFF000000u | (v >> 10 & 31) * 255 / 31 << 16 | (v >> 5 & 31) * 255 / 31 << 8 | (v & 31) * 255 / 31 : f == T_4444 ? (v >> 12) * 17u << 24 | (v >> 8 & 15) * 17 << 16 | (v >> 4 & 15) * 17 << 8 | (v & 15) * 17 : 0xFF000000 | (v >> 11) * 255 / 31 << 16 | (v >> 5 & 63) * 255 / 63 << 8 | (v & 31) * 255 / 31; }
+u32 draw_space(void) { return 4 << 20; }
 void draw_rows(int t, int y, int n, const u16 *s) { u32 *o = texs[t].p + y * texs[t].w; for (int i = 0; i < n * texs[t].w; i++) o[i] = colour(texs[t].format, s[i]); }
 int draw_texture(int old, int w, int h, int f, const u16 *s, int order) {
 	int i = old; if (i < 0) for (i = 0; i < 2048 && texs[i].used; i++) ; if (i == 2048) return -1;
