@@ -9,7 +9,7 @@
 #include "../sys/x.h"
 #include "gen.h"
 u8 *mem; int verbose;
-u32 io_read(u32 a, int n) { return 0; } void io_write(u32 a, u32 v, int n) {} u64 rdtsc_(void) { return 0; } void hle(u32 a) {}
+u32 io_read(u32 a, int n) { return 0; } void io_write(u32 a, u32 v, int n) {} u64 rdtsc_(void) { return 0; } void hle(u32 a) {} u32 mem_peek(u32 a) { return G32(a); } void mem_copied(u32 a, u32 b, u32 n) {}
 void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
 double fmod(double a, double b) { long double x = a; u16 s; do asm("fprem; fnstsw %1" : "+t"(x), "=a"(s) : "u"((long double)b)); while (s & 0x400); return x; }       /* missing in the static library */
 static sigjmp_buf out; static void fault(int s) { siglongjmp(out, s); }

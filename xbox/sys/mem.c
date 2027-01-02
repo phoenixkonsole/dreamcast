@@ -14,6 +14,8 @@
 #include <dc/mmu.h>
 #include <dc/sq.h>
 #include <dc/pvr.h>
+#include <dc/spu.h>
+#include <dc/sound/sound.h>
 #include <malloc.h>
 #include "dc.h"
 #include "jit.h"
@@ -35,12 +37,13 @@ static u8 *chunk; static s16 owner[256], spare[256]; static int chunks, spares, 
 #define ROOM (2 << 20)
 static u32 asleep[PIECES]; static u64 full_[256]; static u8 tough[PIECES];     /* asleep: what was in table; full_: which KB of a store are in use; tough: could not be packed, try later */
 static struct { s16 c; u8 at, n; u32 stamp; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed; c < 0: as it is, in the memory of the PowerVR */
-static pvr_ptr_t away[64];
-/* A program loads most of what cannot be packed from a file, and never changes it. lo, hi: the part of the piece that came from the disc, where the piece would begin at
- * byte at; sum: of that part, in any order; gone: it is only there. So such a piece costs nothing but the time to read it again */
-static struct { u64 at; u32 lo, hi, sum; u8 gone, level; } file_[PIECES];
-static PART u32 parts(const u32 *p, u32 from, u32 to) { u32 s = 0, m = from / 4 * 0x9E3779B2u + 1; for (u32 k = from / 4; k < to / 4; k++, m += 0x9E3779B2u) s += p[k] * m + (p[k] >> 16); return s; }
-static u32 buffer[12288 + 4]; static u32 loaded[PIECES];      /* loaded: the sum of what came from the disc */
+static pvr_ptr_t away[64]; static u32 sound_[64]; static int starved;      /* sound_: it is in the memory of the sound chip instead, which is slow; starved: there was no space for a picture */
+/* A program loads most of what cannot be packed from files, and never changes it. For each piece the parts that came from the disc: words lo to hi, from byte at on; sum: of
+ * those words, in any order. So they are left out when the piece is packed (gone), and read again. What lies between them waits in the store */
+#define PARTS 3
+static struct File_ { struct Part_ { u32 at, sum; u16 lo, hi; } e[PARTS]; } file_[PIECES]; static u8 gone[PIECES], level[PIECES];
+static PART u32 parts(const u32 *p, u32 from, u32 to) { u32 s = 0, m = from * 0x9E3779B2u + 1; for (u32 k = from; k < to; k++, m += 0x9E3779B2u) s += p[k] * m + (p[k] >> 16); return s; }
+static u32 buffer[12288 + 8] __attribute__((aligned(32))); static u32 loaded[PIECES];      /* loaded: the sum of what came from the disc */
 static PART u32 sum(const u32 *p) { u32 s = 0; for (u32 k = 0; k < CHUNK / 4; k += 4) s = (s << 5 | s >> 27) + (p[k] ^ p[k + 1] * 3 ^ p[k + 2] * 5 ^ p[k + 3] * 7); return s; }
 static u8 *zeros; static int guard;         /* guard: the MMU stops writes where they are not allowed. Flycast does not: there only parts that the program says it never changes can be given up */
 static struct { u32 a, n; u64 at; int fixed; } rom[160]; static int roms;
@@ -64,8 +67,8 @@ static int fixed(u32 i) {                           /* nothing else is in this p
 }
 static void give(int c) { owner[c] = -1; spare[spares++] = c; mem_stats.free = spares; }
 static u64 bits(int i) { int n = packed_[i].n; return (n > 63 ? ~0ull : (1ull << n) - 1) << packed_[i].at; }
-static void unstore(u32 i) { if (!packed_[i].n) return; int c = packed_[i].c; if (c < 0) { pvr_mem_free(away[~c]); away[~c] = NULL; packed_[i].n = 0; mem_stats.packed--; return; } full_[c] &= ~bits(i); packed_[i].n = 0; mem_stats.packed--; if (!full_[c]) give(c); }
-static void release(u32 i) { unstore(i); file_[i].hi = file_[i].lo = file_[i].gone = file_[i].level = 0; if (at_[i] >= 0) { give(at_[i]); at_[i] = -1; } asleep[i] = 0; if (table[i]) { table[i] = 0; drop(i); } }
+static void unstore(u32 i) { if (!packed_[i].n) return; int c = packed_[i].c; if (c < 0) { if (sound_[~c]) snd_mem_free(sound_[~c]); else pvr_mem_free(away[~c]); sound_[~c] = 0; away[~c] = NULL; packed_[i].n = 0; mem_stats.packed--; return; } full_[c] &= ~bits(i); packed_[i].n = 0; mem_stats.packed--; if (!full_[c]) give(c); }
+static void release(u32 i) { unstore(i); memset(&file_[i], 0, sizeof file_[i]); gone[i] = level[i] = 0; if (at_[i] >= 0) { give(at_[i]); at_[i] = -1; } asleep[i] = 0; if (table[i]) { table[i] = 0; drop(i); } }
 static void awake(u32 i) { if (at_[i] >= 0 && !table[i]) { table[i] = asleep[i]; } }
 static PART int store(u32 i, u32 n) {                    /* n KB of buffer */
 	int c; u32 at = 0; u64 m = n > 63 ? ~0ull : (1ull << n) - 1;
@@ -74,9 +77,20 @@ static PART int store(u32 i, u32 n) {                    /* n KB of buffer */
 	packed_[i].c = c; packed_[i].at = at; packed_[i].n = n; full_[c] |= bits(i); memcpy(real(c) + at * 1024, buffer, n * 1024); u32 s = n; for (u32 k = 0; k < n * 256; k++) s = (s << 7 | s >> 25) * 5 + buffer[k]; packed_[i].stamp = s | 1; mem_stats.packed++; return 1;
 }
 static PART int carry(u32 i) {                            /* without the store queues: whoever wanted this piece may be in the middle of using them */
-	int k = 0; while (k < 64 && away[k]) k++; if (k == 64 || pvr_mem_available() < ROOM + CHUNK || !(away[k] = pvr_mem_malloc(CHUNK))) return 0;
+	int k = 0; while (k < 64 && (away[k] || sound_[k])) k++; if (k == 64) return 0;
+	if (pvr_mem_available() < (starved ? 2 * ROOM : ROOM) + CHUNK || !(away[k] = pvr_mem_malloc(CHUNK))) {
+		static int none; if (none) return 0; if (!(sound_[k] = snd_mem_malloc(CHUNK))) { none = 1; return 0; }
+		const u32 *s = (u32 *)real(at_[i]); u32 h = 1; for (u32 j = 0; j < CHUNK / 4; j++) h = (h << 7 | h >> 25) * 5 + s[j]; spu_memload(sound_[k], s, CHUNK);
+		packed_[i].c = ~k; packed_[i].at = 0; packed_[i].n = 64; packed_[i].stamp = h | 1; mem_stats.packed++; return 1;
+	}
 	volatile u32 *to = (volatile u32 *)away[k]; const u32 *s = (u32 *)real(at_[i]); u32 h = 1; for (u32 j = 0; j < CHUNK / 4; j++) { u32 w = s[j]; to[j] = w; h = (h << 7 | h >> 25) * 5 + w; }
 	packed_[i].c = ~k; packed_[i].at = 0; packed_[i].n = 64; packed_[i].stamp = h | 1; mem_stats.packed++; return 1;
+}
+static PART void again(u32 i, u32 *to) {             /* the parts of piece i that are on the disc, by way of the buffer: in whole sectors */
+	for (int q = 0; q < PARTS; q++) {
+		struct Part_ *e = &file_[i].e[q]; u32 at = e->at, n = (e->hi - e->lo) * 4; u8 *d = (u8 *)(to + e->lo);
+		while (n) { u32 o = at & 2047, k = 32768 - o; if (k > n) k = n; disc_read(at - o, buffer, (o + k + 2047) & ~2047u); memcpy(d, (u8 *)buffer + o, k); d += k; at += k; n -= k; }
+	}
 }
 static PART int squeeze(void) {                          /* makes room: the first piece that was not used since the last time we came along */
 	for (int k = 0; k < 3 * chunks; k++) {
@@ -85,12 +99,16 @@ static PART int squeeze(void) {                          /* makes room: the firs
 		if (tough[o]) { tough[o]--; continue; }
 		/* what is on the disc as well goes first. There are programs that change what they said they would not */
 		if (covered(o) && (guard ? !(asleep[o] & 32) : sum((u32 *)real(hand)) == loaded[o])) { release(o); mem_stats.evicted++; return 1; }
-		int again = file_[o].lo == 0 && file_[o].hi == CHUNK; if (again && parts((u32 *)real(hand), 0, CHUNK) != file_[o].sum) again = file_[o].hi = 0;
-		mem_stats.tries++; u32 n = pack((u32 *)real(hand), buffer, again ? 7168 : 12288);
+		u32 *m = (u32 *)real(hand), known = 0; for (int q = 0; q < PARTS; q++) { struct Part_ *e = &file_[o].e[q]; if (e->hi && parts(m, e->lo, e->hi) != e->sum) e->hi = e->lo = 0; known += e->hi - e->lo; }
+		mem_stats.tries++; known = known >= 6144; u32 n = pack(m, buffer, known ? 7168 : 12288);
+		if (!n && known) {                          /* without the parts that are on the disc */
+			for (int q = 0; q < PARTS; q++) { struct Part_ *e = &file_[o].e[q]; memset(m + e->lo, 0, (e->hi - e->lo) * 4); } n = pack(m, buffer, 12288);
+			if (n) memset(buffer + n, 0, -n * 4 & 1023); if (n && store(o, (n * 4 + 1023) >> 10)) { gone[o] = 1; for (int q = 0; q < PARTS; q++) packed_[o].stamp = (packed_[o].stamp * 5 + file_[o].e[q].sum) | 1; mem_stats.evicted++; give(hand); at_[o] = -1; return 1; }
+			again(o, m); n = 0;
+		}
 		if (n) memset(buffer + n, 0, -n * 4 & 1023); if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
-		if (again) { file_[o].gone = 1; mem_stats.evicted++; give(hand); at_[o] = -1; return 1; }
 		if (!n && carry(o)) { mem_stats.carried++; give(hand); at_[o] = -1; return 1; }
-		mem_stats.tough++; tough[o] = 5 << file_[o].level; if (file_[o].level < 5) file_[o].level++;
+		mem_stats.tough++; tough[o] = 5 << level[o]; if (level[o] < 5) level[o]++;
 	}
 	return 0;
 }
@@ -101,15 +119,11 @@ static PART void fill(u32 i, u32 from, u32 to) {
 	u32 a = i * CHUNK; if (from < a) from = a; if (to > a + CHUNK) to = a + CHUNK;
 	for (int k = 0; k < roms; k++) { u32 b = rom[k].a > from ? rom[k].a : from, e = rom[k].a + rom[k].n < to ? rom[k].a + rom[k].n : to; if (b < e) disc_read(rom[k].at + (b - rom[k].a), real(at_[i]) + (b - a), e - b); }
 }
-static PART void again(u64 at, u8 *to) {            /* whole sectors to where the DMA can put them, then into place */
-	u32 o = at & 2047; if (!(o & 31)) { disc_read(at, to, CHUNK); return; }
-	disc_read(at - o, to, CHUNK); memmove(to, to + o, CHUNK - o); disc_read(at - o + CHUNK, to + CHUNK - o, o);
-}
 static void bring(u32 i) {
 	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
+	if (packed_[i].n && packed_[i].c < 0 && sound_[~packed_[i].c]) { spu_memread(real(c), sound_[~packed_[i].c], CHUNK); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; tough[i] = 8 << level[i]; if (level[i] < 4) level[i]++; return; }
 	if (packed_[i].n && packed_[i].c < 0) { const volatile u32 *s = (volatile u32 *)away[~packed_[i].c]; u32 *to = (u32 *)real(c); for (u32 j = 0; j < CHUNK / 4; j++) to[j] = s[j]; unstore(i); table[i] = phys(to) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
-	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
-	if (file_[i].gone) { file_[i].gone = 0; again(file_[i].at, real(c)); mem_stats.loads++; table[i] = phys(real(c)) | (asleep[i] & 0x1FF); tough[i] = 4; return; }
+	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); if (gone[i]) { gone[i] = 0; again(i, (u32 *)real(c)); mem_stats.loads++; tough[i] = 4 << level[i]; if (level[i] < 4) level[i]++; } table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
 	memset(real(c), 0, CHUNK); fill(i, i * CHUNK, (i + 1) * CHUNK); mem_stats.loads++; if (!guard) loaded[i] = sum((u32 *)real(c)); table[i] = phys(real(c)) | (guard || fixed(i) ? CLEAN : DIRTY);
 }
 static void cut(u32 a, u32 n) {                     /* the disc has nothing more for [a, a + n) */
@@ -125,7 +139,7 @@ static void empty(u32 a, u32 n, int zero) {
 	a &= MASK; if (a >= RAM_SIZE) return; if (n > RAM_SIZE - a) n = RAM_SIZE - a; u32 e = a + n;
 	if (zero) for (u32 i = a >> 16; i < (e + CHUNK - 1) >> 16; i++) {       /* pieces that are only touched in part, and have something around it */
 		u32 b = i * CHUNK > a ? i * CHUNK : a, f = (i + 1) * CHUNK < e ? (i + 1) * CHUNK : e; if (f - b == CHUNK) continue;
-		if (packed_[i].n || file_[i].gone) bring(i); awake(i); if (at_[i] >= 0) file_[i].hi = file_[i].lo = 0;
+		if (packed_[i].n) bring(i); awake(i);
 		if (at_[i] >= 0) { memset(real(at_[i]) + (b & (CHUNK - 1)), 0, f - b); if (!(table[i] & 32)) { table[i] |= 32; drop(i); } }
 	}
 	cut(a, n);
@@ -136,22 +150,48 @@ void mem_free(u32 a, u32 n) { empty(a, n, 0); }
 void mem_dirty(u32 a) { u32 i = (a & MASK) >> 16; (void)*(volatile u32 *)(a & MASK); if (!(table[i] & 32)) { table[i] |= 32; drop(i); } }
 int mem_rom(u32 a, u32 n, u64 at, int fixed) {
 	a &= MASK; cut(a, n); if (roms == 160) fatal("too many sections"); rom[roms].a = a; rom[roms].n = n; rom[roms].fixed = fixed; rom[roms++].at = at;
-	for (u32 i = a >> 16; i <= (a + n - 1) >> 16; i++) if (packed_[i].n || file_[i].gone) { bring(i); fill(i, a, a + n); } else if (at_[i] >= 0) fill(i, a, a + n); else if (table[i]) { table[i] = 0; drop(i); }
+	for (u32 i = a >> 16; i <= (a + n - 1) >> 16; i++) if (packed_[i].n) { bring(i); fill(i, a, a + n); } else if (at_[i] >= 0) fill(i, a, a + n); else if (table[i]) { table[i] = 0; drop(i); }
 	return 0;
 }
-u32 mem_stamp(u32 a) { u32 i = (a & MASK) >> 16; return i >= PIECES ? 0 : packed_[i].n ? packed_[i].stamp : file_[i].gone ? file_[i].sum | 1 : 0; }
-int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && (at_[a >> 16] >= 0 || packed_[a >> 16].n || file_[a >> 16].gone); }
+u32 mem_stamp(u32 a) { u32 i = (a & MASK) >> 16; return i >= PIECES ? 0 : packed_[i].n ? packed_[i].stamp : 0; }
+/* one word of a piece that stays packed: the groups are followed to it, and if it was repeated from further up, to there. What was found once is kept */
+u32 mem_peek(u32 a) {
+	a &= MASK; u32 i = a >> 16, o = (a & (CHUNK - 1)) / 4; if (i >= PIECES) return G32(a); if (at_[i] >= 0) return ((u32 *)real(at_[i]))[o]; if (!packed_[i].n) return G32(a);
+	if (packed_[i].c < 0) return sound_[~packed_[i].c] ? G32(a) : ((volatile u32 *)away[~packed_[i].c])[o];
+	if (gone[i]) for (int q = 0; q < PARTS; q++) if (o >= file_[i].e[q].lo && o < file_[i].e[q].hi) return G32(a);
+	static struct { u32 a, stamp, v; } known[1024]; __typeof__(&known[0]) k = &known[(a >> 2 ^ a >> 12 ^ a >> 17) & 1023]; if (k->a == a && k->stamp == packed_[i].stamp) return k->v;
+	const u32 *from = (u32 *)(real(packed_[i].c) + packed_[i].at * 1024), *s = from; u32 at = 0;
+	for (;;) { u32 w = *s, l = w >> 24, n = w >> 14 & 1023; if (o < at + l) break; if (o < at + l + n) { u32 d = w & 16383, g = at + l; o = g - d + (o - g) % d; s = from; at = 0; continue; } at += l + n; s += 1 + l; }
+	k->a = a; k->stamp = packed_[i].stamp; return k->v = s[1 + o - at];
+}
+int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && (at_[a >> 16] >= 0 || packed_[a >> 16].n); }
 void mem_came(u32 a, u32 n, u64 at) {               /* [a, a + n) was just read from the disc, from byte at on */
-	a &= MASK; if (a >= RAM_SIZE || n > RAM_SIZE - a) return;
-	while (n) {
-		u32 i = a >> 16, lo = a & (CHUNK - 1), k = CHUNK - lo < n ? CHUNK - lo : n, hi = lo + k; u64 b = at - lo; __typeof__(&file_[0]) f = &file_[i];
-		if ((lo | hi) & 3 || at < lo) f->hi = f->lo = 0;
-		else {
-			u32 s = parts((u32 *)(i * CHUNK), lo, hi);
-			if (f->hi && f->at == b && f->hi == lo) { f->hi = hi; f->sum += s; } else if (f->hi && f->at == b && f->lo == hi) { f->lo = lo; f->sum += s; } else { f->at = b; f->lo = lo; f->hi = hi; f->sum = s; }
+	a &= MASK; if (a >= RAM_SIZE || n > RAM_SIZE - a || (a & 3)) return;
+	for (n &= ~3u; n; ) {
+		u32 i = a >> 16, lo = (a & (CHUNK - 1)) / 4, k = CHUNK - lo * 4 < n ? CHUNK - lo * 4 : n, hi = lo + k / 4; struct Part_ new = { at, 0, lo, hi & 0xFFFF }, *e = file_[i].e, *to = e; new.sum = parts((u32 *)(i * CHUNK), lo, hi);
+		for (int q = 0; q < PARTS; q++) {
+			struct Part_ *o = &e[q]; if (!o->hi) continue;
+			if (o->hi == new.lo && o->at + (o->hi - o->lo) * 4 == new.at) { new.lo = o->lo; new.at = o->at; new.sum += o->sum; o->hi = o->lo = 0; }
+			else if (o->lo == new.hi && new.at + (new.hi - new.lo) * 4 == o->at) { new.hi = o->hi; new.sum += o->sum; o->hi = o->lo = 0; }
+			else if (o->lo < hi && o->hi > lo) o->hi = o->lo = 0;            /* something else is there now */
 		}
+		for (int q = 1; q < PARTS; q++) if (e[q].hi - e[q].lo < to->hi - to->lo) to = &e[q]; if (to->hi - to->lo < new.hi - new.lo) *to = new;
 		a += k; at += k; n -= k;
 	}
+}
+/* a large copy was made: what came from the disc there, and is as it was, came from the disc here, too */
+void mem_copied(u32 to, u32 from, u32 n) {
+	to &= MASK; from &= MASK; if ((to | from) & 3 || from >= RAM_SIZE || n > RAM_SIZE - from) return;
+	for (u32 i = from >> 16; i <= (from + n - 1) >> 16; i++) {
+		u32 b = i * CHUNK > from ? i * CHUNK : from, e = (i + 1) * CHUNK < from + n ? (i + 1) * CHUNK : from + n; (void)*(volatile u32 *)b; if (at_[i] < 0) continue;
+		if (covered(i) && !(guard && table[i] & 32) && (guard || sum((u32 *)real(at_[i])) == loaded[i])) for (int k = 0; k < roms; k++) { u32 x = rom[k].a > b ? rom[k].a : b, y = rom[k].a + rom[k].n < e ? rom[k].a + rom[k].n : e; if (x + 64 < y && !(x & 3)) mem_came(to + (x - from), y - x, rom[k].at + (x - rom[k].a)); }
+		for (int q = 0; q < PARTS; q++) {
+			struct Part_ p = file_[i].e[q]; u32 x = i * CHUNK + p.lo * 4, y = i * CHUNK + p.hi * 4, l = x; if (!p.hi || at_[i] < 0) continue; if (x < b) x = b; if (y > e) y = e; if (x + 64 < y && parts((u32 *)real(at_[i]), p.lo, p.hi) == p.sum) mem_came(to + (x - from), y - x, p.at + (x - l));
+		}
+	}
+}
+int mem_leave(void) {                               /* the PowerVR needs its memory for pictures: the largest hole is made where a piece of ours was. 0: there is none */
+	starved = 1; for (u32 i = 0; i < PIECES; i++) if (packed_[i].n && packed_[i].c < 0 && !sound_[~packed_[i].c]) { bring(i); tough[i] = 8; return 1; } return 0;
 }
 
 /* ---- exceptions */
@@ -159,8 +199,8 @@ enum { BRING, CHIP };
 static struct { irq_context_t c; u32 address; int what; } aside[8] __attribute__((aligned(32))); static int deep; static u32 usual_fpscr;
 static void __attribute__((noreturn)) work(void) {
 	int k = deep - 1;
-#ifdef PROFILE                                      /* who wants what back */
-	if (aside[k].what == BRING && packed_[aside[k].address >> 16].n) printf("PB %lx %lx %lx\n", (unsigned long)aside[k].c.pc, (unsigned long)jit_where(aside[k].c.pc), (unsigned long)aside[k].address >> 16);
+#ifdef WHO                                          /* who wants what back */
+	if (aside[k].what == BRING) printf("PB %lx %lx %lx\n", (unsigned long)aside[k].c.pc, (unsigned long)jit_where(aside[k].c.pc), (unsigned long)aside[k].address >> 16);
 #endif
 	if (aside[k].what == BRING) bring(aside[k].address >> 16);
 	else { mem_stats.chips++; if (!jit_fault(aside[k].c.pc, (u32 *)aside[k].c.r, (u32 *)aside[k].c.fr, aside[k].address, 0)) fatal("what is this at %08lx: %04x", (unsigned long)aside[k].c.pc, *(u16 *)aside[k].c.pc); aside[k].c.pc += 2; }
@@ -180,7 +220,7 @@ static void miss(irq_t code, irq_context_t *c, void *data) {
 	if (c->pc < 0x80000000) { wrong(code, c, data); return; }                 /* code of the Xbox is no code of the SH-4 */
 	if (i < PIECES && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE || code == EXC_DTLB_PV_WRITE)) {
 		if (at_[i] >= 0) { awake(i); if (code != EXC_DTLB_MISS_READ) { if (table[i] & 32) return; table[i] |= 32; drop(i); } return; }
-		if (covered(i) || packed_[i].n || file_[i].gone || spares <= RESERVE) { later(c, BRING, a); return; }
+		if (covered(i) || packed_[i].n || spares <= RESERVE) { later(c, BRING, a); return; }
 		if (code == EXC_DTLB_MISS_READ && guard) { table[i] = phys(zeros) | CLEAN; return; }
 		int k = take(i);
 		memset(real(k), 0, CHUNK); table[i] = phys(real(k)) | DIRTY; drop(i); return;
@@ -225,7 +265,10 @@ int mem_init(u32 keep) {
 }
 #ifdef STATS
 void mem_census(void) {
-	int st = 0, kb = 0, hard = 0, sleepy = 0, aw = 0, small[5] = { 0 }; for (int i = 0; i < chunks; i++) { int o = owner[i]; if (o == STORE) { st++; kb += __builtin_popcountll(full_[i]); } else if (o >= 0) { if (tough[o]) hard++; if (table[o]) aw++; else sleepy++; } } for (int i = 0; i < 64; i++) aw += 0; int vr = 0; for (int i = 0; i < 64; i++) vr += away[i] != NULL;
+#ifdef WHO
+	for (int i = 0; i < chunks; i++) { int o = owner[i]; if (o >= 0 && tough[o]) { printf("PH %x tough %d%s%s", o, tough[o], covered(o) ? " rom" : "", fixed(o) ? " fixed" : ""); for (int q = 0; q < PARTS; q++) if (file_[o].e[q].hi) printf(" %x-%x at %lx", file_[o].e[q].lo, file_[o].e[q].hi, (unsigned long)file_[o].e[q].at); printf("\n"); } }
+#endif
+	int st = 0, kb = 0, hard = 0, sleepy = 0, aw = 0, small[5] = { 0 }; for (int i = 0; i < chunks; i++) { int o = owner[i]; if (o == STORE) { st++; kb += __builtin_popcountll(full_[i]); } else if (o >= 0) { if (tough[o]) hard++; if (table[o]) aw++; else sleepy++; } } for (int i = 0; i < 64; i++) aw += 0; int vr = 0; for (int i = 0; i < 64; i++) vr += away[i] || sound_[i];
 	for (u32 i = 0; i < PIECES; i++) if (packed_[i].n && packed_[i].c >= 0) small[packed_[i].n <= 1 ? 0 : packed_[i].n <= 8 ? 1 : packed_[i].n <= 24 ? 2 : packed_[i].n <= 40 ? 3 : 4]++;
 	printf("XBOX census: store %d (%d KB used), cannot be packed %d, asleep %d, awake %d, in the PowerVR %d, free there %u K; packed to 1/8/24/40/48 KB: %d %d %d %d %d\n", st, kb, hard, sleepy, aw, vr, (unsigned)pvr_mem_available() >> 10, small[0], small[1], small[2], small[3], small[4]);
 }

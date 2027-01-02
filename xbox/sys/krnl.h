@@ -37,9 +37,10 @@ u64 now_us(void); void idle_us(u32 us);
 int disc_read(u64 at, void *to, u32 n);     /* the image of the program, 2048 bytes a sector; 0: fine */
 void mem_zero(u32 a, u32 n);                /* must be empty now */
 void mem_free(u32 a, u32 n);                /* not needed any more */
+u32 mem_peek(u32 a);                                 /* the 32 bits at a, a multiple of 4. What is packed stays packed */
 u32 mem_stamp(u32 a);                       /* a number for what is in these 64 KB while they are packed, 0 if they are not */
 void mem_dirty(u32 a);                      /* the kernel changed something of the program there */
-void mem_came(u32 a, u32 n, u64 at);                  /* this was just read from the disc */
+void mem_copied(u32 to, u32 from, u32 n); void mem_came(u32 a, u32 n, u64 at);                  /* this was just read from the disc */
 int mem_rom(u32 a, u32 n, u64 at, int fixed);          /* is on the disc at this place and may come when it is needed; 1: no, read it now */
 void cpu_go(void);                          /* runs the program until cpu.look */
 void cpu_idle(void);                       /* called while all threads wait */

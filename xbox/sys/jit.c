@@ -156,7 +156,19 @@ void *jit_link(u32 *l) {
 	jit_flush_icache(q, 12); return c;
 }
 void jit_one(Op *o) { jit_stats.steps++; jit_stats.by_op[o->i.op | o->i.map << 8]++; if (o->how == 2) x86_do(&o->i); else x86_do_light(&o->i, o->how); }
-void jit_hle(u32 at) { hle(at); }
+/* The heap of Microsoft's library is in every program, and looks for a place in the list of its free blocks: cmp size,[at-8]; jbe out; mov at,[at]; cmp at,head; jne again.
+ * The list leads through the whole memory. So it is followed here, with mem_peek, and what is packed stays packed. The last round is left to the interpreter, for the flags */
+u32 mem_peek(u32 a);
+static int is_walk(u32 at) {
+	if ((at & MASK) > RAM_SIZE - 16) return 0; if (G8(at) != 0x66 || G8(at + 1) != 0x3B || G8(at + 3) != 0xF8 || G8(at + 4) != 0x76 || G8(at + 5) != 6 || G8(at + 6) != 0x8B || G8(at + 8) != 0x3B || G8(at + 10) != 0x75 || G8(at + 11) != 0xF4) return 0;
+	int a = G8(at + 2), b = G8(at + 7), c = G8(at + 9), r = a & 7; return a >> 6 == 1 && r != ESP && r != EBP && b == (r << 3 | r) && c >> 6 == 3 && ((c & 7) == r) != ((c >> 3 & 7) == r);
+}
+static void walk(u32 at) {
+	int a = G8(at + 2), c = G8(at + 9), r = a & 7; u32 size = cpu.r[a >> 3 & 7] & 0xFFFF, head = cpu.r[(c & 7) == r ? c >> 3 & 7 : c & 7], p = cpu.r[r];
+	for (int n = 0; n < 50000 && !(p & 3) && (p & MASK) >= 8 && (p & MASK) < RAM_SIZE; n++) { if (size <= (mem_peek(p - 8) & 0xFFFF)) break; u32 q = mem_peek(p); if (q == head) break; p = q; }
+	cpu.r[r] = p; cpu.eip = at; do x86_step(); while (cpu.eip - at < 12 && cpu.eip != at && !x86_bad);
+}
+void jit_hle(u32 at) { if (IS_HLE(at)) hle(at); else walk(at); }
 static Op *kept; static int kept_n, kept_room;      /* instructions for the interpreter; they live as long as the code */
 static void fp_rest(void);
 static void interpret(int k) {
@@ -362,7 +374,7 @@ static void *compile(u32 at) {
 	if (space_end - p < 4096 || blocks == BLOCKS || want_flush) { flush(); want_flush = 0; kept_n = 0; }
 	if (!kept) kept = malloc((kept_room = 6000) * sizeof(Op));
 	while ((u32)p & 3) O(0x0009); u16 *start = p; lit_n = 0; forget_near(); plain = 1 << ESP; careful = jit_all_odd || (odd[ODDBIT(at) >> 3] >> (ODDBIT(at) & 7) & 1); near_last = 0;
-	if (IS_HLE(at)) { lit(at, 0); lit((u32)jit_hle_asm, 1); O(0x412B); O(0x0009); pool(); goto done; }
+	if (IS_HLE(at) || (!jit_all_flags && is_walk(at))) { lit(at, 0); lit((u32)jit_hle_asm, 1); O(0x412B); O(0x0009); pool(); goto done; }
 	ops = 0; u32 e = at; while (ops < MOST) { Op *o = &op_[ops++]; o->at = e; if ((e & MASK) >= RAM_SIZE) { ops--; break; } x86_decode(e, &o->i); e = o->i.next; if (ends(&o->i)) break; }
 	if (!ops) { Op *o = &op_[ops++]; memset(o, 0, sizeof *o); o->at = at; o->i.op = 0xCC; o->i.next = at + 1; }
 	plan(); int k = 0, closed = 0; memset(&fp, 0, sizeof fp); fp.guess = cpu.top; fp.no = churn[at % 1021] > 15;

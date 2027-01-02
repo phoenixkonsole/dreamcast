@@ -3,7 +3,7 @@
 #include "platform.h"
 #include "gen.h"
 int verbose; static u32 io_sum; u32 io_read(u32 a, int n) { io_sum = io_sum * 31 + a + n; return (a * 0x01234567 + n) & (n == 4 ? ~0u : (1u << n * 8) - 1); } void io_write(u32 a, u32 v, int n) { io_sum = io_sum * 31 + a + n + (n == 4 ? v : v & ((1u << n * 8) - 1)); }
-u64 rdtsc_(void) { return 0; } void hle(u32 a) { cpu.look = 1; cpu.eip = a; }
+u64 rdtsc_(void) { return 0; } void hle(u32 a) { cpu.look = 1; cpu.eip = a; } u32 mem_peek(u32 a) { return G32(a); } void mem_copied(u32 a, u32 b, u32 n) {}
 void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); } void die(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); exit(3); }
 static void stack_op(void) {
 	u32 k = rnd() % 14, r; REGN(r);

@@ -303,6 +303,7 @@ static int sse(const Ins *i) {
 }
 
 /* ---- repeated ones */
+void mem_copied(u32 to, u32 from, u32 n);
 static void strings(const Ins *i, int n) {
 	s32 d = cpu.flags & DF ? -n : n; u32 a; int op = i->op & ~1;
 	u32 *c = &R[ECX], s = i->seg == 4 ? cpu.fs : 0;
@@ -311,7 +312,7 @@ static void strings(const Ins *i, int n) {
 		u32 bytes = *c * n; *c = 0;
 		if (op == 0xAA) {
 			if (n == 1 || (n == 4 && (R[EAX] & 0xFF) * 0x01010101u == R[EAX])) memset(GP(R[EDI]), R[EAX], bytes); else for (u32 k = 0; k < bytes; k += n) wr(R[EDI] + k, R[EAX], n);
-		} else if (R[EDI] - R[ESI] < bytes) { for (u32 k = 0; k < bytes; k += n) wr(R[EDI] + k, rd(s + R[ESI] + k, n), n); R[ESI] += bytes; } else { memmove(GP(R[EDI]), GP(s + R[ESI]), bytes); R[ESI] += bytes; }
+		} else if (R[EDI] - R[ESI] < bytes) { for (u32 k = 0; k < bytes; k += n) wr(R[EDI] + k, rd(s + R[ESI] + k, n), n); R[ESI] += bytes; } else { memmove(GP(R[EDI]), GP(s + R[ESI]), bytes); if (bytes >= 32768) mem_copied(R[EDI], s + R[ESI], bytes); R[ESI] += bytes; }
 		R[EDI] += bytes; return;
 	}
 	do {

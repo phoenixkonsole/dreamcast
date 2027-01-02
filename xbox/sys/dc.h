@@ -10,6 +10,7 @@ extern struct Video { u32 shown, corners, texels, us_send, us_wait; } video_stat
 int sound_init(void); void sound_pause(int on);
 /* mem.c: memory of the Xbox by the MMU, in pieces of 64 KB */
 int mem_init(u32 keep);                     /* takes all memory but so much */
+int mem_leave(void);                        /* gives up a piece in the memory of the PowerVR */
 int mem_there(u32 a);                       /* something was written or loaded there */
 extern struct Mem { u32 chunks, free, loads, evicted, chips, packed, unpacked, tries, tough, carried; } mem_stats;
 /* The way through the store queues to 0x10000000 (polygons), 0x04000000 (textures) and 0x00800000 (sound memory), see nintendont/sys/dc.h */
