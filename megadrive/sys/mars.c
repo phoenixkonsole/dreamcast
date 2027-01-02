@@ -32,7 +32,7 @@ static struct {
 	int vblank, booted, cd; u32 now;             /* cycles of the SH-2 since the start (they start again from 0 every three minutes, only differences count), the time of the program of the 68000 */
 } m;
 __attribute__((aligned(4))) u16 mars_comm[8]; int mars_clock = 256;
-static u32 asked, rush;                         /* when the 68000 last had a command for an SH-2, and last had one after a long time without */
+static u32 asked[2], rush[2];                   /* when the 68000 last had a command for each SH-2, and last had one after a long time without */
 static u32 in_irq;                               /* when the 68000 last waited for an SH-2 in the interrupt of the picture */
 static u32 frame_at;                             /* when this picture began */
 enum { W_PWM = 1, W_CMD = 2, W_H = 4, W_V = 8 };
@@ -274,7 +274,7 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
-	case 2: if (v & 3) { if (m.now - asked > 60 * 262 * 1464) rush = m.now; asked = m.now; } m.cmd = v & 3; irls(); break;
+	case 2: for (int i = 0; i < 2; i++) if (v >> i & 1) { if (m.now - asked[i] > 20 * 262 * 1464) rush[i] = m.now; asked[i] = m.now; } m.cmd = v & 3; irls(); break;
 	case 4: if (m.bank != (v & 3)) { m.bank = v & 3; map_main(); } break;
 	case 6: m.dreq = v & 7; if (!(v & 4)) m.fifo_n = 0; break;
 	case 8: case 10: m.src[r >> 1 & 1] = v; break; case 12: case 14: m.dst[r >> 1 & 1] = v; break;
@@ -359,8 +359,8 @@ static void run_until(u32 t) {
 	/* No new picture for a while: it loads something. That may not take as long as it likes (T-Mek gives up after 200 pictures), so the SH-2 have
 	 * their whole clock, for five seconds at the most */
 	int quiet = (int)(m.now - swapped), clock = quiet > 50 * 262 * 1464 && quiet < 350 * 262 * 1464 ? 256 : mars_clock;
-	/* The same after the first command for a second: the 68000 may not ask if the work is done but count the pictures (WWF Raw) */
-	if (m.now - rush < 24 * 262 * 1464) clock = 256;
+	/* The same after the first command for a while: the 68000 may not ask if the work is done but count the pictures (WWF Raw) */
+	int clocks[2]; for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 ? 256 : clock;
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]);
 		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= mars_clock < 64 && !(a | b) ? 4 : 2;      /* who is slow does the same in a longer step */ if (n > most) n = most; }
@@ -376,7 +376,7 @@ static void run_until(u32 t) {
 				letter = 0; for (int q = 0; q < 16 && ((m.want[i] & m.mask[i] & W_PWM) || m.owed[i] > 0); q++) sh2_run(s, 200);
 				sh2_run(s, 600);
 			}
-			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
+			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * clocks[i] >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
 		}
 		m.now = to; fresh = 0; pwm_until(to);
 	}
@@ -402,7 +402,7 @@ void mars_runs(int y, u8 *line) {
 void mars_reset(void) {
 	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
-	in_irq = 0; swapped = asked = m.now; rush = m.now - (1u << 30);
+	in_irq = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
 	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
@@ -446,6 +446,6 @@ void mars_state(State *s) {
 		if (load) { keep.hash = c->hash; keep.map = c->map; keep.cache = c->cache; keep.id = i; *c = keep; }
 	}
 	if (!load) return;
-	in_irq = 0; swapped = asked = m.now; rush = m.now - (1u << 30);
+	in_irq = 0; swapped = asked[0] = asked[1] = m.now; rush[0] = rush[1] = m.now - (1u << 30);
 	mars_swaps++; memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
 }
