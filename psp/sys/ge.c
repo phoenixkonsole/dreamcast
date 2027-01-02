@@ -1022,10 +1022,11 @@ static int run(struct List *l) {                    /* 1: the end was reached, 0
 		}
 	}
 }
+u32 ge_turn;                                        /* goes on whenever all that the program has given is drawn */
 int ge_work(void) {
 	if (working) return 0; working = 1;
 	while (count) { struct List *l = &list[first]; if (l->paused || !run(l)) break; l->busy = 0; l->used = 0; stats.lists++; first = (first + 1) % QUEUE; count--; ge_done(l->id); }
-	working = 0; if (!count) ge_done(-1); return 1;
+	working = 0; if (!count || (count == 1 && !list[first].paused && list[first].stall)) ge_turn++; if (!count) ge_done(-1); return 1;
 }
 static void queue(int front) {
 	if (count == QUEUE) RET(0x80000022); int i = front ? (first + QUEUE - 1) % QUEUE : (first + count) % QUEUE; if (front) first = i; count++; struct List *l = &list[i]; memset(l, 0, sizeof *l); l->id = 0x35000000 | (++list_no & 0xFFFFFF); l->used = l->busy = 1; l->pc = A0 & 0x0FFFFFFC; l->stall = A1 & 0x0FFFFFFC; l->cb = A2;

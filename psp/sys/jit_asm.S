@@ -74,10 +74,9 @@ S(jit_jump):
 	cmp/pl r12
 	mov r0,r1
 	bf leave
-	mov.l a_mask,r2
 	shll r1
-	and r2,r1
 	mov.l a_table,r2
+	extu.w r1,r1            /* 13 bits of the address, times 8 */
 	add r2,r1
 	mov.l @r1+,r2
 	cmp/eq r0,r2
@@ -194,7 +193,9 @@ a_find:	.long S(jit_find)
 a_hle:	.long S(hle_call)
 a_one:	.long S(jit_one)
 a_table: .long S(jit_table)
-a_mask:	.long ((1<<J_HASH)-1)<<3
+#if J_HASH != 13
+#error "jit_jump takes 16 bits"
+#endif
 
 /* r1 / r2: macl, the rest: mach. r0, r1, r3 are used */
 	.align 2

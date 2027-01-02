@@ -47,7 +47,6 @@
 { 0x6b8825ee, N_TRUNC },
 { 0xeebb8178, N_TRUNC },
 { 0x008c5276, N_FROMINT },
-{ 0x1f95306b, N_FROMINT },
 { 0x1fb1118c, N_FROMINT },
 { 0x20002cd1, N_FROMINT },
 { 0x514ebb9e, N_FROMINT },

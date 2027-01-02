@@ -175,6 +175,9 @@ static void home_everything(void) { if (q.fcc) t_gone(); mac_home(); pfx_home();
 static u32 op_sum(u32 pc, int n) { u32 h = n; for (int i = 0; i < n; i++) h = (h << 7 | h >> 25) * 5 + M32(pc + i * 4); return h; }
 static int fcc_dead(u32 pc) { for (int i = 0; i < 10; i++, pc += 4) { if (!good(pc)) return 0; u32 op = M32(pc), h = op >> 26; if (h == 17 && (op >> 21 & 31) == 16 && (op & 63) >= 48) return 1; if (h == 3 || (h == 0 && (op & 63) == 8)) return 1; if (h == 2 || (h >= 4 && h < 8) || h == 1 || (h == 0 && (op & 63) == 9) || (h >= 20 && h < 24) || ((h == 17 || h == 18) && (op >> 21 & 31) == 8)) return 0; } return 0; }
 
+/* nobody looks at lo and hi any more: new ones come first, or a call or a return, behind which they are anything */
+int jit_strict;                                     /* for the test: the same even where no compiler would look */
+static int mac_dead(u32 pc) { for (int i = 0; i < 16; i++, pc += 4) { if (!good(pc)) return 0; u32 op = M32(pc), h = op >> 26, k = op & 63; if (h == 0 && k >= 24 && k < 28) return 1; if (h == 0 && ((k >= 16 && k < 20) || k == 28 || k == 29 || k == 46 || k == 47)) return 0; if (h == 3 || op == 0x03E00008) { if (jit_strict) return 0; op = M32(pc + 4); return !(op >> 26 == 0 && (op & 63) >= 16 && (op & 63) < 48 && ((op & 63) < 32 || (op & 63) > 45)); } if (h == 2 || h == 1 || (h >= 4 && h < 8) || (h == 0 && (k == 8 || k == 9 || k == 12)) || (h >= 20 && h < 24) || ((h == 17 || h == 18) && (op >> 21 & 31) == 8) || h == 28) return 0; } return 0; }
 static int writes(u32 op);
 /* registers that get a new value at this place before anybody has looked at the old one */
 static u32 dead_at(u32 pc, u32 *fdead) {
@@ -198,7 +201,7 @@ static u32 dead_at(u32 pc, u32 *fdead) {
 /* ---- ways out */
 static void count(int n) { while (n > 127) { ADDI(-127, 12); n -= 127; } if (n) ADDI(-n, 12); }
 static void leave_to(u32 pc, int n, int back) {
-	if (q.fcc && fcc_dead(pc)) q.fcc = 0; u32 f, d_ = dead_at(pc, &f); q.dirty &= ~d_; q.fdirty &= ~f; home_everything(); count(n); u16 *a = o; E(0xC700); E(0x6102); if (back) { CMPPL(12); BT(0); LD(8, 0, 1); } JMP(1); NOP(); lits_out(); if ((uintptr_t)o & 2) NOP();
+	if (q.fcc && fcc_dead(pc)) q.fcc = 0; if (q.mac == 1 && mac_dead(pc)) q.mac = 0; u32 f, d_ = dead_at(pc, &f); q.dirty &= ~d_; q.fdirty &= ~f; home_everything(); count(n); u16 *a = o; E(0xC700); E(0x6102); if (back) { CMPPL(12); BT(0); LD(8, 0, 1); } JMP(1); NOP(); lits_out(); if ((uintptr_t)o & 2) NOP();
 	int d = ((uintptr_t)o - (((uintptr_t)a + 4) & ~3)) >> 2; if (d > 255) failed = 2; *a |= d & 255; u32 *p = (u32 *)o; p[0] = (u32)(uintptr_t)jit_unlinked; p[1] = pc; p[2] = (u32)(uintptr_t)jit_out; o += back ? 6 : 4;
 }
 static void jump_to(const void *f) { lit((u32)(uintptr_t)f, 1); JMP(1); NOP(); lits_out(); }
@@ -214,6 +217,7 @@ static void op_in_c(u32 op) { home_everything(); q.mac = 0; number(op, 4); call(
 /* a call of a function this machine has itself, see native.c: what it gets goes to memory, and what comes out is there */
 extern u8 jit_add[], jit_sub[], jit_mul[], jit_div[], jit_cmp[], jit_cmpg[], jit_extend[], jit_trunc[], jit_fromint[], jit_toint[], jit_touint[];
 static void native(int what) {
+	if (what == N_VERTEX) { home_everything(); q.mac = 0; call(native_vertex); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; TST(0, 0); return; }
 	if (what >= N_COPY) { home_everything(); q.mac = 0; call(what == N_COPY ? native_copy : what == N_FILL ? native_fill : native_matrix); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; return; }
 	static const void *const f[N_LAST] = { NULL, jit_add, jit_sub, jit_mul, jit_div, jit_cmp, jit_cmpg, jit_extend, jit_trunc, jit_fromint, jit_toint, jit_touint };
 	static const u8 takes[N_LAST] = { 0, 15, 15, 15, 15, 15, 15, 0, 3, 1, 3, 3 }, gives[N_LAST] = { 0, 3, 3, 3, 3, 1, 1, 3, 0, 3, 1, 1 };
@@ -221,8 +225,9 @@ static void native(int what) {
 	u32 b = (u32)gives[what] << 2; q.in &= ~b; q.dirty &= ~b; q.konst &= ~b; if (what == N_TRUNC) { q.fin &= ~1u; q.fdirty &= ~1u; }
 }
 /* to where a loop begins: its registers have to be as they were there */
+static void mac_load(void) { LD(C_LO - C_HIGH, 13, 1); LDSL(1); other_ld(C_HI, 1); LDSH(1); q.mac = 1; }
 static void to_head(void) {
-	t_gone(); mac_home(); pfx_home(); q.mac = 0; home_all(~head.dirty, ~head.fdirty);
+	t_gone(); if (!head.mac) { mac_home(); q.mac = 0; } else if (!q.mac) mac_load(); pfx_home(); home_all(~head.dirty, ~head.fdirty);
 	for (int r = 1; r < 32; r++) if (head.in >> r & 1) { if (!(q.in >> r & 1)) src(r, 1); } for (int f = 0; f < 32; f++) if (head.fin >> f & 1 && !(q.fin >> f & 1)) fsrc(f, 0);
 }
 
@@ -455,7 +460,7 @@ static void collect(u32 start, int most, Block *b) {
 			int inside = 0; for (int i = 0; i < nins; i++) inside |= ins[i].pc == to; if (to == start && h != 3) { TAKE(K_LOOP, to); TAKE(K_PLAIN, 0); loop = 1; end_kind = K_LOOP; goto ready; }
 			if (h != 3 && !inside && to != pc && to != pc + 4 && parts < PARTS && nins < most / 2 && good(to)) GO_ON(K_FOLLOW, to);
 			if (h == 3 && native_at(to) && nins < most - 4) { TAKE(K_NATIVE, to); TAKE(K_PLAIN, 0); continue; }
-			if (h == 3 && parts < PARTS - 2 && nins < most * 3 / 4) { int n = leaf(to, 26); if (n && nins + n + 6 < most) { back = pc + 8; GO_ON(K_FOLLOW, to); } }
+			if (h == 3 && parts < PARTS - 2 && nins < most * 3 / 4) { int n = leaf(to, 48); if (n && nins + n + 6 < most) { back = pc + 8; GO_ON(K_FOLLOW, to); } }
 			TAKE(K_JUMP, to); TAKE(K_PLAIN, 0); end_kind = K_JUMP; end_pc = to; goto ready;
 		}
 		if (h == 1 && rt & 16) { end_kind = K_STEP; break; }   /* bltzal: nobody uses it */
@@ -484,7 +489,10 @@ static void find_joins(void) {
 }
 static void write_block(u32 start) {
 	nlits = nways = 0; failed = 0; ends_early = 0; memset(&q, 0, sizeof q); q.t_reg = -1; q.pfx = good(start - 4) && (M32(start - 4) >> 26) != 55; q.vs = q.vt = 0xE4; u16 *again = NULL;
-	if (loop) { for (int r = 1; r < 32; r++) if (allocated >> r & 1) src(r, 1); for (int f = 0; f < 32; f++) if (fallocated >> f & 1) fsrc(f, 0); q.dirty = ever & allocated; q.fdirty = fever & fallocated; head = q; if ((uintptr_t)o & 2) NOP(); again = o; }
+	if (loop) { for (int r = 1; r < 32; r++) if (allocated >> r & 1) src(r, 1); for (int f = 0; f < 32; f++) if (fallocated >> f & 1) fsrc(f, 0); q.dirty = ever & allocated; q.fdirty = fever & fallocated;
+		/* a loop that multiplies: lo and hi stay where they are from one round to the next */
+		for (int i = 0; i < nins; i++) if (ins[i].op >> 26 == 0 && (ins[i].op & 63) >= 24 && (ins[i].op & 63) < 28) { if (mac_dead(start)) q.mac = 1; else mac_load(); break; }
+		head = q; if ((uintptr_t)o & 2) NOP(); again = o; }
 	for (int i = 0; i < nins && !ends_early; i++) {
 		u32 op = ins[i].op, pc = ins[i].pc, delay = ins[i + 1].op; int n = i + 2; lits_soon(); if (ins[i].join) join(i, pc);
 		switch (ins[i].kind) {
@@ -496,7 +504,7 @@ static void write_block(u32 start) {
 		case K_GUARD: {
 			i++; int h = op >> 26, likely_ = h >= 20, w = writes(delay); if (!likely_ && delay && w != 32 && !(w && (w == rs || w == rt)) && !(q.t_reg > 0 && (q.t_reg == rs || q.t_reg == rt))) { plain(delay); delay = 0; }
 			int c = condition(op); if (c == 3) { if (!likely_) plain(delay); leave_to(pc + 8, n, 0); ends_early = 1; break; } if (c < 2) way_out(!c, likely_ ? 0 : delay, 1, pc + 8, pc, n); plain(delay); break; }
-		case K_NATIVE: i++; known(31, pc + 8); plain(delay); native(native_at(ins[i - 1].to)); break;
+		case K_NATIVE: i++; known(31, pc + 8); plain(delay); { int w = native_at(ins[i - 1].to); native(w); if (w == N_VERTEX) way_out(1, 0, 0, ins[i - 1].to, pc, n); } break;
 		case K_JUMP: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); leave_to(ins[i - 1].to, n, ins[i - 1].to <= pc); return;
 		case K_REG: {
 			i++; int to = rs, r = (op & 63) == 9 ? rd : 0, held = 0; if (is_sys(delay)) { int S = src(to, 1); other_st(S, C_PC); if (r) known(r, pc + 8); home_everything(); count(n); lit(delay >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return; }

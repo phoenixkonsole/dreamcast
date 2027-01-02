@@ -219,12 +219,95 @@ static void snake(void) { M32(0x0880BBA4) = OP_SYSCALL(hle_own(h_snake_bands)); 
 
 static void doll(void) { lua_here(); }
 
+/* ---- Duke Nukem 3D: the lines of its walls, floors and pictures, and the loops of its sound. The call stands at the head of a loop and does all of it */
+static void h_duke_wall(void) {                     /* a texture downwards */
+	u32 x = R(7), step = R(4); const int sh = R(10) & 31, row = (int)R(3); int n = (int)R(6) + 1; const u8 *t = AT(R(8)), *pal = AT(R(5)); u8 *d = AT(R(9)); cpu.pc = 0x08804424; R(6) = ~0u;
+	if (n & 1) { *d = pal[t[x >> sh]]; d += row; x += step; n--; }
+	for (; n > 0; n -= 2) { u32 a = t[x >> sh]; x += step; u32 b = t[x >> sh]; x += step; a = pal[a]; *d = a; d += row; b = pal[b]; *d = b; d += row; }
+}
+static void h_duke_wall_holes(void) {
+	u32 x = R(7), step = R(4); const int sh = R(10) & 31, row = (int)R(3); int n = (int)R(6) + 1; const u8 *t = AT(R(8)), *pal = AT(R(5)); u8 *d = AT(R(9)); cpu.pc = 0x08804494; R(6) = ~0u;
+	do { u32 a = t[x >> sh]; x += step; if (a != 255) *d = pal[a]; d += row; } while (--n);
+}
+static void h_duke_floor(void) {                    /* from right to left, with sides of 2^n */
+	u32 x = R(7), y = R(8), dx = R(5), dy = R(10); const int a = R(14) & 31, b = R(12) & 31, c = R(13) & 31; const u8 *t = AT(R(11)), *pal = AT(R(6)); u8 *d = (u8 *)AT(R(9)) + 1; int n = (int)R(4) + 1; cpu.pc = 0x08804394; R(4) = ~0u;
+	do { u32 v = t[(y >> a << b) + (x >> c)]; y -= dy; x -= dx; *--d = pal[v]; } while (--n);
+}
+static void h_duke_slab(void) {                     /* a turned picture */
+	s32 y = (s32)R(4), x = (s32)R(5), dy = (s32)R(11), dx = (s32)R(10), w = (s32)R(13); const u8 *t = AT(R(7)), *pal = AT(R(12)); u8 *d = AT(R(8)); const int row = (int)R(9); int n = (int)R(6) - 1; cpu.pc = 0x08804854; R(6) = 1;
+	do { u32 v = t[(y >> 16) * w + (x >> 16)]; y += dy; x += dx; *d = pal[v]; d += row; } while (--n);
+}
+static void h_duke_slab_holes(void) {
+	s32 y = (s32)R(4), x = (s32)R(5), dy = (s32)R(13), dx = (s32)R(10), w = (s32)R(12); const u8 *t = AT(R(7)), *pal = AT(R(11)); u8 *d = AT(R(8)); const int row = (int)R(9); int n = (int)R(6) - 1; cpu.pc = 0x08804904; R(6) = 1;
+	do { u32 v = t[(y >> 16) * w + (x >> 16)]; y += dy; x += dx; if (v != 255) *d = pal[v]; d += row; } while (--n);
+}
+static void duke_sum(const s16 *s, s32 *d, int n, int l, int r) { do { int v = *s++; d[0] += v * l; d[1] += v * r; d += 2; } while (--n); }
+static void h_duke_sum(void) { duke_sum(AT(R(7)), AT(R(6)), (int)R(16), (int)R(10), (int)R(9)); cpu.pc = 0x088CB2C0; }
+static void h_duke_sum_all(void) { int n = (int)R(8); duke_sum(AT(R(20)), AT(R(18)), n, (int)R(7), (int)R(9)); R(20) += n * 2; R(18) += n * 8; cpu.pc = 0x088CB120; }
+static void duke_rate(u32 pos, u32 to, u32 from, int step, int n) {       /* another rate, with values between two */
+	int p = (int)pos; const s16 *s = (const s16 *)AT(from); s16 *d = (s16 *)AT(to); do { const s16 *a = s + (p >> 12); int v = a[0], k = p & 4095; p += step; *d++ = (((a[1] - v) * k) >> 12) + v; } while (--n);
+}
+static void h_duke_rate_a(void) { duke_rate(R(6), R(7), R(12), (int)R(9), (int)R(10)); R(8) = R(10); cpu.pc = 0x088CD3B0; }
+static void h_duke_rate_b(void) { duke_rate(R(11), R(12), R(17), (int)R(9), (int)R(7)); R(13) = R(7); cpu.pc = 0x088CD53C; }
+static void h_duke_rate_c(void) { duke_rate(R(7), R(8), R(18), (int)R(6), (int)R(10)); R(9) = R(10); cpu.pc = 0x088CD620; }
+static void h_duke_rate_d(void) { duke_rate(R(7), R(8), R(18), (int)R(6), (int)R(10)); R(9) = R(10); cpu.pc = 0x088CD6E8; }
+static void h_duke_end(void) { const s32 *s = (const s32 *)AT(R(5)); s16 *d = (s16 *)AT(R(4)); int n = (int)R(6); do { int v = *s++ >> 13; if (v != (s16)v) v = v < 0 ? -32768 : 32767; *d++ = v; } while (--n); cpu.pc = 0x088CB710; }
+static void h_duke_effects(void) {                  /* 8 bits to 16 with a table for each side, added to what is there */
+	s16 *d = (s16 *)AT(R(8)); int right = (int)M32(0x08F30A64) / 2, on = (int)M32(0x088F8F1C) / 2, n = (int)R(7); const s16 *l = (const s16 *)AT(R(25)), *r = (const s16 *)AT(R(24)); const u8 *s = AT(R(6)); u32 x = R(10), dx = R(12);
+	do { int i = s[x >> 16], a = d[0] + l[i], b; x += dx; if (a != (s16)a) a = a < 0 ? -32768 : 32767; b = d[right] + r[i]; if (b != (s16)b) b = b < 0 ? -32768 : 32767; d[0] = a; d[right] = b; d += on; R(8) += on * 2; } while (--n);
+	cpu.pc = 0x088C3654;
+}
+static void duke(void) {
+	static const struct { u32 at; void (*f)(void); } to[] = { { 0x088043FC, h_duke_wall }, { 0x08804464, h_duke_wall_holes }, { 0x0880435C, h_duke_floor }, { 0x08804818, h_duke_slab }, { 0x088048C0, h_duke_slab_holes }, { 0x088CB284, h_duke_sum }, { 0x088CB0E4, h_duke_sum_all },
+		{ 0x088CD370, h_duke_rate_a }, { 0x088CD4FC, h_duke_rate_b }, { 0x088CD5E0, h_duke_rate_c }, { 0x088CD6A8, h_duke_rate_d }, { 0x088CB6EC, h_duke_end }, { 0x088C35AC, h_duke_effects } };
+	for (unsigned i = 0; i < sizeof to / sizeof *to; i++) M32(to[i].at) = OP_SYSCALL(hle_own(to[i].f));
+}
+
+/* ---- ThrottleX: its music comes from MikMod with echoes, its voices are added by a loop of its own */
+static void h_throttle_echo(void) {                 /* eight echoes, and the sound gets them */
+	const u32 sp = R(29); const int part = (int)R(25); u32 n = R(24), end = M32(sp + 48); s32 *o = (s32 *)AT(R(21)), *b[8]; int size[4], at[4] = { (int)R(30), (int)R(23), (int)R(22), (int)R(15) };
+	static const u8 left[4] = { 28, 24, 20, 16 }; for (int i = 0; i < 4; i++) { b[i] = (s32 *)AT(M32(sp + left[i])); b[i + 4] = (s32 *)AT(M32(sp + 12 - i * 4)); size[i] = (int)M32(sp + 44 - i * 4); if (size[i] < 1) return; }
+#define ECHO(x) ((x) * part / 128)
+	do {
+		int l = o[0] >> 3, r = o[1] >> 3; n++; for (int i = 0; i < 4; i++) { s32 *p = b[i] + at[i]; *p = l + ECHO(*p); }
+		b[4][at[0]] = r + ECHO(b[4][at[0]]); b[5][at[1]] = r + ECHO(b[6][at[1]]); b[6][at[2]] = r + ECHO(b[7][at[2]]); b[7][at[3]] = r + ECHO(b[7][at[3]]);      /* as it is there */
+		for (int i = 0; i < 4; i++) if (++at[i] >= size[i]) at[i] = 0;
+		o[0] += b[0][at[0]] - b[1][at[1]] + b[2][at[2]] - b[3][at[3]]; o[1] += b[4][at[0]] - b[5][at[1]] + b[6][at[2]] - b[7][at[3]]; o += 2;
+	} while (n != end);
+#undef ECHO
+	R(24) = n; cpu.pc = 0x089AED78;
+}
+static void h_throttle_add(void) {                  /* one voice to both sides, 4 values at a time */
+	s32 *d = (s32 *)AT(R(11)); u32 at = R(8), step = R(15); const s8 *s = (const s8 *)AT(R(16)); const s32 *l = (const s32 *)AT(R(12)), *r = (const s32 *)AT(R(13)); int n = (int)(R(20) - R(14)) * 4;
+	R(11) += n * 8; R(14) = R(20); for (int i = 0; i < n; i++) { u32 v = (u8)s[(s32)at >> 11]; at += step; d[0] += l[v]; d[1] += r[v]; d += 2; } R(8) = at; cpu.pc = 0x089AF92C;
+}
+typedef struct { u32 mono, pad, length, pad2, step, at, part, pad3, data; } TxVoice;
+static void h_throttle_voices(void) {
+	s16 *o = (s16 *)AT(A(0)); int n = (int)A(1); M32(0x08E12050) = A(0); static s32 sum[256];
+	for (; n > 0; n -= 128) {
+		int c = n > 128 ? 128 : n; memset(sum, 0, c * 8);
+		for (int i = 0; i < 16; i++) {
+			if (!M32(0x08E12010 + i * 4)) continue; TxVoice *v = (TxVoice *)AT(0x08E11DD0 + i * 36); const s16 *d = (const s16 *)AT(v->data); u32 at = v->at, part = v->part, step = v->step, length = v->length, mono = v->mono == 1; s32 *p = sum;
+			for (int k = 0; k < c; k++, p += 2) { part += step; at += part >> 16; part &= 65535; if (at >= length) { M32(0x08E12010 + i * 4) = 0; break; } if (mono) { int x = d[at]; p[0] += x; p[1] += x; } else { p[0] += d[at * 2]; p[1] += d[at * 2 + 1]; } } v->at = at; v->part = part;
+		}
+		const s32 *p = sum; for (int k = 0; k < c * 2; k++) { int x = *p++; if (x != (s16)x) x = x < 0 ? -32768 : 32767; *o++ = x; }
+	}
+}
+static void throttle(void) { M32(0x089AEADC) = OP_SYSCALL(hle_own(h_throttle_echo)); M32(0x089AF834) = OP_SYSCALL(hle_own(h_throttle_add)); whole(0x08900768, h_throttle_voices); }
+
+/* Not for speed. Its font has a pound sign, and this loop takes the signs of a text as signed: what belongs to number 163 is written 93 bytes before
+ * the table, into what lies there. When Lua looks at that next, the program is lost */
+static void flyer(void) { M32(0x08807BE4) = 0x92820000; }       /* lbu for lb */
+
 static const struct { const char *name; void (*f)(void); struct { u32 at, n, sum; } look[3]; } known[] = {
 	{ "OpenTyrian", tyrian, { { 0x08811374, 86, 0x54688a06 }, { 0x0882F99C, 54, 0xb6937bfe }, { 0x08811694, 280, 0x43ec08c5 } } },
 	{ "The Eye of Typhoon", typhoon, { { 0x08963980, 60, 0x63ac45fd }, { 0x08964BC4, 150, 0x20c6b3a0 }, { 0x089638F0, 36, 0x3377d5a5 } } },
 	{ "Wild Wheels", wheels, { { 0x088100F8, 450, 0x28f458d6 }, { 0x0880FF70, 108, 0x1615514e }, { 0x088097F0, 3656, 0x6408daf7 } } },
 	{ "Ragdoll Cannon", ragdoll, { { 0x08844E84, 33, 0x3a74eaab }, { 0x088B1580, 314, 0x6786bbe5 }, { 0x088B3470, 558, 0x65187f4f } } },
 	{ "Neon Snake", snake, { { 0x08809F80, 50, 0xa90538c0 }, { 0x0880D2FC, 400, 0x4b6c0f17 }, { 0x0880BB38, 720, 0x18e26957 } } },
+	{ "Duke Nukem 3D", duke, { { 0x08804300, 568, 0x30a8bd6f }, { 0x088CB040, 440, 0x6a1798e8 }, { 0x088CD2C0, 360, 0x5b037084 } } },
+	{ "ThrottleX", throttle, { { 0x08900768, 93, 0xb3a6cbd5 }, { 0x089AEA80, 200, 0xd9abe667 }, { 0x089AF540, 252, 0x8a1f9c6f } } },
+	{ "Flyer", flyer, { { 0x08807BA8, 120, 0xb236e5bb }, { 0x08807EA8, 90, 0xa3b555d4 }, { 0x08829C38, 30, 0xc6c8aa31 } } },
 	{ "Midnight Doll", doll, { { 0x08823178, 1340, 0x86e25f33 }, { 0x0881FE80, 72, 0x53176994 }, { 0x08810268, 210, 0x4419fffe } } },
 };
 void own_look(u32 from, u32 to) {

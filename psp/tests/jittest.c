@@ -95,7 +95,7 @@ static int blocks_(int n, char **v) {
 }
 int main(int n, char **v) {
 	if (n > 3 && !strcmp(v[1], "-b")) return blocks_(n, v);
-	int count = n > 1 ? atoi(v[1]) : 1000, first = n > 2 ? atoi(v[2]) : 1, bad = 0; host_memory(); hle_init(); void (*inter)(void) = cpu_go; if (!jit_start()) return 1; extern const char *jit_dump; jit_dump = getenv("DUMP"); void (*jit)(void) = cpu_go; static Cpu a; static u32 ma[1024]; long total = 0;
+	int count = n > 1 ? atoi(v[1]) : 1000, first = n > 2 ? atoi(v[2]) : 1, bad = 0; host_memory(); hle_init(); void (*inter)(void) = cpu_go; if (!jit_start()) return 1; extern const char *jit_dump; jit_dump = getenv("DUMP"); extern int jit_strict; jit_strict = 1; void (*jit)(void) = cpu_go; static Cpu a; static u32 ma[1024]; long total = 0;
 	bad += natives(); M32(PROG + 0x8000) = 0x1000FFFF; M32(PROG + 0x8004) = 0;      /* b . */
 	for (int k = first; k < first + count; k++) {
 		vf_on = k & 1; seed = k * 7919 + 1; for (int i = 0; i < 8; i++) rnd_(); make(); cpu_forget(0, ~0u); int len = at - (u32 *)AT(PROG);

@@ -108,7 +108,7 @@ void say(const char *f, ...);
 void ge_reset(void);
 int ge_work(void);                                  /* goes on with the lists; called after each call that adds to one */
 void ge_display(u32 addr, u32 width, u32 format);   /* the program shows this buffer */
-void ge_vblank(void);
+void ge_vblank(void); extern u32 ge_turn;
 void ge_written(u32 from, u32 n);                   /* the program has changed memory and says so */
 
 /* ---- sound. Eight channels of the PSP, each of them two voices of the sound chip; and the 32 voices of its synthesizer, each of them one */
