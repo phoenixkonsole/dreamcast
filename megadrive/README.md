@@ -70,7 +70,7 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 | 32X | 9 | 9 | vier Titel mit 57 bis 59, die übrigen 30 bis 41 |
 | CD 32X | 2 | 2 | 19 und 29 |
 
-Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 17 % ihres Taktes.
+Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 12 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
 
 | Titel | Tempo | Bilder | Takt der SH-2 |
@@ -93,51 +93,52 @@ Der Takt ist der Durchschnitt im Spiel. Von diesen 145 Titeln bleibt keiner unte
 
 Dazu kommen 39 Module für das 32X: Spiele aus dem Handel, drei Prototypen, eine Demo und die Prüf- und Beispielprogramme von Sega. Sie liegen nicht bei.
 Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bis 50 Sekunden nach einem festen Ablauf von Tasten, keines bis zum Ende.
-28 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
+33 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
 
 | Titel | Tempo | Bilder je Sekunde | Takt der SH-2 |
 |---|---|---|---|
-| After Burner Complete | 77 % | 18 | 32 % |
-| BC Racers | 100 % | 22 | 17 % |
-| Beispiel Gnu Sierra | 100 % | 54 | 96 % |
-| Beispiel Pharaoh | 100 % | 58 | 100 % |
+| After Burner Complete | 100 % | 49 | 92 % |
+| BC Racers | 100 % | 21 | 12 % |
+| Beispiel Gnu Sierra | 100 % | 46 | 95 % |
+| Beispiel Pharaoh | 100 % | 60 | 100 % |
 | Beispiel Runlength Mode | 100 % | 60 | 100 % |
-| Beispiel Texture Test | 100 % | 59 | 100 % |
-| Blackthorne | 100 % | 41 | 71 % |
-| Brutal Unleashed: Above the Claw | 100 % | 57 | 98 % |
-| Chaotix | 93 % | 10 | 17 % |
-| Cosmic Carnage (Cyber Brawl) | 100 % | 59 | 100 % |
-| Doom | 100 % | 46 | 80 % |
-| ECCO the Dolphin, CinePak-Demo | 100 % | 59 | 100 % |
-| Golf Magazine: 36 Great Holes | 94 % | 29 | 45 % |
-| Kolibri | 97 % | 18 | 17 % |
-| Mars Check Program Set 1 | 100 % | 58 | 97 % |
-| Mars Check Program Set 2 | 100 % | 57 | 100 % |
-| Metal Head | 100 % | 17 | 17 % |
-| NBA Jam Tournament Edition | 100 % | 50 | 94 % |
-| NFL Quarterback Club | 100 % | 51 | 89 % |
-| Parasquad (Zaxxon's Motherbase 2000) | 88 % | 36 | 52 % |
-| Pitfall: The Mayan Adventure | 100 % | 35 | 81 % |
-| Primal Rage | 88 % | 17 | 17 % |
-| RBI Baseball '95 | 100 % | 58 | 100 % |
-| Shadow Squadron (Stellar Assault) | 100 % | 58 | 100 % |
-| Soulstar X (Prototyp) | 97 % | 21 | 36 % |
-| Space Harrier | 92 % | 16 | 17 % |
-| Star Trek: Starfleet Academy | 100 % | 54 | 97 % |
-| Star Wars Arcade | 97 % | 27 | 31 % |
-| T-Mek | 100 % | 40 | 41 % |
-| Tempo | 100 % | 32 | 45 % |
-| The Amazing Spider-Man: Web of Fire | 100 % | 31 | 24 % |
-| Toughman Contest | 100 % | 34 | 45 % |
-| Virtua Fighter (langer Lauf, im Kampf) | 95 % | 10 | 17 % |
-| Virtua Hamster (Prototyp) | 100 % | 43 | 61 % |
-| Virtua Racing Deluxe | 100 % | 53 | 82 % |
-| World Series Baseball | 100 % | 40 | 60 % |
-| WWF Raw | 94 % | 20 | 26 % |
-| WWF WrestleMania: The Arcade Game | 100 % | 49 | 94 % |
-| X-Men (Prototyp) | 100 % | 13 | 17 % |
+| Beispiel Texture Test | 100 % | 60 | 100 % |
+| Blackthorne | 100 % | 31 | 26 % |
+| Brutal Unleashed: Above the Claw | 100 % | 60 | 100 % |
+| Chaotix | 100 % | 30 | 15 % |
+| Cosmic Carnage (Cyber Brawl) | 100 % | 34 | 32 % |
+| Doom | 100 % | 39 | 69 % |
+| ECCO the Dolphin, CinePak-Demo | 100 % | 60 | 100 % |
+| Golf Magazine: 36 Great Holes | 100 % | 30 | 38 % |
+| Kolibri | 100 % | 30 | 15 % |
+| Mars Check Program Set 1 | 100 % | 57 | 89 % |
+| Mars Check Program Set 2 | 100 % | 60 | 100 % |
+| Metal Head | 100 % | 11 | 12 % |
+| NBA Jam Tournament Edition | 100 % | 56 | 91 % |
+| NFL Quarterback Club | 100 % | 35 | 49 % |
+| Parasquad (Zaxxon's Motherbase 2000) | 100 % | 33 | 40 % |
+| Pitfall: The Mayan Adventure | 100 % | 32 | 58 % |
+| Primal Rage | 93 % | 16 | 13 % |
+| RBI Baseball '95 | 100 % | 36 | 60 % |
+| Shadow Squadron (Stellar Assault) | 100 % | 36 | 55 % |
+| Soulstar X (Prototyp) | 100 % | 30 | 15 % |
+| Space Harrier | 100 % | 21 | 14 % |
+| Star Trek: Starfleet Academy | 98 % | 32 | 62 % |
+| Star Wars Arcade | 87 % | 11 | 12 % |
+| T-Mek | 95 % | 13 | 15 % |
+| Tempo | 100 % | 34 | 49 % |
+| The Amazing Spider-Man: Web of Fire | 100 % | 34 | 25 % |
+| Toughman Contest | 100 % | 30 | 38 % |
+| Virtua Fighter | 100 % | 59 | 96 % |
+| Virtua Hamster (Prototyp) | 100 % | 39 | 72 % |
+| Virtua Racing Deluxe | 100 % | 60 | 100 % |
+| World Series Baseball | 100 % | 35 | 40 % |
+| WWF Raw | 97 % | 27 | 27 % |
+| WWF WrestleMania: The Arcade Game | 93 % | 54 | 89 % |
+| X-Men (Prototyp) | 100 % | 32 | 32 % |
 
-Ein Takt von 17 % heißt: Das Spiel bleibt im Takt, aber sein 32X-Bild ruckelt deutlich. Den Cache der SH-2 bildet der Emulator absichtlich nicht nach,
+Ein Takt unter etwa 40 % heißt: Das Spiel bleibt im Takt, aber sein 32X-Bild ruckelt deutlich. Shadow Squadron steht am Ende des
+Laufs noch vor dem Start, Brutal, NBA Jam, Virtua Racing und WWF Raw in einem Menü: Im Spiel selbst können sie langsamer sein. Den Cache der SH-2 bildet der Emulator absichtlich nicht nach,
 das „Mars Check Program“ bleibt deshalb bei Nummer 128 und 129 von 161 stehen. Nummer 1 bis 127 laufen ohne Fehler, ab 130 ist nichts geprüft.
 
 <details><summary>Die 126 Titel für das Mega Drive</summary>
