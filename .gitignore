@@ -13,3 +13,4 @@ __pycache__/
 *.gdi
 *.iso
 /dist/
+!engine/bloom/openbios/openbios.bin

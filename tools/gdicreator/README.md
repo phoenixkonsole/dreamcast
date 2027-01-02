@@ -24,6 +24,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Amiga CD32](#amiga-cd32) | games and demos for the Amiga, images of your own CDs, or none, for real CDs |
+| [PlayStation](#playstation) | images of your own PlayStation discs or homebrew, one or a folder; or none, for original CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
@@ -497,6 +498,27 @@ python tools/gdicreator/gdicreator.py --cd32 OUTPUT --cdi
 
 After changes: `make -C cd32 creator`.
 
+### PlayStation
+
+An emulator that starts discs and homebrew of the first PlayStation on the Dreamcast, without a BIOS of Sony: OpenBIOS comes along. Give it one
+disc (CUE with BIN, CCD with IMG, ISO), one program (PS-X EXE) or a folder with many of them. With several there is a list at the start.
+Music tracks stay music tracks when the CUE or CCD is chosen. Keep images of bought games to yourself.
+
+**Change of the disc:** L + R + START opens the menu. "Change the disc" opens the lid of the emulated PlayStation and puts in another disc
+of the same image, for games with several discs. **Without a game** the creator makes a disc that asks for an original PlayStation CD: open
+the lid, change the disc, close the lid. The change within an image was tested in Flycast, the way with an original CD could **not be tested**.
+
+Not every game runs, and not every one at full speed. What was tried and how fast it was, in Flycast only:
+[playstation/README.md](../../playstation/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py DISC_OR_FOLDER --playstation OUTPUT --gdi
+python tools/gdicreator/gdicreator.py DISC_OR_FOLDER --playstation OUTPUT --gdi --maps "TITLE 1,TITLE 2"
+python tools/gdicreator/gdicreator.py --playstation OUTPUT --cdi
+```
+
+After changes: `make -C playstation creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -725,6 +747,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Amiga CD32](#amiga-cd32-1) | Spiele und Demos für den Amiga, Images deiner eigenen CDs oder keine, für echte CDs |
+| [PlayStation](#playstation-1) | Images deiner eigenen PlayStation-Discs oder Homebrew, einzeln oder als Ordner; oder keine, für originale CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
@@ -1206,6 +1229,27 @@ python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C cd32 creator`.
+
+### PlayStation
+
+Ein Emulator, der Discs und Homebrew der ersten PlayStation auf der Dreamcast startet, ohne BIOS von Sony: OpenBIOS ist dabei. Gib ihm eine Disc
+(CUE mit BIN, CCD mit IMG, ISO), ein Programm (PS-X EXE) oder einen Ordner mit vielen davon. Bei mehreren gibt es am Anfang eine Liste.
+Musikspuren bleiben Musikspuren, wenn du die CUE oder CCD wählst. Images gekaufter Spiele behältst du für dich.
+
+**Disc-Wechsel:** L + R + START öffnet das Menü. „Disc wechseln“ öffnet den Deckel der nachgebildeten PlayStation und legt eine andere Disc
+desselben Images ein, für Spiele mit mehreren Discs. **Ohne Spiel** entsteht eine Disc, die nach einer originalen PlayStation-CD fragt: Deckel auf,
+Disc wechseln, Deckel zu. Der Wechsel innerhalb eines Images ist in Flycast geprüft, der Weg mit einer originalen CD ließ sich **nicht prüfen**.
+
+Nicht jedes Spiel läuft, und nicht jedes mit vollem Tempo. Was probiert wurde und wie schnell es war, nur in Flycast, steht in
+[playstation/README.md](../../playstation/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py DISC_ODER_ORDNER --playstation ZIEL --gdi
+python tools/gdicreator/gdicreator.py DISC_ODER_ORDNER --playstation ZIEL --gdi --maps "TITEL 1,TITEL 2"
+python tools/gdicreator/gdicreator.py --playstation ZIEL --cdi
+```
+
+Nach Änderungen: `make -C playstation creator`.
 
 ### Nintendon't
 
