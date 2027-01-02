@@ -824,7 +824,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			if (seen) {                               /* right in the last picture: then only its dots or its colours can have changed */
 				const u32 u = q->key;
 				if (!(moved[u >> 5 & 7] >> (u & 31) & 1)) {
-					if (!fresh) continue;
+					if (!fresh || (i->transparencyenable && !(q->kind & 3))) continue;      /* other colours are nothing to an empty one */
 					const int b = (((u >> 13 & 0x7F0) + i->coloroffset) & 0x7FF) >> 5 & 31; const u32 in = i->colornumber ? q->used : 1;
 					if (!((in << b | (b ? in >> (32 - b) : 0)) & fresh)) continue;
 				}
