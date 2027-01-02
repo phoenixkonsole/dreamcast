@@ -48,7 +48,7 @@ static void method(u32 sub, u32 m, u32 v) {
 	if (m == 0x100) { if (v) { REG(PGRAPH_INTR) |= 1 << 20; REG(0x400108) = 1; REG(0x400704) = m | sub << 16; REG(0x400708) = v; REG(0x40014C) = object[sub]; trap = 1; cpu.look = 1; } return; }
 	switch (object[sub]) {
 	case 0x39: m2mf(m, v); return; case 0x62: surfaces(m, v); return; case 0x9F: case 0x5F: image_blit(m, v); return;
-	case 0x97: break; default: return;
+	case 0x97: break; default: if (m == 0x310) REG(0x400B10) = v; return;      /* Direct3D marks how far the chip came, and looks for it in that register */
 	}
 	switch (m) {
 	case 0x120: flip_read = v; return; case 0x124: flip_write = v; return; case 0x128: flip_mod = v ? v : 1; return; case 0x12C: flip_write = (flip_write + 1) % flip_mod; gpu_flip(~0u); return;

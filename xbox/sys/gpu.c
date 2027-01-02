@@ -180,7 +180,7 @@ static void find_model_(int stages) {
 }
 
 /* ---- corners */
-typedef struct { float x, y, z, w, f; float c0[4], c1[4]; float uv[2][2]; u32 argb, oargb; float pz; u8 out; } Vert;
+typedef struct { float x, y, z, w; float uv[2][2]; u32 argb, oargb; float pz; u8 out, side; s16 px, py; } Vert;       /* side: 1, 2, 4, 8: left, right, above, below of the picture; 16: far too large; 32: the distance is 1. px, py: the first point of the screen whose middle is not left of it, or above */
 #define VERTS 2048
 static Vert vert[VERTS]; static u32 tagv[VERTS]; static u32 draw_no = 1; static int stages, vprog, uv_linear[2]; static struct Tex *bound[2]; static int tex_of[2]; static u32 indices[32768]; static int index_n; static int inline_n; static u32 inline_at[16384];
 static inline float half(s16 v) { return v < 0 ? v / 32768.f : v / 32767.f; }
@@ -199,12 +199,21 @@ static void fetch_attr(int i, u32 fm, u32 a, float *o) {
 	case 6: { s32 v = AT32(a); o[0] = (v << 21 >> 21) / 1023.f; o[1] = (v << 10 >> 21) / 1023.f; o[2] = (v >> 22) / 511.f; break; }
 	}
 }
+#if defined __sh__ && !defined __linux__
+static inline __attribute__((always_inline)) float dot4(const float *m, const float *v) {
+	register float a asm("fr4") = m[0], b asm("fr5") = m[1], c asm("fr6") = m[2], d asm("fr7") = m[3], e asm("fr8") = v[0], f asm("fr9") = v[1], g asm("fr10") = v[2], h asm("fr11") = v[3];
+	asm("fipr fv8,fv4" : "+f"(d) : "f"(a), "f"(b), "f"(c), "f"(e), "f"(f), "f"(g), "f"(h)); return d;
+}
+static inline float over_root(float x) { asm("fsrra %0" : "+f"(x)); return x; }
+#else
 static inline float dot4(const float *m, const float *v) { return m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[3] * v[3]; }
+static inline float over_root(float x) { return 1 / sqrtf(x); }
+#endif
 static inline void clamp01(float *c, int n) { while (n--) { *c = *c < 0 ? 0 : *c > 1 ? 1 : *c; c++; } }
 static void fixed(float in[16][4], float o[16][4]) { /* the calculations of the chip without a program */
 	const float *p = in[0], *cm = &F(0x680), *mv = &F(0x480); float cl[4]; for (int i = 0; i < 4; i++) cl[i] = dot4(cm + i * 4, p);
 	float w = cl[3], iw = w == 0 ? 1e18f : 1 / w; for (int i = 0; i < 3; i++) o[0][i] = cl[i] * iw + (i < 2 ? F(0xA20 + i * 4) : F(0xA28)); o[0][3] = w;
-	float e[4], n[3]; int light = r(0x314), gen = 0; for (int s = 0; s < 2; s++) gen |= r(0x3C0 + s * 16) | r(0x3C4 + s * 16); if (light || gen || r(0x2A4)) { for (int i = 0; i < 4; i++) e[i] = dot4(mv + i * 4, p); const float *im = &F(0x580); for (int i = 0; i < 3; i++) n[i] = im[i * 4] * in[2][0] + im[i * 4 + 1] * in[2][1] + im[i * 4 + 2] * in[2][2]; if (r(0x3A4)) { float l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]; if (l > 0) { l = 1 / sqrtf(l); n[0] *= l; n[1] *= l; n[2] *= l; } } }
+	float e[4], n[3]; int light = r(0x314), gen = 0; for (int s = 0; s < 2; s++) gen |= r(0x3C0 + s * 16) | r(0x3C4 + s * 16); if (light || gen || r(0x2A4)) { for (int i = 0; i < 4; i++) e[i] = dot4(mv + i * 4, p); const float *im = &F(0x580); for (int i = 0; i < 3; i++) n[i] = im[i * 4] * in[2][0] + im[i * 4 + 1] * in[2][1] + im[i * 4 + 2] * in[2][2]; if (r(0x3A4)) { float l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]; if (l > 0) { l = over_root(l); n[0] *= l; n[1] *= l; n[2] *= l; } } }
 	memcpy(o[3], in[3], 16); memcpy(o[4], in[4], 16);
 	if (light) {
 		u32 cmt = r(0x298), on = r(0x3BC); float d[4] = { 0 }, sp[3] = { 0 }; const float *vd = in[3];
@@ -222,24 +231,49 @@ static void fixed(float in[16][4], float o[16][4]) { /* the calculations of the 
 	for (int s = 0; s < 2; s++) {
 		float t[4]; memcpy(t, in[9 + s], 16); u32 g[3] = { r(0x3C0 + s * 16), r(0x3C4 + s * 16), r(0x3C8 + s * 16) };
 		if (g[0] | g[1] | g[2]) {
-			float q = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; q = q > 0 ? 1 / sqrtf(q) : 0; float u[3] = { e[0] * q, e[1] * q, e[2] * q }, nu = 2 * (n[0] * u[0] + n[1] * u[1] + n[2] * u[2]), R_[3] = { u[0] - n[0] * nu, u[1] - n[1] * nu, u[2] - n[2] * nu }, m = 2 * sqrtf(R_[0] * R_[0] + R_[1] * R_[1] + (R_[2] + 1) * (R_[2] + 1));
-			for (int i = 0; i < 3; i++) switch (g[i]) { case 0x2400: t[i] = dot4(&F(0x840 + s * 64 + i * 16), e); break; case 0x2401: t[i] = dot4(&F(0x840 + s * 64 + i * 16), p); break; case 0x2402: t[i] = m > 0 ? R_[i] / m + .5f : .5f; break; case 0x8512: t[i] = R_[i]; break; case 0x8511: t[i] = n[i]; break; }
+			float q = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; q = q > 0 ? over_root(q) : 0; float u[3] = { e[0] * q, e[1] * q, e[2] * q }, nu = 2 * (n[0] * u[0] + n[1] * u[1] + n[2] * u[2]), R_[3] = { u[0] - n[0] * nu, u[1] - n[1] * nu, u[2] - n[2] * nu }, mm = R_[0] * R_[0] + R_[1] * R_[1] + (R_[2] + 1) * (R_[2] + 1), m = mm > 0 ? .5f * over_root(mm) : 0;
+			for (int i = 0; i < 3; i++) switch (g[i]) { case 0x2400: t[i] = dot4(&F(0x840 + s * 64 + i * 16), e); break; case 0x2401: t[i] = dot4(&F(0x840 + s * 64 + i * 16), p); break; case 0x2402: t[i] = R_[i] * m + .5f; break; case 0x8512: t[i] = R_[i]; break; case 0x8511: t[i] = n[i]; break; }
 		}
 		if (r(0x420 + s * 4)) for (int i = 0; i < 4; i++) o[9 + s][i] = dot4(&F(0x6C0 + s * 64 + i * 16), t); else memcpy(o[9 + s], t, 16);
 	}
 	o[5][0] = r(0x2A0) == 0 ? in[4][3] : r(0x2A0) == 6 ? in[5][0] : fabsf(e[2]);
 }
-static void finish_vert(Vert *v, float o[16][4]) {
-	float w = o[0][3]; if (w == 0) w = 1; v->x = o[0][0]; v->y = o[0][1]; v->z = o[0][2]; v->w = w;
-	float c0[4], c1[4]; memcpy(c0, o[3], 16); memcpy(c1, o[4], 16); clamp01(c0, 4); clamp01(c1, 4);
-	float f = 1; if (uses_fog) { float d = o[5][0]; switch (r(0x29C)) { case 0x2601: case 0x804: f = F(0x9C0) + d * F(0x9C4) - 1; break; case 0x800: case 0x802: f = exp2f(-fabsf(d * F(0x9C4)) * 8) ; break; default: f = F(0x9C0) + d * F(0x9C4) - 1; } f = f < 0 ? 0 : f > 1 ? 1 : f; }
+/* what is the same for all corners of a draw. plain: 1: both colours never change, 2: the first is the colour of the corner and the second never changes, 0: neither */
+static struct { int plain; u32 argb, oargb; float front, su[2], sv[2], right, below; } fin;
+#define PACK(c) ((u32)(s32)((c)[3] * 255) << 24 | (u32)(s32)((c)[0] * 255) << 16 | (u32)(s32)((c)[1] * 255) << 8 | (u32)(s32)((c)[2] * 255))
+static void colours(const float *i0, const float *i1, float d, u32 *argb, u32 *oargb) {
+	float c0[4], c1[4]; memcpy(c0, i0, 16); memcpy(c1, i1, 16); clamp01(c0, 4); clamp01(c1, 4);
+	float f = 1; if (uses_fog) { switch (r(0x29C)) { case 0x2601: case 0x804: f = F(0x9C0) + d * F(0x9C4) - 1; break; case 0x800: case 0x802: f = exp2f(-fabsf(d * F(0x9C4)) * 8) ; break; default: f = F(0x9C0) + d * F(0x9C4) - 1; } f = f < 0 ? 0 : f > 1 ? 1 : f; }
 	float q[2][4]; for (int k = 0; k < 2; k++) for (int j = 0; j < 4; j++) { const float *m = model.k[k][j]; q[k][j] = m[0] + m[1] * c0[j] + m[2] * c1[j]; if (uses_fog && j < 3) q[k][j] = q[k][j] * f + (k ? fog_rgb[j] * (1 - f) : 0); }
-	if (!tex_matters) for (int j = 0; j < 4; j++) q[0][j] = q[1][j]; else if (!(tex_matters & 2)) q[0][3] = q[1][3]; else if (!(tex_matters & 1)) { }
-	clamp01(q[0], 4); clamp01(q[1], 4);
-#define PACK(c) ((u32)((c)[3] * 255) << 24 | (u32)((c)[0] * 255) << 16 | (u32)((c)[1] * 255) << 8 | (u32)((c)[2] * 255))
-	v->argb = PACK(q[0]); v->oargb = PACK(q[1]);
-	for (int s = 0; s < 2; s++) if (bound[s]) { const float *t = o[9 + tex_of[s]]; float iq = vprog || t[3] != 1 ? t[3] != 0 ? 1 / t[3] : 1 : 1; v->uv[s][0] = t[0] * iq; v->uv[s][1] = t[1] * iq; if (uv_linear[s]) { v->uv[s][0] /= bound[s]->w; v->uv[s][1] /= bound[s]->h; } }
-	v->out = w < 1e-6f || v->z * w < F(0x394) * w - fabsf(w) * .01f;
+	if (!tex_matters) for (int j = 0; j < 4; j++) q[0][j] = q[1][j]; else if (!(tex_matters & 2)) q[0][3] = q[1][3];
+	clamp01(q[0], 4); clamp01(q[1], 4); *argb = PACK(q[0]); *oargb = PACK(q[1]);
+}
+static void same_for_all(void) {
+	static const float none[4]; int c0 = 0, other = uses_fog, c1 = 0;
+	for (int j = 0; j < 4; j++) {
+		int k = !tex_matters || (j == 3 && !(tex_matters & 2)); const float *m = model.k[k][j], *n = model.k[1][j];     /* m: for the first colour */
+		if (fabsf(m[1]) > .002f) c0 = 1; if (fabsf(m[2]) > .002f || fabsf(n[2]) > .002f) c1 = 1; if (!(fabsf(m[0]) < .002f && fabsf(m[1] - 1) < .002f)) other |= 2; if (tex_matters && fabsf(n[1]) > .002f) other |= 4;
+	}
+	if (!tex_matters) other |= 8;                   /* the second colour follows the first, and is not shown */
+	fin.plain = uses_fog || c1 || other & 4 ? 0 : !c0 ? 1 : other & 2 ? 0 : 2; colours(none, none, 0, &fin.argb, &fin.oargb);
+	fin.front = F(0x394); fin.right = tw; fin.below = th; for (int s = 0; s < 2; s++) { fin.su[s] = bound[s] && uv_linear[s] ? 1.f / bound[s]->w : 1; fin.sv[s] = bound[s] && uv_linear[s] ? 1.f / bound[s]->h : 1; }
+}
+static inline u32 part255(float x) { return x > 0 ? x < 1 ? (u32)(s32)(x * 255) : 255 : 0; }
+static void mixed(const float *a, const float *b, Vert *v) {      /* as colours(), without fog */
+	float x[4], y[4]; for (int j = 0; j < 4; j++) { float p = a[j], q = b[j]; x[j] = p > 0 ? p < 1 ? p : 1 : 0; y[j] = q > 0 ? q < 1 ? q : 1 : 0; }
+	static const u8 at[4] = { 16, 8, 0, 24 }; u32 c = 0, o = 0;
+	for (int j = 0; j < 4; j++) { const float *n = model.k[1][j], *m = model.k[!tex_matters || (j == 3 && !(tex_matters & 2))][j]; c |= part255(m[0] + m[1] * x[j] + m[2] * y[j]) << at[j]; o |= part255(n[0] + n[1] * x[j] + n[2] * y[j]) << at[j]; }
+	v->argb = c; v->oargb = o;
+}
+static void finish_vert(Vert *v, float o[16][4]) {
+	float w = o[0][3]; if (w == 0) w = 1; float x = o[0][0], y = o[0][1], z = o[0][2]; v->x = x; v->y = y; v->z = z; v->w = w;
+	if (fin.plain == 1) { v->argb = fin.argb; v->oargb = fin.oargb; } else if (fin.plain) { const float *c = o[3]; v->argb = part255(c[3]) << 24 | part255(c[0]) << 16 | part255(c[1]) << 8 | part255(c[2]); v->oargb = fin.oargb; }
+	else if (!uses_fog) mixed(o[3], o[4], v); else colours(o[3], o[4], o[5][0], &v->argb, &v->oargb);
+	for (int s = 0; s < 2; s++) if (bound[s]) { const float *t = o[9 + tex_of[s]]; float a = t[0], b = t[1], q = t[3]; if (q != 1 && q != 0) { q = 1 / q; a *= q; b *= q; } v->uv[s][0] = a * fin.su[s]; v->uv[s][1] = b * fin.sv[s]; }
+	v->side = (x < 0) | (x > fin.right) << 1 | (y < 0) << 2 | (y > fin.below) << 3 | !(fabsf(x) < 1e6f && fabsf(y) < 1e6f) << 4 | (w == 1) << 5;
+	if (!(v->side & 16)) { v->px = (s32)(x * sx + 1023.5f) ; v->py = (s32)(y * sy + 1023.5f); if (v->side & 15) { v->px = x * sx < -1000 ? -2000 : x * sx > 2000 ? 4000 : v->px; v->py = y * sy < -1000 ? -2000 : y * sy > 2000 ? 4000 : v->py; } }
+	v->out = w < 1e-6f || z * w < fin.front * w - fabsf(w) * .01f;
+	float d = w == 1 ? 1 : 1 / w; if (!(d > 1e-7f)) d = 1e-7f; v->pz = d * layer;
 	nv_stats.verts++;
 }
 #define in_ vsh_mem.in
@@ -248,15 +282,29 @@ static void (*vgo)(void);
 static void fresh(void) { memset(out_, 0, sizeof out_); for (int i = 9; i < 13; i++) out_[i][3] = 1; out_[3][3] = out_[4][3] = 1; }
 /* before the first corner of several: what stays the same for all of them */
 static void prepare(void) {
-	fresh(); for (int k = 0; k < 16; k++) memcpy(in_[k], attr[k], 16); vgo = NULL; if (!vprog) return;
+	same_for_all(); fresh(); for (int k = 0; k < 16; k++) memcpy(in_[k], attr[k], 16); vgo = NULL; if (!vprog) return;
 	u8 need[16] = { 15 }; for (int c = 0; c < 2; c++) for (int j = 0; j < 4; j++) if ((fabsf(model.k[0][j][1 + c]) > .002f && tex_matters & (j < 3 ? 1 : 2)) || fabsf(model.k[1][j][1 + c]) > .002f) need[3 + c] |= 1 << j;
 	if (uses_fog) need[5] = 1; for (int s = 0; s < 2; s++) if (bound[s]) need[9 + tex_of[s]] = 11; vgo = vsh_ready(r(0x1EA0) & 255, need);
 }
 static void shade(Vert *v) { if (vgo) VSH_GO(vgo); else { fresh(); if (vprog) vsh_run(r(0x1EA0) & 255, in_, out_); else fixed(in_, out_); } finish_vert(v, out_); }
 static u32 arr_at[16], arr_fm[16]; static u16 arr_on;
+/* The corners of this draw. vert: the different ones, in the order they came; tagv, which: for a number, where it is. Many programs do not number their corners but write each
+ * of them again for every triangle: those are found by what they are made of (alike), and calculated once. raw: where the corners lie if all their parts are together */
+static u16 which[VERTS]; static int vert_n; static struct { u32 tag; u16 v; } alike[1024]; static const u32 *raw; static u32 raw_words; static int unlike;
+static void corners_new(void) { vert_n = 0; if (!(++draw_no & 4095)) { memset(tagv, 0, sizeof tagv); memset(alike, 0, sizeof alike); draw_no++; } }
+static void corners_begin(void) {
+	u32 lo = ~0u, hi = 0, by = 0, ok = 1; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) { if (arr_at[k] < lo) lo = arr_at[k]; if (arr_at[k] > hi) hi = arr_at[k]; if (by && by != arr_fm[k] >> 8) ok = 0; by = arr_fm[k] >> 8; }
+	corners_new(); unlike = 0; raw = ok && by && !((by | lo) & 3) && by <= 128 && hi - lo < by ? (const u32 *)GP(lo) : NULL; raw_words = by / 4;
+}
 static Vert *corner(u32 i) {
-	u32 t = draw_no << 20 | (i & 0xFFFFF); Vert *v = &vert[i & (VERTS - 1)]; if (tagv[i & (VERTS - 1)] == t) return v; tagv[i & (VERTS - 1)] = t;
-	for (u32 on = arr_on, k = 0; on; on >>= 1, k++) if (on & 1) fetch_attr(k, arr_fm[k], arr_at[k] + i * (arr_fm[k] >> 8), in_[k]);
+	u32 t = draw_no << 20 | (i & 0xFFFFF), k = i & (VERTS - 1); if (tagv[k] == t) return &vert[which[k]]; if (vert_n == VERTS) { corners_new(); t = draw_no << 20 | (i & 0xFFFFF); } tagv[k] = t;
+	if (raw && unlike < 64) {
+		const u32 *p = raw + i * raw_words; u32 h = 0, n = raw_words; for (u32 q = 0; q < n; q++) h = (h << 5 | h >> 27) ^ p[q]; h = (h ^ h >> 11 ^ h >> 21) & 1023;
+		if (alike[h].tag >> 20 == (draw_no & 4095)) { const u32 *o = raw + (alike[h].tag & 0xFFFFF) * n; u32 q = 0; while (q < n && o[q] == p[q]) q++; if (q == n) { unlike = -100000; return &vert[which[k] = alike[h].v]; } }
+		alike[h].tag = t; alike[h].v = vert_n; unlike++;
+	}
+	Vert *v = &vert[which[k] = vert_n++];
+	for (u32 on = arr_on, q = 0; on; on >>= 1, q++) if (on & 1) fetch_attr(q, arr_fm[q], arr_at[q] + i * (arr_fm[q] >> 8), in_[q]);
 	shade(v); return v;
 }
 
@@ -331,12 +379,45 @@ static void strip(Vert *const *v, int n) {          /* all of it in front of the
 		Vert *t[3] = { v[i + (i & 1)], v[i + 1 - (i & 1)], v[i + 2] }; piece(t, 3); i++;
 	}
 }
+/* A list of triangles with numbered corners. Each corner is calculated once and stays where it is, triangles that show their back or lie outside are left out here, and those that
+ * follow each other with a common side become a strip. What needs more care goes to piece() */
+static Vert *row[124]; static int row_n;
+static void row_end(void) {
+	int n = row_n; if (!n) return; row_n = 0;
+	for (int s = 0; s < passes; s++) { draw_look(&look[s]); Corner *c = draw_room(n); for (int k = 0; k < n; k++) { __builtin_prefetch(row[k + 1]); emit(c + k, row[k], s, k == n - 1); } draw_done(n); }
+}
+static void triangles(const u32 *at, int n) {
+	int cull = look[0].cull, learnt = 0; Vert *next[3] = { NULL };
+	for (int i = 0; i + 2 < n; i += 3, at += 3) {
+		if (vert_n > VERTS - 6) { row_end(); corners_new(); next[0] = NULL; }
+		Vert *a, *b, *c; if (next[0]) { a = next[0]; b = next[1]; c = next[2]; next[0] = NULL; } else { a = corner(at[0]); b = corner(at[1]); c = corner(at[2]); }
+		if (a->side & b->side & c->side & 15) continue;
+		if ((a->out | b->out | c->out) || (a->side | b->side | c->side) & 16 || (a->w == b->w && b->w == c->w && (a->side & 32 || !z_known))) { row_end(); Vert t[3] = { *a, *b, *c }, *p[3] = { t, t + 1, t + 2 }; piece(p, 3); continue; }
+		if (cull > 1) { float s = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y); if (cull == 2 ? s < 0 : s > 0) continue; }
+		if ((a->px == b->px && b->px == c->px) || (a->py == b->py && b->py == c->py)) continue;      /* between the points of the screen: nobody would see it */
+		if (!learnt && a->w != b->w) { learn(a, b); learnt = 1; }
+		nv_stats.tris++;
+		if (row_n) {
+			Vert *x = row[row_n - 2], *y = row[row_n - 1]; if (row_n & 1) { Vert *t = x; x = y; y = t; }
+			Vert *d = a == x && b == y ? c : b == x && c == y ? a : c == x && a == y ? b : NULL; if (d && row_n < 120) { row[row_n++] = d; continue; } row_end();
+		}
+		/* which side will the next one want? It follows the second and the third corner, the other way round */
+		if (i + 5 < n) {
+			Vert *p = next[0] = corner(at[3]), *q = next[1] = corner(at[4]), *o = next[2] = corner(at[5]);
+#define HAS(u, v) ((p == (v) && q == (u)) || (q == (v) && o == (u)) || (o == (v) && p == (u)))
+			if (!HAS(b, c)) { if (HAS(c, a)) { Vert *t = a; a = b; b = c; c = t; } else if (HAS(a, b)) { Vert *t = c; c = b; b = a; a = t; } }
+		}
+		row[0] = a; row[1] = b; row[2] = c; row_n = 3;
+	}
+	row_end();
+}
+static Vert *by_index(int i);
 static void draw(int n, Vert *(*at)(int)) {
 	if (!screenlike || copying || n < 1 || look[0].cull == 4) return;
 	nv_stats.draws++; scene_used = 1; prepare(); remember(target); Vert *v[8];
 	switch (prim) {
 	case 1: for (int i = 0; i < n; i++) spot(at(i)); break; case 2: for (int i = 0; i + 1 < n; i += 2) { Vert a = *at(i); line(&a, at(i + 1)); } break; case 3: case 4: { Vert f = *at(0), a = f; for (int i = 1; i < n; i++) { Vert b = *at(i); line(&a, &b); a = b; } if (prim == 3) line(&a, &f); break; }
-	case 5: for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
+	case 5: if (at == by_index) { triangles(indices, n); break; } for (int i = 0; i + 2 < n; i += 3) { static Vert c[3]; for (int k = 0; k < 3; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 3); } break;
 	case 6: case 9: { static Vert c[122]; static Vert *p[122]; for (int i = 0; i < n; i += 118) { int k = n - i < 120 ? n - i : 120; if (k < 3) break; for (int j = 0; j < k; j++) { c[j] = *at(i + j); p[j] = &c[j]; } strip(p, k); } break; }
 	case 7: case 10: { static Vert c[3]; c[0] = *at(0); if (n > 1) c[1] = *at(1); for (int i = 2; i < n; i++) { c[2] = *at(i); v[0] = &c[0]; v[1] = &c[1]; v[2] = &c[2]; piece(v, 3); c[1] = c[2]; } break; }
 	case 8: for (int i = 0; i + 3 < n; i += 4) { static Vert c[4]; for (int k = 0; k < 4; k++) { c[k] = *at(i + k); v[k] = &c[k]; } piece(v, 4); } break;
@@ -351,7 +432,7 @@ static Vert *by_inline(int i) { u32 p = i * inl_size; for (int k = 0; k < 16; k+
 static float (*imm)[16][4]; static int imm_n, imm_room;
 static Vert *by_immediate(int i) { memcpy(in_, imm[i], sizeof attr); shade(&inl); return &inl; }
 static void flush(void) {
-	if (index_n) { if (!(++draw_no & 4095)) { memset(tagv, 0, sizeof tagv); draw_no++; } draw(index_n, by_index); }
+	if (index_n) { corners_begin(); draw(index_n, by_index); }
 	if (inline_n) { inl_size = 0; for (int k = 0; k < 16; k++) if (arr_on >> k & 1) { static const u8 by[8] = { 4, 2, 4, 0, 1, 2, 4, 0 }; u32 f = arr_fm[k]; inl_size += (f & 15) == 0 || (f & 15) == 6 ? 4 : (by[f & 7] * ((f >> 4 & 15) == 7 ? 3 : f >> 4 & 15) + 3) & ~3u; } if (inl_size) draw(inline_n * 4 / inl_size, by_inline); }
 	if (imm_n) draw(imm_n, by_immediate);
 	index_n = inline_n = imm_n = 0;
