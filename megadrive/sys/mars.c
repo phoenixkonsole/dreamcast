@@ -360,7 +360,7 @@ static void run_until(u32 t) {
 	 * their whole clock, for five seconds at the most */
 	int quiet = (int)(m.now - swapped), clock = quiet > 50 * 262 * 1464 && quiet < 350 * 262 * 1464 ? 256 : mars_clock;
 	/* The same after the first command for a while: the 68000 may not ask if the work is done but count the pictures (WWF Raw) */
-	int clocks[2]; for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 ? 256 : clock;
+	int clocks[2]; for (int i = 0; i < 2; i++) clocks[i] = m.now - rush[i] < 24 * 262 * 1464 || m.now - rush[0] < 24 * 262 * 1464 ? 256 : clock;      /* it also waits for the second SH-2 then */
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]);
 		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= mars_clock < 64 && !(a | b) ? 4 : 2;      /* who is slow does the same in a longer step */ if (n > most) n = most; }
